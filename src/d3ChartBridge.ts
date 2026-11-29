@@ -101,9 +101,17 @@ import {
 import {
   runDeploymentValidationChecklist,
   scanContentForBrokenLinksAndTypos,
+  validateAtwaterCalorieMath,
+  validateEli12Readability,
   validateScientificAlignment,
   validateWorkoutPlanExpertApproval
 } from './utils/contentValidationProtocol';
+import {
+  buildVerifiedWholeFoodDailyPlan,
+  computeDeterministicNutritionalAudit,
+  enforceCompleteNutritionPayload,
+  validateBackendNutritionPayload
+} from './utils/nutritionSchemaValidator';
 import {
   DEFAULT_IKEA_QUIZ_ANSWERS,
   IKEA_QUIZ_ALL_STEPS,
@@ -351,6 +359,7 @@ import {
   buildActiveWorkoutSessionSnapshot,
   buildResumeWorkoutBannerCopy,
   clearActiveWorkoutSession,
+  hasSavedWorkoutInLocalDatabase,
   loadActiveWorkoutSession,
   saveActiveWorkoutSession
 } from './utils/workoutResumeSession';
@@ -1938,6 +1947,7 @@ if (typeof window !== 'undefined') {
   window.saveActiveWorkoutSession = saveActiveWorkoutSession;
   window.loadActiveWorkoutSession = loadActiveWorkoutSession;
   window.clearActiveWorkoutSession = clearActiveWorkoutSession;
+  window.hasSavedWorkoutInLocalDatabase = hasSavedWorkoutInLocalDatabase;
   window.buildResumeWorkoutBannerCopy = buildResumeWorkoutBannerCopy;
   window.parseHHMMMinutesSafe = parseHHMMMinutesSafe;
   window.formatMinutes12Hour = formatMinutes12Hour;
@@ -2028,5 +2038,11 @@ if (typeof window !== 'undefined') {
   window.shouldShowPullupsInActiveDay = shouldShowPullupsInActiveDay;
   window.toggleChecklistKey = toggleChecklistKey;
   window.verifyChronologicalWcagContrast = verifyChronologicalWcagContrast;
+  window.validateEli12Readability = validateEli12Readability;
+  window.validateAtwaterCalorieMath = validateAtwaterCalorieMath;
+  window.computeDeterministicNutritionalAudit = computeDeterministicNutritionalAudit;
+  window.validateBackendNutritionPayload = validateBackendNutritionPayload;
+  window.buildVerifiedWholeFoodDailyPlan = buildVerifiedWholeFoodDailyPlan;
+  window.enforceCompleteNutritionPayload = enforceCompleteNutritionPayload;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

@@ -8,6 +8,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  buildVerifiedWholeFoodDailyPlan,
+  validateBackendNutritionPayload
+} from '../api/nutritionSchema.js';
 
 const FORBIDDEN_JARGON = ['supabase', 'postgresql', 'postgres', 'sql table', 'rls policy', 'database row'];
 const TYPOS = {
@@ -99,6 +103,48 @@ const checklistPath = path.join(rootDir, 'docs/DEPLOYMENT_CHECKLIST.md');
 if (fs.existsSync(checklistPath)) {
   const md = fs.readFileSync(checklistPath, 'utf8');
   scanSnippet('docs/DEPLOYMENT_CHECKLIST.md', md);
+}
+
+// 4. Verify AGENTS.md Global Project Rules
+const agentsPath = path.join(rootDir, 'AGENTS.md');
+if (!fs.existsSync(agentsPath)) {
+  findings.push('[MISSING] AGENTS.md not found at project root.');
+} else {
+  const agentsSrc = fs.readFileSync(agentsPath, 'utf8');
+  const requiredRules = [
+    'trigger: glob',
+    'globs: "*.js, *.jsx, *.html"',
+    '# Behavioral UX Principles',
+    'Always hide long lists of tasks behind micro-start screens.',
+    'Do not use text inputs for workout logging. Always use large + and - buttons.',
+    'Only show session recovery banners if a saved workout exists in the local database.',
+    'Always let the user manually override suggested numbers.'
+  ];
+  for (const rule of requiredRules) {
+    if (!agentsSrc.includes(rule)) {
+      findings.push(`[AGENTS.MD] Missing required global rule line: "${rule}"`);
+    }
+  }
+}
+
+// 5. Verify Active Workout Saved banner sits directly below schedule tabs
+if (fs.existsSync(indexPath)) {
+  const html = fs.readFileSync(indexPath, 'utf8');
+  const schedPos = html.indexOf('id="gym-week-day-selector-card"');
+  const bannerPos = html.indexOf('id="workout-resume-banner"');
+  const phase1Pos = html.indexOf('id="day-management-interception-panel"');
+  if (!(schedPos > 0 && bannerPos > schedPos && bannerPos < phase1Pos)) {
+    findings.push('[UX] #workout-resume-banner must be positioned directly below #gym-week-day-selector-card.');
+  }
+}
+
+// 6. Verify Backend Nutrition Schema & Anti-Macro-Shortcut Audit
+for (const diet of ['vegan', 'omnivore']) {
+  const plan = buildVerifiedWholeFoodDailyPlan(diet);
+  const auditCheck = validateBackendNutritionPayload(plan);
+  if (!auditCheck.valid) {
+    findings.push(`[NUTRITION_SCHEMA] ${diet} plan failed strict audit: ${auditCheck.errors.join('; ')}`);
+  }
 }
 
 if (findings.length > 0) {

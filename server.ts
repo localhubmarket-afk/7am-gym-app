@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import geminiHandler from './api/gemini.js';
+import nutritionHandler from './api/nutrition.js';
 import stateHandler from './api/state.js';
 import biometricsHandler from './api/biometrics.js';
 import authLeadHandler from './api/auth-lead.js';
@@ -30,6 +31,13 @@ async function startServer() {
     return geminiHandler(req, res);
   });
 
+  app.post('/api/gemini/nutrition-plan', (req, res) => {
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    req.body = { ...body, action: 'nutrition_plan' };
+    return geminiHandler(req, res);
+  });
+
+  app.all('/api/nutrition', (req, res) => nutritionHandler(req, res));
   app.all('/api/gemini', (req, res) => geminiHandler(req, res));
   app.all('/api/state', (req, res) => stateHandler(req, res));
   app.all('/api/biometrics', (req, res) => biometricsHandler(req, res));

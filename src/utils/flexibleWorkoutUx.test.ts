@@ -41,31 +41,66 @@ describe('Contextual Behavioral Banner Visibility (Right Below Day Header)', () 
     assert.equal(shouldShowMicroStartPanel({ isRestDay: true, todayDoneSets: 0, microStartActive: false }), false);
   });
 
-  it('shows Active Workout Saved banner ONLY when an unfinished session exists and is not dismissed', () => {
+  it('shows Active Workout Saved banner ONLY when a saved workout exists in local DB, >= 1 set is finished, and the workout is not finished', () => {
     assert.equal(
       shouldShowResumeWorkoutBanner({
         snapshot: { week: 1, dayIndex: 0, completedSets: 3, totalSets: 18, timerRunning: false },
         dismissedThisLoad: false,
         currentWeek: 1,
         currentDayIdx: 0,
-        isRestDay: false
+        isRestDay: false,
+        hasSavedWorkoutInLocalDb: true,
+        startingNewWorkout: false
       }),
       true
     );
 
-    // Hidden when 0 sets done
+    // Hidden when no saved workout exists in local DB
     assert.equal(
       shouldShowResumeWorkoutBanner({
-        snapshot: { week: 1, dayIndex: 0, completedSets: 0, totalSets: 18, timerRunning: false },
+        snapshot: { week: 1, dayIndex: 0, completedSets: 3, totalSets: 18, timerRunning: false },
+        dismissedThisLoad: false,
+        currentWeek: 1,
+        currentDayIdx: 0,
+        hasSavedWorkoutInLocalDb: false
+      }),
+      false
+    );
+
+    // Hidden when starting a new workout or switching to another day
+    assert.equal(
+      shouldShowResumeWorkoutBanner({
+        snapshot: { week: 1, dayIndex: 0, completedSets: 3, totalSets: 18, timerRunning: false },
+        dismissedThisLoad: false,
+        currentWeek: 1,
+        currentDayIdx: 0,
+        startingNewWorkout: true
+      }),
+      false
+    );
+    assert.equal(
+      shouldShowResumeWorkoutBanner({
+        snapshot: { week: 1, dayIndex: 0, completedSets: 3, totalSets: 18, timerRunning: false },
+        dismissedThisLoad: false,
+        currentWeek: 1,
+        currentDayIdx: 1
+      }),
+      false
+    );
+
+    // Hidden when 0 sets done (even if rest timer is running)
+    assert.equal(
+      shouldShowResumeWorkoutBanner({
+        snapshot: { week: 1, dayIndex: 0, completedSets: 0, totalSets: 18, timerRunning: true },
         dismissedThisLoad: false
       }),
       false
     );
 
-    // Hidden when all sets already completed
+    // Hidden when all sets already completed (even if rest timer is running)
     assert.equal(
       shouldShowResumeWorkoutBanner({
-        snapshot: { week: 1, dayIndex: 0, completedSets: 18, totalSets: 18, timerRunning: false },
+        snapshot: { week: 1, dayIndex: 0, completedSets: 18, totalSets: 18, timerRunning: true },
         dismissedThisLoad: false
       }),
       false
@@ -183,20 +218,25 @@ describe('Global Per-Set Overrides & Non-Locking Behavior (Standard Lifts & Pull
 });
 
 describe('DOM Placement & Inline Control Structure Verification in index.html', () => {
-  it('places micro-start-slot in Phase 1 adjacent to Rest Day before Warm-Up, keeps workout-resume-banner below day-banner, and embeds inline Add/Remove Set controls', () => {
+  it('places workout-resume-banner directly below schedule tabs, places micro-start-slot in Phase 1 before Warm-Up, and embeds inline Add/Remove Set controls', () => {
     const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const scheduleTabsPos = html.indexOf('id="gym-week-day-selector-card"');
+    const resumeBannerPos = html.indexOf('id="workout-resume-banner"');
     const phase1Pos = html.indexOf('id="day-management-interception-panel"');
     const restSlotPos = html.indexOf('id="gym-zone-b-rest-slot"');
     const microStartPos = html.indexOf('id="micro-start-slot"');
     const warmupPos = html.indexOf('id="warmup-card-container"');
     const dayBannerPos = html.indexOf('id="day-banner"');
-    const resumeBannerPos = html.indexOf('id="workout-resume-banner"');
 
+    assert.ok(scheduleTabsPos > 0, 'gym-week-day-selector-card must exist');
     assert.ok(phase1Pos > 0, 'day-management-interception-panel must exist');
+    assert.ok(
+      resumeBannerPos > scheduleTabsPos && resumeBannerPos < phase1Pos,
+      'workout-resume-banner must sit directly below the schedule tabs (gym-week-day-selector-card)'
+    );
     assert.ok(restSlotPos > phase1Pos && microStartPos > restSlotPos, 'micro-start-slot must sit adjacent to Rest Day in Phase 1');
     assert.ok(microStartPos < warmupPos, 'Phase 1 micro-start-slot must appear before Warm-Up');
     assert.ok(dayBannerPos > warmupPos, 'day-banner must appear after Warm-Up');
-    assert.ok(resumeBannerPos > dayBannerPos, 'workout-resume-banner must stay directly below day-banner');
 
     // Verify high-contrast color-grouped stepper classes and inline set override controls exist
     assert.equal(html.includes('weight-stepper-deep-blue'), true);

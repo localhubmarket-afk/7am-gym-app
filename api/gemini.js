@@ -2,8 +2,15 @@
 // Supports:
 // 1. Bounded Plain-Language Coach (action: "coach_explain") — explains deterministic math only
 // 2. Low-Spoons Triage Classifier (action: "low_spoons_triage") — returns strict severity enum
-// 3. Existing text coaching, multimodal vision, and JSON generation workflows
+// 3. Strict Backend Nutrition Plan (action: "nutrition_plan") — enforces nutritional_audit + daily_meals schema
+// 4. Existing text coaching, multimodal vision, and JSON generation workflows
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  NUTRITION_PLAN_SYSTEM_INSTRUCTION,
+  buildGeminiNutritionResponseSchema,
+  buildVerifiedWholeFoodDailyPlan,
+  enforceCompleteNutritionPayload
+} from './nutritionSchema.js';
 
 const PRIMARY_MODEL = 'gemini-4-hydrogen';
 const RETRY_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
@@ -152,8 +159,26 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
+  const parsedInitialBody =
+    typeof req.body === 'string'
+      ? (() => {
+          try {
+            return JSON.parse(req.body);
+          } catch {
+            return {};
+          }
+        })()
+      : req.body || {};
+  const initialAction = String(parsedInitialBody.action || '').trim().toLowerCase();
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
+    if (initialAction === 'nutrition_plan') {
+      const fallbackPlan = buildVerifiedWholeFoodDailyPlan(
+        parsedInitialBody.diet || parsedInitialBody.baseDiet || 'vegan'
+      );
+      return res.status(200).json(fallbackPlan);
+    }
     return res.status(503).json({
       ok: false,
       configured: false,
@@ -277,7 +302,29 @@ export default async function handler(req, res) {
       });
     }
 
-    // 3. Existing general prompt / multimodal vision / JSON generation endpoint
+    // 3. Strict Backend Nutrition Plan Schema (Action 3)
+    if (action === 'nutrition_plan') {
+      const diet = String(body.diet || body.baseDiet || 'vegan').trim().toLowerCase();
+      const targetCalories = Math.max(1200, Math.min(4500, Math.round(Number(body.targetCalories || 1640))));
+      const targetProtein = Math.max(80, Math.min(280, Math.round(Number(body.targetProtein || 134))));
+      const nutritionPrompt =
+        String(body.prompt || '').trim() ||
+        `Create a complete daily meal plan for a ${diet} lifter (~${targetCalories} kcal, ~${targetProtein}g protein) with <= 1 liquid meal and whole-food oats, legumes, dark greens, omega-3, and vitamin B12.`;
+
+      const { response } = await generateContentWithRetry(ai, PRIMARY_MODEL, {
+        contents: nutritionPrompt,
+        config: {
+          systemInstruction: NUTRITION_PLAN_SYSTEM_INSTRUCTION,
+          responseMimeType: 'application/json',
+          responseSchema: buildGeminiNutritionResponseSchema(Type)
+        }
+      });
+
+      const enforced = enforceCompleteNutritionPayload(response.text || '', { diet });
+      return res.status(200).json(enforced.payload);
+    }
+
+    // 4. Existing general prompt / multimodal vision / JSON generation endpoint
     const deprecatedModels = new Set([
       'gemini-1.5-flash',
       'gemini-1.5-pro',
@@ -333,12 +380,23 @@ export default async function handler(req, res) {
       (combinedPromptText.includes('exercise') ||
         combinedPromptText.includes('workout') ||
         combinedPromptText.includes('gym program'));
+    const isNutritionPlanJsonGen =
+      isJsonMode &&
+      !imageBase64 &&
+      (combinedPromptText.includes('nutritional_audit') ||
+        combinedPromptText.includes('daily_meals') ||
+        combinedPromptText.includes('daily meal plan') ||
+        combinedPromptText.includes('nutrition plan'));
 
-    const effectiveSystemInstruction = isWorkoutJsonGen
+    const effectiveSystemInstruction = isNutritionPlanJsonGen
       ? typeof systemInstruction === 'string'
-        ? `${systemInstruction.trim()}\n${whitelistRule}`.trim()
-        : systemInstruction
-      : systemInstruction;
+        ? `${systemInstruction.trim()}\n${NUTRITION_PLAN_SYSTEM_INSTRUCTION}`.trim()
+        : NUTRITION_PLAN_SYSTEM_INSTRUCTION
+      : isWorkoutJsonGen
+        ? typeof systemInstruction === 'string'
+          ? `${systemInstruction.trim()}\n${whitelistRule}`.trim()
+          : systemInstruction
+        : systemInstruction;
 
     const config = {};
     if (effectiveSystemInstruction) {
@@ -350,6 +408,9 @@ export default async function handler(req, res) {
     if (isJsonMode) {
       config.responseMimeType = 'application/json';
     }
+    if (isNutritionPlanJsonGen) {
+      config.responseSchema = buildGeminiNutritionResponseSchema(Type);
+    }
     if (enableGoogleSearch) {
       config.tools = [{ googleSearch: {} }];
     }
@@ -359,7 +420,13 @@ export default async function handler(req, res) {
       config
     });
 
-    const reply = (response.text || '').trim();
+    let reply = (response.text || '').trim();
+    if (isNutritionPlanJsonGen && reply) {
+      const enforced = enforceCompleteNutritionPayload(reply, {
+        diet: body.diet || body.baseDiet || 'vegan'
+      });
+      reply = JSON.stringify(enforced.payload);
+    }
     const groundingChunks =
       response?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
 

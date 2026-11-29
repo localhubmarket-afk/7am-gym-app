@@ -356,3 +356,120 @@ export function runDeploymentValidationChecklist(
     failedGates
   };
 }
+
+export const ELI12_ACADEMIC_JARGON = [
+  'mesocycle',
+  'microcycle',
+  'macrocycle',
+  'periodization',
+  'glycogenolysis',
+  'gluconeogenesis',
+  'sarcoplasmic',
+  'myofibrillar'
+] as const;
+
+export interface Eli12ReadabilityResult {
+  passed: boolean;
+  maxSentenceWords: number;
+  longSentences: string[];
+  jargonFound: string[];
+}
+
+/**
+ * 5. ELI12 / COGA Readability Gate:
+ * Ensures user-facing copy uses short sentences (ESL, Dyslexia, ADHD friendly)
+ * and avoids unexplained clinical sports-science jargon.
+ */
+export function validateEli12Readability(
+  text: string,
+  options?: { maxWordsPerSentence?: number }
+): Eli12ReadabilityResult {
+  const maxAllowed = options?.maxWordsPerSentence ?? 24;
+  const clean = String(text || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const sentences = clean
+    .split(/[.!?]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let maxSentenceWords = 0;
+  const longSentences: string[] = [];
+  for (const sentence of sentences) {
+    const words = sentence.match(/\b[a-zA-Z0-9'-]+\b/g) || [];
+    if (words.length > maxSentenceWords) {
+      maxSentenceWords = words.length;
+    }
+    if (words.length > maxAllowed) {
+      longSentences.push(sentence);
+    }
+  }
+
+  const lower = clean.toLowerCase();
+  const jargonFound = ELI12_ACADEMIC_JARGON.filter((term) => lower.includes(term));
+
+  return {
+    passed: longSentences.length === 0 && jargonFound.length === 0,
+    maxSentenceWords,
+    longSentences,
+    jargonFound
+  };
+}
+
+export interface AtwaterMacroMathInput {
+  calories: number;
+  proteinGrams: number;
+  carbsGrams: number;
+  fatGrams: number;
+  maxDriftPct?: number;
+}
+
+export interface AtwaterMacroMathResult {
+  valid: boolean;
+  expectedCalories: number;
+  driftCalories: number;
+  reason?: string;
+}
+
+/**
+ * 6. Atwater Nutritional Math Gate (Cronometer-style 4-4-9 Cross-Check):
+ * Verifies that stated calories match 4*protein + 4*carbs + 9*fat within tolerance.
+ */
+export function validateAtwaterCalorieMath(input: AtwaterMacroMathInput): AtwaterMacroMathResult {
+  const kcal = Number(input.calories);
+  const p = Number(input.proteinGrams);
+  const c = Number(input.carbsGrams);
+  const f = Number(input.fatGrams);
+  const maxPct = input.maxDriftPct ?? 0.2;
+
+  if (!Number.isFinite(kcal) || kcal <= 0 || !Number.isFinite(p) || p < 0 || !Number.isFinite(c) || c < 0 || !Number.isFinite(f) || f < 0) {
+    return {
+      valid: false,
+      expectedCalories: 0,
+      driftCalories: 0,
+      reason: 'Calories and macro grams must be valid positive numbers.'
+    };
+  }
+
+  const expectedCalories = Math.round(p * 4 + c * 4 + f * 9);
+  const driftCalories = Math.abs(expectedCalories - kcal);
+  const allowedDrift = Math.max(45, kcal * maxPct);
+
+  if (driftCalories > allowedDrift) {
+    return {
+      valid: false,
+      expectedCalories,
+      driftCalories,
+      reason: `Macro math (${expectedCalories} kcal) differs from stated calories (${kcal} kcal) by ${driftCalories} kcal.`
+    };
+  }
+
+  return {
+    valid: true,
+    expectedCalories,
+    driftCalories
+  };
+}
+

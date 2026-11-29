@@ -249,7 +249,48 @@ export function clearActiveWorkoutSession(
 }
 
 /**
+ * Verifies that a saved workout actually exists in the local database
+ * (localStorage state or active session record), per AGENTS.md:
+ * "Only show session recovery banners if a saved workout exists in the local database."
+ */
+export function hasSavedWorkoutInLocalDatabase(
+  storage?: Pick<Storage, 'getItem'> | null,
+  stateStorageKey = 'bws_v1_state'
+): boolean {
+  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  if (!store) return false;
+
+  try {
+    const rawSession = store.getItem(ACTIVE_WORKOUT_SESSION_KEY);
+    if (rawSession) {
+      const parsedSession = JSON.parse(rawSession) as Partial<ActiveWorkoutSessionSnapshot>;
+      const done = Math.max(0, Math.floor(Number(parsedSession?.completedSets) || 0));
+      const total = Math.max(0, Math.floor(Number(parsedSession?.totalSets) || 0));
+      if (done >= 1 && total > 0 && done < total) {
+        return true;
+      }
+    }
+  } catch {
+    // Continue checking primary local state key
+  }
+
+  try {
+    const rawState = store.getItem(stateStorageKey);
+    if (!rawState) return false;
+    const parsedState = JSON.parse(rawState) as Record<string, any>;
+    const logs = parsedState && typeof parsedState.workoutLogs === 'object' ? parsedState.workoutLogs : null;
+    if (!logs) return false;
+    return Object.values(logs).some(
+      (entry: any) => Boolean(entry && typeof entry === 'object' && (entry.done === true || entry.isLogged === true))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Generates short ELI12 copy for the Resume Workout banner.
+ * Strictly requires >= 1 finished set and < totalSets finished.
  */
 export function buildResumeWorkoutBannerCopy(
   snapshot: ActiveWorkoutSessionSnapshot | null
@@ -265,8 +306,10 @@ export function buildResumeWorkoutBannerCopy(
     };
   }
 
-  const isWorkoutDone = snapshot.totalSets > 0 && snapshot.completedSets >= snapshot.totalSets;
-  if (isWorkoutDone) {
+  const completed = Math.max(0, Math.floor(Number(snapshot.completedSets) || 0));
+  const total = Math.max(0, Math.floor(Number(snapshot.totalSets) || 0));
+
+  if (total <= 0 || completed < 1 || completed >= total) {
     return {
       visible: false,
       headline: '',
@@ -278,8 +321,7 @@ export function buildResumeWorkoutBannerCopy(
   }
 
   const exerciseNum = snapshot.activeExerciseIndex + 1;
-  const setsProgress =
-    snapshot.totalSets > 0 ? `${snapshot.completedSets}/${snapshot.totalSets} sets done` : 'Session ready';
+  const setsProgress = `${completed}/${total} sets done`;
   const timerNote =
     snapshot.timerRunning && snapshot.timerRemainingSec > 0
       ? ` • Rest timer: ${snapshot.timerRemainingSec}s left`

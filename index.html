@@ -1187,6 +1187,46 @@
         </div>
       </div>
 
+      <!-- Contextual Session Recovery Banner: Directly below Schedule Tabs and shown ONLY when >=1 set is finished & workout is unfinished in local DB -->
+      <div id="day-contextual-behavioral-slot" class="space-y-2.5">
+        <section
+          id="workout-resume-banner"
+          data-testid="workout-resume-banner"
+          role="region"
+          aria-label="Resume Active Workout"
+          class="hidden workout-resume-banner-card rounded-2xl px-3.5 py-3 shadow-sm"
+        >
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-extrabold tracking-wide uppercase">Active Workout Saved</span>
+                <span id="workout-resume-progress-pill" class="text-xs font-bold opacity-95 tabular-nums"></span>
+              </div>
+              <h2 id="workout-resume-headline" class="text-sm font-extrabold leading-snug">Welcome back! Pick up right where you left off.</h2>
+              <p id="workout-resume-detail" class="text-xs leading-relaxed opacity-95">Your finished sets are saved on this device. No login needed.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                id="workout-resume-jump-btn"
+                data-testid="workout-resume-jump-btn"
+                class="resume-cta-solid min-h-[48px] min-w-[120px] px-4 py-2 rounded-xl border text-xs font-extrabold transition"
+              >
+                Resume Exercise
+              </button>
+              <button
+                type="button"
+                id="workout-resume-dismiss-btn"
+                aria-label="Hide saved workout banner"
+                class="min-h-[48px] min-w-[48px] px-3 py-2 rounded-xl border border-white/40 bg-black/30 hover:bg-black/45 text-xs font-extrabold transition"
+              >
+                Hide
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
       <!-- PHASE 1: DAY MANAGEMENT & INTERCEPTION PHASE (Very Top of Screen, Before Warm-Up) -->
       <section
         id="day-management-interception-panel"
@@ -1329,46 +1369,6 @@
         <!-- Sticky Active-Day & One-Tap Day-Management Bar (Stays Accessible While Scrolling Through Phase 3) -->
         <div id="sticky-active-day-hud" data-testid="sticky-active-day-hud" role="region" aria-label="Active workout progress and quick controls" class="sticky-active-day-hud">
           <!-- Populated dynamically by JS -->
-        </div>
-
-        <!-- Contextual Resume Banner: Directly below Day Header and rendered ONLY when needed -->
-        <div id="day-contextual-behavioral-slot" class="space-y-2.5">
-          <section
-            id="workout-resume-banner"
-            data-testid="workout-resume-banner"
-            role="region"
-            aria-label="Resume Active Workout"
-            class="hidden workout-resume-banner-card rounded-2xl px-3.5 py-3 shadow-sm"
-          >
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-              <div class="min-w-0 space-y-0.5">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-xs font-extrabold tracking-wide uppercase">Active Workout Saved</span>
-                  <span id="workout-resume-progress-pill" class="text-xs font-bold opacity-95 tabular-nums"></span>
-                </div>
-                <h2 id="workout-resume-headline" class="text-sm font-extrabold leading-snug">Welcome back. Pick up right where you left off.</h2>
-                <p id="workout-resume-detail" class="text-xs leading-relaxed opacity-95">No login needed.</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  id="workout-resume-jump-btn"
-                  data-testid="workout-resume-jump-btn"
-                  class="resume-cta-solid min-h-[48px] min-w-[120px] px-4 py-2 rounded-xl border text-xs font-extrabold transition"
-                >
-                  Resume Exercise
-                </button>
-                <button
-                  type="button"
-                  id="workout-resume-dismiss-btn"
-                  aria-label="Hide saved workout banner"
-                  class="min-h-[48px] min-w-[48px] px-3 py-2 rounded-xl border border-white/40 bg-black/30 hover:bg-black/45 text-xs font-extrabold transition"
-                >
-                  Hide
-                </button>
-              </div>
-            </div>
-          </section>
         </div>
 
         <!-- Top-of-Container Persistent Hydration & Core Strip (Water Tracker + Abs Toggle; No Locker or Global Gear Here) -->
@@ -18275,48 +18275,54 @@
                   ? 'Fast log reps (example: bw x 10 or 10, 8, 8)'
                   : 'Fast log sets (example: 135x8 or 135x8, 140x6 or 135x8x3)';
                 return `
-              <!-- Inline Plain-Text Fast Set Logging (Reduce Tapping — Alongside Existing Set Steppers) -->
-              <div class="fast-set-log-bar rounded-xl border border-emerald-500/40 bg-slate-950/90 p-2.5 space-y-1.5" data-fast-log-bar="${ex.id}">
-                <label for="fast-log-inp-${ex.id}" class="block text-[0.75rem] font-extrabold text-emerald-300 leading-snug">
-                  ${fastHint}
-                </label>
-                <div class="flex items-stretch gap-2">
-                  <input
-                    id="fast-log-inp-${ex.id}"
-                    type="text"
-                    name="gym_nonauth_fastlog_${ex.id}"
-                    autocomplete="off"
-                    autocorrect="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    inputmode="text"
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    data-bwignore="true"
-                    data-form-type="other"
-                    data-non-auth-note="true"
-                    data-fast-log-ex="${ex.id}"
-                    data-fast-log-unit="${exUnit}"
-                    data-fast-log-bw="${isBodyweightRepsOnly ? '1' : '0'}"
-                    data-fast-log-sets="${ex.sets}"
-                    data-fast-log-default-w="${meta.defaultWeightLbs || 0}"
-                    aria-label="Fast log sets for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
-                    placeholder="${fastPlaceholder}"
-                    class="fast-set-log-input flex-1 min-w-0 min-h-[48px] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs sm:text-sm font-bold text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400"
-                  />
-                  <button
-                    type="button"
-                    data-fast-log-submit="${ex.id}"
-                    class="fast-set-log-submit-btn shrink-0 min-h-[48px] min-w-[68px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold transition shadow-sm"
-                  >
-                    Log
-                  </button>
+              <!-- Optional Quick-Paste Set Bar (Collapsed by default so large + and - steppers are the clean primary control) -->
+              <details class="rounded-xl border border-slate-800 bg-slate-950/60" ${lastFastUndo ? 'open' : ''}>
+                <summary class="min-h-[44px] px-3 py-2 text-xs font-bold text-slate-300 cursor-pointer flex items-center justify-between gap-2 select-none">
+                  <span>Optional: Quick-Paste Multiple Sets</span>
+                  <span aria-hidden="true" class="text-[0.6875rem] text-slate-400">▼</span>
+                </summary>
+                <div class="fast-set-log-bar rounded-b-xl border-t border-emerald-500/35 bg-slate-950/90 p-2.5 space-y-1.5" data-fast-log-bar="${ex.id}">
+                  <label for="fast-log-inp-${ex.id}" class="block text-[0.75rem] font-extrabold text-emerald-300 leading-snug">
+                    ${fastHint}
+                  </label>
+                  <div class="flex items-stretch gap-2">
+                    <input
+                      id="fast-log-inp-${ex.id}"
+                      type="text"
+                      name="gym_nonauth_fastlog_${ex.id}"
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="off"
+                      spellcheck="false"
+                      inputmode="text"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-bwignore="true"
+                      data-form-type="other"
+                      data-non-auth-note="true"
+                      data-fast-log-ex="${ex.id}"
+                      data-fast-log-unit="${exUnit}"
+                      data-fast-log-bw="${isBodyweightRepsOnly ? '1' : '0'}"
+                      data-fast-log-sets="${ex.sets}"
+                      data-fast-log-default-w="${meta.defaultWeightLbs || 0}"
+                      aria-label="Fast log sets for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
+                      placeholder="${fastPlaceholder}"
+                      class="fast-set-log-input flex-1 min-w-0 min-h-[48px] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs sm:text-sm font-bold text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="button"
+                      data-fast-log-submit="${ex.id}"
+                      class="fast-set-log-submit-btn shrink-0 min-h-[48px] min-w-[68px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold transition shadow-sm"
+                    >
+                      Log
+                    </button>
+                  </div>
+                  <div data-fast-log-feedback="${ex.id}" aria-live="polite" class="${lastFastUndo ? 'flex' : 'hidden'} flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-950/40 px-2.5 py-1.5 text-[0.75rem] font-bold text-emerald-200">
+                    <span data-fast-log-msg="${ex.id}">${lastFastUndo ? String(lastFastUndo.summaryText || 'Sets logged') : ''}</span>
+                    ${lastFastUndo ? `<button type="button" data-fast-log-undo="${ex.id}" class="fast-set-log-undo-btn min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-extrabold transition">Undo</button>` : ''}
+                  </div>
                 </div>
-                <div data-fast-log-feedback="${ex.id}" aria-live="polite" class="${lastFastUndo ? 'flex' : 'hidden'} flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-950/40 px-2.5 py-1.5 text-[0.75rem] font-bold text-emerald-200">
-                  <span data-fast-log-msg="${ex.id}">${lastFastUndo ? String(lastFastUndo.summaryText || 'Sets logged') : ''}</span>
-                  ${lastFastUndo ? `<button type="button" data-fast-log-undo="${ex.id}" class="fast-set-log-undo-btn min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-extrabold transition">Undo</button>` : ''}
-                </div>
-              </div>
+              </details>
                 `;
               })() : ''}
 
@@ -20871,6 +20877,9 @@
                 return;
               }
               window.__pendingHeavyWeightConfirmKey = null;
+        if (typeof window.clearActiveWorkoutSession === 'function') {
+          window.clearActiveWorkoutSession();
+        }
               btn.removeAttribute('data-heavy-confirm-armed');
               btn.style.backgroundColor = '';
               btn.style.color = '';
@@ -27103,6 +27112,9 @@
         // Save full state backup for Undo recovery before clearing
         saveSyncUndoSnapshotLocal();
         wipeSingleDayCheckmarksLocal(wNum, dNum);
+        if (typeof window.clearActiveWorkoutSession === 'function') {
+          window.clearActiveWorkoutSession();
+        }
         if (includeFuel) {
           wipeSingleDayFuelLogsLocal(wNum, dNum);
         }
@@ -27162,6 +27174,9 @@
           state[k] = resetState[k];
         });
         window.__pendingHeavyWeightConfirmKey = null;
+        if (typeof window.clearActiveWorkoutSession === 'function') {
+          window.clearActiveWorkoutSession();
+        }
 
         cancelDelayedDestructiveCloudPushLocal();
         clearTimeout(cloudSyncTimeout);
@@ -35127,6 +35142,9 @@
           state[k] = resetState[k];
         });
         window.__pendingHeavyWeightConfirmKey = null;
+        if (typeof window.clearActiveWorkoutSession === 'function') {
+          window.clearActiveWorkoutSession();
+        }
 
         // Cancel any 5s undo protection window / debounced sync, persist locally, and IMMEDIATELY overwrite Supabase cloud state
         cancelDelayedDestructiveCloudPushLocal();
@@ -35213,6 +35231,31 @@
         }
         syncAuthModalIsolationLocal();
 
+        function hasSavedWorkoutInLocalDbLocal() {
+          if (typeof window.hasSavedWorkoutInLocalDatabase === 'function') {
+            return Boolean(window.hasSavedWorkoutInLocalDatabase(localStorage, STORAGE_KEY));
+          }
+          try {
+            const rawSession = localStorage.getItem('budget_gym_active_session_v1');
+            if (rawSession) {
+              const parsedSession = JSON.parse(rawSession);
+              const done = Math.max(0, Math.floor(Number(parsedSession && parsedSession.completedSets) || 0));
+              const total = Math.max(0, Math.floor(Number(parsedSession && parsedSession.totalSets) || 0));
+              if (done >= 1 && total > 0 && done < total) return true;
+            }
+          } catch (_e) {}
+          try {
+            const rawState = localStorage.getItem(STORAGE_KEY);
+            if (!rawState) return false;
+            const parsedState = JSON.parse(rawState);
+            const logs = parsedState && typeof parsedState.workoutLogs === 'object' ? parsedState.workoutLogs : null;
+            if (!logs) return false;
+            return Object.values(logs).some((entry) => Boolean(entry && typeof entry === 'object' && entry.done === true));
+          } catch (_e) {
+            return false;
+          }
+        }
+
         function saveActiveWorkoutSessionSnapshotLocal(touchedExId, lastAction) {
           if (touchedExId) lastTouchedWorkoutExerciseId = touchedExId;
           if (typeof state !== 'object' || !state) return null;
@@ -35226,12 +35269,41 @@
           } catch (_e) {
             dayObj = null;
           }
-          const exercises = (dayObj && Array.isArray(dayObj.exercises)) ? dayObj.exercises.map(ex => ({
-            id: ex.id,
-            name: ex.name,
-            sets: Math.max(1, Number(ex.sets) || 3)
-          })) : [];
-          if (exercises.length === 0) return null;
+          const rawExercises = (dayObj && Array.isArray(dayObj.exercises)) ? [...dayObj.exercises] : [];
+          if (
+            state.crunchDays &&
+            Array.isArray(state.crunchDays) &&
+            state.crunchDays.includes(dIdx) &&
+            !(dayObj && dayObj.isAiBonusWorkout) &&
+            typeof CABLE_CRUNCH_EXERCISE === 'object' &&
+            CABLE_CRUNCH_EXERCISE &&
+            !rawExercises.some(ex => ex.id === CABLE_CRUNCH_EXERCISE.id)
+          ) {
+            rawExercises.push(CABLE_CRUNCH_EXERCISE);
+          }
+          const exercises = rawExercises.map(ex => {
+            const baseSets = Math.max(1, Number(ex.sets) || 3);
+            const effSets = typeof window.resolveEffectiveExerciseSetCount === 'function'
+              ? window.resolveEffectiveExerciseSetCount({
+                  overridesMap: state.exerciseSetCountOverrides || null,
+                  week: wk,
+                  dayIdx: dIdx,
+                  exId: ex.id,
+                  baseSets
+                })
+              : baseSets;
+            return {
+              id: ex.id,
+              name: ex.name,
+              sets: effSets
+            };
+          });
+          if (exercises.length === 0) {
+            if (typeof window.clearActiveWorkoutSession === 'function') {
+              window.clearActiveWorkoutSession();
+            }
+            return null;
+          }
 
           // Normalize workoutLogs keys to w{week}_d{dayIndex}_{exId}_s{s} view for snapshot counter
           const normalizedLogs = {};
@@ -35265,18 +35337,20 @@
               timerEndTimestampMs: timerEnd,
               lastAction: lastAction || 'workout_activity'
             });
-            // Preserve an existing unfinished workout from another day when simply browsing an unstarted day
-            if (lastAction === 'render_workout' && snap && snap.completedSets === 0 && typeof window.loadActiveWorkoutSession === 'function') {
-              const existingSnap = window.loadActiveWorkoutSession();
-              if (
-                existingSnap &&
-                Number(existingSnap.completedSets) > 0 &&
-                Number(existingSnap.completedSets) < Number(existingSnap.totalSets || 999) &&
-                (Number(existingSnap.week) !== Number(wk) || Number(existingSnap.dayIndex) !== Number(dIdx))
-              ) {
-                return existingSnap;
+
+            // Only keep a session recovery snapshot when >= 1 set is finished AND workout is unfinished
+            if (!snap || snap.totalSets <= 0 || snap.completedSets < 1 || snap.completedSets >= snap.totalSets) {
+              if (typeof window.clearActiveWorkoutSession === 'function') {
+                window.clearActiveWorkoutSession();
               }
+              return snap;
             }
+
+            // Never write an initial session banner if no workout has ever been saved to local DB
+            if (lastAction === 'render_workout' && !hasSavedWorkoutInLocalDbLocal()) {
+              return null;
+            }
+
             window.saveActiveWorkoutSession(snap);
             return snap;
           }
@@ -35291,6 +35365,11 @@
             bannerEl.classList.add('hidden');
             return;
           }
+          const hasSavedInDb = hasSavedWorkoutInLocalDbLocal();
+          if (!hasSavedInDb) {
+            bannerEl.classList.add('hidden');
+            return;
+          }
           const snap = snapshotOverride || (typeof window.loadActiveWorkoutSession === 'function' ? window.loadActiveWorkoutSession() : null);
           const copy = (typeof window.buildResumeWorkoutBannerCopy === 'function')
             ? window.buildResumeWorkoutBannerCopy(snap)
@@ -35300,15 +35379,35 @@
           const isRestNow = typeof getDayAssignment === 'function'
             ? Boolean(getDayAssignment(curWeek, curDayIdx).isRestDay)
             : false;
+          const curComp = typeof getDayCompletionStatus === 'function'
+            ? getDayCompletionStatus(curWeek, curDayIdx)
+            : null;
+          const startingNewWorkout = Boolean(
+            (state && state.microStartActive) ||
+            (curComp && (curComp.doneSets < 1 || (curComp.totalSets > 0 && curComp.doneSets >= curComp.totalSets)))
+          );
           const allowBanner = typeof window.shouldShowResumeWorkoutBanner === 'function'
             ? window.shouldShowResumeWorkoutBanner({
                 snapshot: snap,
                 dismissedThisLoad: resumeBannerDismissedThisLoad,
                 currentWeek: curWeek,
                 currentDayIdx: curDayIdx,
-                isRestDay: isRestNow
+                isRestDay: isRestNow,
+                hasSavedWorkoutInLocalDb: hasSavedInDb,
+                startingNewWorkout
               })
-            : Boolean(snap && copy.visible);
+            : Boolean(
+                snap &&
+                copy.visible &&
+                hasSavedInDb &&
+                !isRestNow &&
+                !startingNewWorkout &&
+                snap.completedSets >= 1 &&
+                snap.totalSets > 0 &&
+                snap.completedSets < snap.totalSets &&
+                Number(snap.week) === Number(curWeek) &&
+                Number(snap.dayIndex) === Number(curDayIdx)
+              );
 
           if (!snap || !copy.visible || !allowBanner) {
             bannerEl.classList.add('hidden');

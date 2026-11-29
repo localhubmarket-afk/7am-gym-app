@@ -105,27 +105,47 @@ export interface ResumeBannerVisibilityInput {
   currentWeek?: number;
   currentDayIdx?: number;
   isRestDay?: boolean;
+  hasSavedWorkoutInLocalDb?: boolean;
+  startingNewWorkout?: boolean;
 }
 
 /**
- * Shows the Active Workout Saved banner directly below the Day header ONLY when
- * there is an unfinished session that actually needs recovery (e.g., unfinished
- * sets saved from another day/week or an active session waiting to resume).
+ * Shows the Active Workout Saved banner directly below the schedule tabs ONLY when:
+ * 1. A saved workout exists in the local database (hasSavedWorkoutInLocalDb !== false).
+ * 2. The user is not starting a brand-new workout or on a rest day.
+ * 3. The snapshot matches the active schedule day (when currentWeek/currentDayIdx are provided).
+ * 4. At least 1 set is finished (completed >= 1) AND the whole workout is NOT finished (completed < total).
  */
 export function shouldShowResumeWorkoutBanner(input: ResumeBannerVisibilityInput): boolean {
   if (input.dismissedThisLoad) return false;
+  if (input.hasSavedWorkoutInLocalDb === false) return false;
+  if (input.startingNewWorkout) return false;
+  if (input.isRestDay) return false;
+
   const snap = input.snapshot;
   if (!snap || typeof snap !== 'object') return false;
 
-  const completed = Math.max(0, Math.floor(Number(snap.completedSets) || 0));
-  const total = Math.max(0, Math.floor(Number(snap.totalSets) || 0));
-  const timerRunning = Boolean(snap.timerRunning);
-
-  if (completed <= 0 && !timerRunning) return false;
-  if (total > 0 && completed >= total && !timerRunning) return false;
-  if (input.isRestDay && Number(snap.week) === Number(input.currentWeek) && Number(snap.dayIndex) === Number(input.currentDayIdx)) {
+  if (
+    input.currentWeek !== undefined &&
+    snap.week !== undefined &&
+    Number(snap.week) !== Number(input.currentWeek)
+  ) {
     return false;
   }
+  if (
+    input.currentDayIdx !== undefined &&
+    snap.dayIndex !== undefined &&
+    Number(snap.dayIndex) !== Number(input.currentDayIdx)
+  ) {
+    return false;
+  }
+
+  const completed = Math.max(0, Math.floor(Number(snap.completedSets) || 0));
+  const total = Math.max(0, Math.floor(Number(snap.totalSets) || 0));
+
+  if (total <= 0) return false;
+  if (completed < 1) return false;
+  if (completed >= total) return false;
 
   return true;
 }
