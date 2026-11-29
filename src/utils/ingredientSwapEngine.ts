@@ -37,6 +37,9 @@ export interface MealIngredientItem {
   swappedFromName?: string;
   swapOptionId?: string;
   isSwapped?: boolean;
+  isNutritionalNudge?: boolean;
+  isAutoBalancedCarb?: boolean;
+  autoBalancedDeltaGrams?: number;
 }
 
 export interface SwapIngredientOption {
@@ -1442,11 +1445,18 @@ export function applyIngredientSwapsToDayPlan(
 
     const sums = recalculateMealTotals(meal.items);
     const baseSlotCost = typeof slotBaseCosts[slotId] === 'number' ? slotBaseCosts[slotId] : sums.cost;
-    const effectiveMealCost = Math.max(0, +(baseSlotCost + slotCostDelta).toFixed(2));
+    const nudgeExtraCost = meal.items
+      .filter((it) => Boolean(it.isNutritionalNudge))
+      .reduce((acc, it) => acc + estimateIngredientServingCost(it), 0);
+    const effectiveMealCost = Math.max(0, +(baseSlotCost + slotCostDelta + nudgeExtraCost).toFixed(2));
+    const slotHasDynamicItems = meal.items.some((it) => Boolean(it.isNutritionalNudge || it.isAutoBalancedCarb));
+    if (slotHasDynamicItems) {
+      anySwapApplied = true;
+    }
 
     meal.scaleGrams = sums.grams;
     meal.mealCost = effectiveMealCost;
-    if (slotHasSwap) {
+    if (slotHasSwap || slotHasDynamicItems) {
       meal.kcal = sums.kcal;
       meal.protein = sums.protein;
     }

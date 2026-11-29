@@ -914,6 +914,43 @@
     .skip-to-workout-link:focus-visible {
       top: 0.75rem;
     }
+    @keyframes macroFlashPulse {
+      0% {
+        background-color: rgba(16, 185, 129, 0.36);
+        box-shadow: 0 0 0 2px #34D399;
+      }
+      100% {
+        background-color: transparent;
+        box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+      }
+    }
+    .macro-flash-update {
+      animation: macroFlashPulse 0.6s ease-out;
+      border-radius: 0.375rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .nutritional-nudge-add-btn {
+      min-height: 48px !important;
+      min-width: 48px !important;
+      background-color: #15803D !important;
+      border: 2px solid #4ADE80 !important;
+      color: #FFFFFF !important;
+    }
+    .nutritional-nudge-add-btn:hover {
+      background-color: #166534 !important;
+    }
+    html.theme-light .nutritional-nudge-add-btn,
+    html[data-theme="light"] .nutritional-nudge-add-btn {
+      background-color: #14532D !important;
+      border-color: #166534 !important;
+      color: #FFFFFF !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .macro-flash-update {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
   </style>
 </head>
 <body class="bg-[#0f172a] text-[#f8fafc] min-h-screen pb-28 overflow-x-hidden w-full max-w-full selection:bg-emerald-600 selection:text-[#ecfdf5]">
@@ -1815,7 +1852,8 @@
           </div>
           <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-1">
             <div class="text-[0.625rem] font-extrabold uppercase tracking-wider text-slate-400">DAILY CALORIES</div>
-            <div id="macro-kcal-text" class="text-base sm:text-lg font-extrabold text-amber-400 whitespace-nowrap">0 / 1,325 kcal</div>
+            <div id="macro-kcal-text" class="text-base sm:text-lg font-extrabold text-amber-400 whitespace-nowrap tabular-nums">0 / 1,325 kcal</div>
+            <div id="macro-remaining-kcal-text" data-testid="daily-remaining-kcal" role="status" aria-live="polite" class="text-xs font-extrabold text-emerald-300 whitespace-nowrap tabular-nums">1,325 kcal remaining</div>
             <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden pt-0.5">
               <div id="macro-kcal-bar" class="bg-amber-400 h-full transition-all duration-300" style="width: 0%"></div>
             </div>
@@ -3827,10 +3865,11 @@
       state.migratedDailyAbsV3 = true;
     }
 
-    function showToast(msg) {
+    function showToast(msg, durationMs) {
       const container = document.getElementById('toast-container');
       const text = document.getElementById('toast-text');
       if (!container || !text) return;
+      const waitMs = typeof durationMs === 'number' && durationMs >= 1000 ? durationMs : 2200;
       text.textContent = msg;
       container.classList.remove('opacity-0', '-translate-y-2');
       container.classList.add('opacity-100', 'translate-y-0');
@@ -3838,7 +3877,45 @@
       window._toastTimer = setTimeout(() => {
         container.classList.remove('opacity-100', 'translate-y-0');
         container.classList.add('opacity-0', '-translate-y-2');
-      }, 1800);
+      }, waitMs);
+    }
+
+    function flashAndTickMacroElement(el, fromVal, toVal, renderTextFn) {
+      if (!el) return;
+      el.classList.remove('macro-flash-update');
+      void el.offsetWidth;
+      el.classList.add('macro-flash-update');
+      clearTimeout(el._macroFlashTimer);
+      el._macroFlashTimer = setTimeout(() => {
+        el.classList.remove('macro-flash-update');
+      }, 650);
+
+      const prefersReducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (
+        prefersReducedMotion ||
+        typeof requestAnimationFrame !== 'function' ||
+        !Number.isFinite(fromVal) ||
+        !Number.isFinite(toVal) ||
+        fromVal === toVal
+      ) {
+        el.textContent = renderTextFn(toVal);
+        return;
+      }
+
+      const startMs = performance.now();
+      const duration = 240;
+      const stepFrame = (nowMs) => {
+        const progress = Math.min(1, Math.max(0, (nowMs - startMs) / duration));
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const cur = fromVal + (toVal - fromVal) * eased;
+        el.textContent = renderTextFn(progress >= 1 ? toVal : cur);
+        if (progress < 1) {
+          requestAnimationFrame(stepFrame);
+        }
+      };
+      requestAnimationFrame(stepFrame);
     }
 
     // =========================================================================
@@ -4966,6 +5043,28 @@
 
         if (mealSnap && isSlotLogged) {
           plan.meals[slotId] = Object.assign({}, plan.meals[slotId], JSON.parse(JSON.stringify(mealSnap)));
+          const postLogNudges =
+            s.nutritionalNudgesByDay &&
+            s.nutritionalNudgesByDay[dayKey] &&
+            Array.isArray(s.nutritionalNudgesByDay[dayKey][slotId])
+              ? s.nutritionalNudgesByDay[dayKey][slotId]
+              : [];
+          if (postLogNudges.length > 0 && Array.isArray(plan.meals[slotId].items)) {
+            postLogNudges.forEach(n => {
+              if (!plan.meals[slotId].items.some(existing => existing && existing.id === n.id)) {
+                plan.meals[slotId].items.push(Object.assign({}, n, { isNutritionalNudge: true }));
+              }
+            });
+            plan.meals[slotId].scaleGrams = Math.round(
+              plan.meals[slotId].items.reduce((acc, it) => acc + (Number(it.grams) || 0), 0)
+            );
+            plan.meals[slotId].protein = Math.round(
+              plan.meals[slotId].items.reduce((acc, it) => acc + (Number(it.protein) || 0), 0)
+            );
+            plan.meals[slotId].kcal = Math.round(
+              plan.meals[slotId].items.reduce((acc, it) => acc + (Number(it.kcal) || 0), 0)
+            );
+          }
         } else {
           const activeSwaps = Object.assign({}, globalCustom.swaps || {}, dayCustom.swaps || {});
           const customOverrides = Object.assign({}, globalCustom.customItems || {}, dayCustom.customItems || {});
@@ -5024,6 +5123,45 @@
             plan.meals[slotId].items = applyRestDayCarbReductionInline(plan.meals[slotId].items, true, 'reduce_20');
           }
 
+          // Reactive Macro Recalculation: Apply Automated Budget Protection carb deductions + appended 1-Tap Nutritional Nudges
+          const dayBudgetAdjs = (s.macroBudgetAdjustmentsByDay && s.macroBudgetAdjustmentsByDay[dayKey]) || {};
+          let slotHasBudgetAdj = false;
+          if (Array.isArray(plan.meals[slotId].items)) {
+            plan.meals[slotId].items = plan.meals[slotId].items.map(it => {
+              const adj = dayBudgetAdjs[`${slotId}::${it.id}`];
+              if (!adj || !(Number(adj.gramsDeducted) > 0)) return it;
+              slotHasBudgetAdj = true;
+              const origGrams = Math.max(1, Number(it.grams) || parseFloat(String(it.weight || '0')) || 100);
+              const origKcal = Math.max(1, Number(it.kcal) || 100);
+              const origProt = Math.max(0, Number(it.protein) || 0);
+              const nextGrams = Math.max(15, Math.round(origGrams - (Number(adj.gramsDeducted) || 0)));
+              const nextKcal = Math.max(1, Math.round(origKcal - (Number(adj.kcalDeducted) || 0)));
+              const protPerGram = origProt / origGrams;
+              const nextProt = Math.max(0, Math.round(origProt - (Number(adj.gramsDeducted) || 0) * protPerGram));
+              return Object.assign({}, it, {
+                grams: nextGrams,
+                weight: `${nextGrams}g`,
+                kcal: nextKcal,
+                protein: nextProt,
+                isAutoBalancedCarb: true,
+                autoBalancedDeltaGrams: -Math.round(Number(adj.gramsDeducted) || 0)
+              });
+            });
+          }
+
+          const slotNudges =
+            s.nutritionalNudgesByDay &&
+            s.nutritionalNudgesByDay[dayKey] &&
+            Array.isArray(s.nutritionalNudgesByDay[dayKey][slotId])
+              ? s.nutritionalNudgesByDay[dayKey][slotId]
+              : [];
+          if (slotNudges.length > 0 && Array.isArray(plan.meals[slotId].items)) {
+            plan.meals[slotId].items = [
+              ...plan.meals[slotId].items,
+              ...slotNudges.map(n => Object.assign({}, n, { isNutritionalNudge: true }))
+            ];
+          }
+
           const items = plan.meals[slotId].items;
           const sumGrams = Math.round(items.reduce((acc, it) => acc + (Number(it.grams) || 0), 0));
           const sumProt = Math.round(items.reduce((acc, it) => acc + (Number(it.protein) || 0), 0));
@@ -5034,6 +5172,8 @@
 
           const hasCustomOrSwap = Boolean(
             isRestReduceCarbs ||
+            slotHasBudgetAdj ||
+            slotNudges.length > 0 ||
             (slotId === 'lunch' && (activeSwaps.tofu || activeSwaps.rice || activeSwaps.broccoli)) ||
             Object.keys(customOverrides).some(k => customOverrides[k] && customOverrides[k].slotId === slotId)
           );
@@ -5121,7 +5261,9 @@
         m.scaleGrams = gSum;
         m.scaleGText = `Scale: ${gSum}g`;
         m.scaleLbText = formatGramsToLbOzBadge(gSum);
-        if (slotHasSwap) {
+        const slotHasDynamicItems = m.items.some(it => Boolean(it && (it.isNutritionalNudge || it.isAutoBalancedCarb)));
+        if (slotHasDynamicItems) fallbackHasSwap = true;
+        if (slotHasSwap || slotHasDynamicItems) {
           m.kcal = Math.round(m.items.reduce((acc, it) => acc + (Number(it.kcal) || 0), 0));
           m.protein = Math.round(m.items.reduce((acc, it) => acc + (Number(it.protein) || 0), 0));
         }
@@ -23619,12 +23761,66 @@
       const pText = document.getElementById('macro-protein-text');
       const pBar = document.getElementById('macro-protein-bar');
       const kText = document.getElementById('macro-kcal-text');
+      const kRemText = document.getElementById('macro-remaining-kcal-text');
       const kBar = document.getElementById('macro-kcal-bar');
 
-      if (pText) pText.textContent = `${eatenProtein} / ${effectiveTargetProtein} g`;
+      const fixedDailyLimit =
+        state.dailyCalorieLimitByDay &&
+        typeof state.dailyCalorieLimitByDay[activeFuelDayKey] === 'number' &&
+        state.dailyCalorieLimitByDay[activeFuelDayKey] > 0
+          ? state.dailyCalorieLimitByDay[activeFuelDayKey]
+          : effectiveTargetKcal;
+      const remainingKcalToday = Math.max(0, Math.round(fixedDailyLimit - eatenKcal));
+      const prevMacroSnap =
+        window.__prevRenderedFuelMacros && window.__prevRenderedFuelMacros.dayKey === activeFuelDayKey
+          ? window.__prevRenderedFuelMacros
+          : null;
+      const shouldAnimateMacroDelta = Boolean(window.__triggerMacroVisualFeedback && prevMacroSnap);
+
+      if (pText) {
+        if (shouldAnimateMacroDelta && prevMacroSnap.eatenProtein !== eatenProtein) {
+          flashAndTickMacroElement(
+            pText,
+            prevMacroSnap.eatenProtein,
+            eatenProtein,
+            (val) => `${+(Number(val).toFixed(1))} / ${effectiveTargetProtein} g`
+          );
+        } else {
+          pText.textContent = `${eatenProtein} / ${effectiveTargetProtein} g`;
+        }
+      }
       if (pBar) pBar.style.width = Math.min(100, Math.round((eatenProtein / effectiveTargetProtein) * 100)) + '%';
-      if (kText) kText.textContent = `${eatenKcal.toLocaleString()} / ${effectiveTargetKcal.toLocaleString()} kcal`;
+      if (kText) {
+        if (shouldAnimateMacroDelta && prevMacroSnap.eatenKcal !== eatenKcal) {
+          flashAndTickMacroElement(
+            kText,
+            prevMacroSnap.eatenKcal,
+            eatenKcal,
+            (val) => `${Math.round(val).toLocaleString()} / ${effectiveTargetKcal.toLocaleString()} kcal`
+          );
+        } else {
+          kText.textContent = `${eatenKcal.toLocaleString()} / ${effectiveTargetKcal.toLocaleString()} kcal`;
+        }
+      }
+      if (kRemText) {
+        if (shouldAnimateMacroDelta && prevMacroSnap.remainingKcal !== remainingKcalToday) {
+          flashAndTickMacroElement(
+            kRemText,
+            prevMacroSnap.remainingKcal,
+            remainingKcalToday,
+            (val) => `${Math.max(0, Math.round(val)).toLocaleString()} kcal remaining`
+          );
+        } else {
+          kRemText.textContent = `${remainingKcalToday.toLocaleString()} kcal remaining`;
+        }
+      }
       if (kBar) kBar.style.width = Math.min(100, Math.round((eatenKcal / effectiveTargetKcal) * 100)) + '%';
+      window.__prevRenderedFuelMacros = {
+        dayKey: activeFuelDayKey,
+        eatenProtein,
+        eatenKcal,
+        remainingKcal: remainingKcalToday
+      };
 
       const waterCardEl = document.getElementById('daily-water-tracker-card');
       if (waterCardEl) {
@@ -23875,7 +24071,7 @@
           // Tap-to-Swap clickable ingredient buttons (WCAG 2.2 >=48x48px touch target + COGA visual grocery recognition)
           const clickableSwapIngredientRowsHtml = itemsList.map(it => {
             const unitWeight = formatIngredientWeightForUnit(it.weight, state.fuelWeightUnit);
-            const displayIngName = it.isSwapped
+            const displayIngName = (it.isSwapped || it.isNutritionalNudge)
               ? escFlexHtml(it.label || it.name)
               : escFlexHtml(getEli12ShortIngredientName(it.label || it.name));
             const fullIngNameEsc = escFlexHtml(it.label || it.name);
@@ -23884,6 +24080,12 @@
             const ingProt = Math.round(Number(it.protein) || 0);
             const swappedBadge = it.isSwapped
               ? `<span class="inline-block ml-1 text-[0.625rem] font-extrabold px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 align-middle">Swapped</span>`
+              : '';
+            const nudgeAddedBadge = it.isNutritionalNudge
+              ? `<span class="inline-block ml-1 text-[0.625rem] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 align-middle">Added Boost</span>`
+              : '';
+            const autoBalBadge = (it.isAutoBalancedCarb && it.autoBalancedDeltaGrams)
+              ? `<span class="inline-block ml-1 text-[0.625rem] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 align-middle">Adjusted ${it.autoBalancedDeltaGrams}g</span>`
               : '';
             return `
               <button
@@ -23894,7 +24096,9 @@
                 class="tap-to-swap-ingredient-btn w-full min-h-[48px] text-left rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2.5 transition focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
                   it.isSwapped
                     ? 'bg-sky-950/45 border-sky-400/60 hover:bg-sky-950/70'
-                    : 'bg-slate-950/85 border-slate-800 hover:border-emerald-400/60 hover:bg-slate-800/80'
+                    : (it.isNutritionalNudge
+                        ? 'bg-emerald-950/45 border-emerald-400/60 hover:bg-emerald-950/70'
+                        : 'bg-slate-950/85 border-slate-800 hover:border-emerald-400/60 hover:bg-slate-800/80')
                 }"
               >
                 <span class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -23907,8 +24111,8 @@
                     class="w-10 h-10 rounded-lg border border-slate-700 object-cover shrink-0 bg-slate-900"
                   />
                   <span class="min-w-0 flex-1 block">
-                    <span class="block text-xs font-extrabold text-slate-100 leading-snug break-words">${displayIngName}${swappedBadge}</span>
-                    <span class="block text-[0.6875rem] font-semibold text-slate-300 mt-0.5">${unitWeight} • ${ingKcal} kcal • ${ingProt}g P</span>
+                    <span class="block text-xs font-extrabold text-slate-100 leading-snug break-words">${displayIngName}${swappedBadge}${nudgeAddedBadge}${autoBalBadge}</span>
+                    <span class="block text-[0.6875rem] font-semibold text-slate-300 mt-0.5 tabular-nums">${unitWeight} • ${ingKcal} kcal • ${ingProt}g P</span>
                   </span>
                 </span>
                 <span class="shrink-0 px-2.5 py-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 text-emerald-200 text-[0.6875rem] font-extrabold whitespace-nowrap">
@@ -23917,6 +24121,33 @@
               </button>
             `;
           }).join('');
+
+          const slotSuggestedNudge = typeof window.resolveSuggestedNudgeForSlot === 'function'
+            ? window.resolveSuggestedNudgeForSlot(slot.slotId, itemsList)
+            : (slot.slotId === 'pre_shake' || slot.slotId === 'post_oats'
+                ? {
+                    id: 'nudge_baby_spinach',
+                    name: 'Fresh Baby Spinach',
+                    shortName: 'Spinach',
+                    weight: '65g',
+                    grams: 65,
+                    kcal: 15,
+                    protein: 2,
+                    costPerServing: 0.28,
+                    category: 'produce'
+                  }
+                : {
+                    id: 'nudge_steamed_broccoli',
+                    name: 'Steamed Broccoli Florets',
+                    shortName: 'Broccoli',
+                    weight: '65g',
+                    grams: 65,
+                    kcal: 20,
+                    protein: 2,
+                    costPerServing: 0.31,
+                    category: 'produce'
+                  });
+          const hasSlotAddedNudge = itemsList.some(it => Boolean(it && it.isNutritionalNudge));
 
           // Full interactive scale checklist (kept inside Read the Math drawer so zero features are lost)
           const scannableRowsHtml = itemsList.map(it => {
@@ -24042,8 +24273,38 @@
                 ` : `
                   <!-- Row 2 Aligned Pill Row: Total Meal Weight / Volume (Left) | Cost (Right) -->
                   <div class="flex flex-wrap items-center justify-between gap-1.5">
-                    <span data-fuel-weight-pill="${slot.slotId}" class="text-[0.6875rem] font-extrabold px-2.5 py-0.5 rounded-md bg-slate-950 border border-emerald-500/35 text-emerald-300 whitespace-nowrap">${mealTotalWeightPillText}</span>
-                    <span data-fuel-cost-pill="${slot.slotId}" class="text-[0.6875rem] font-extrabold px-2.5 py-0.5 rounded-md bg-amber-950/70 border border-amber-500/40 text-amber-300 whitespace-nowrap">${mealCostPillText}</span>
+                    <span data-fuel-weight-pill="${slot.slotId}" class="text-[0.6875rem] font-extrabold px-2.5 py-0.5 rounded-md bg-slate-950 border border-emerald-500/35 text-emerald-300 whitespace-nowrap tabular-nums">${mealTotalWeightPillText}</span>
+                    <span data-fuel-cost-pill="${slot.slotId}" class="text-[0.6875rem] font-extrabold px-2.5 py-0.5 rounded-md bg-amber-950/70 border border-amber-500/40 text-amber-300 whitespace-nowrap tabular-nums">${mealCostPillText}</span>
+                  </div>
+
+                  <!-- 1-Tap Nutritional Nudge Bar (WCAG 2.2 AA >=48x48px touch target + instant reactive recalculation) -->
+                  <div data-nudge-card-slot="${slot.slotId}" class="rounded-xl border border-emerald-500/45 bg-slate-950/90 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                      <div class="text-xs font-extrabold text-emerald-300">1-Tap Nutritional Nudge</div>
+                      <p class="text-xs text-slate-200 leading-snug tabular-nums">
+                        Add ${slotSuggestedNudge.weight} ${slotSuggestedNudge.shortName} (+${slotSuggestedNudge.kcal} kcal • +${slotSuggestedNudge.protein}g P)
+                      </p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        data-nudge-meal-slot="${slot.slotId}"
+                        aria-label="Add ${slotSuggestedNudge.weight} ${slotSuggestedNudge.shortName} (${slotSuggestedNudge.kcal} calories, ${slotSuggestedNudge.protein} grams protein) to ${eli12Title}"
+                        class="nutritional-nudge-add-btn px-3.5 py-2 rounded-xl transition whitespace-nowrap"
+                      >
+                        + Add ${slotSuggestedNudge.shortName}
+                      </button>
+                      ${hasSlotAddedNudge ? `
+                        <button
+                          type="button"
+                          data-undo-nudge-slot="${slot.slotId}"
+                          aria-label="Undo added vegetable in ${eli12Title}"
+                          class="nutritional-nudge-undo-btn min-h-[48px] min-w-[48px] px-3 py-2 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-slate-100 transition"
+                        >
+                          Undo
+                        </button>
+                      ` : ''}
+                    </div>
                   </div>
 
                   <div class="space-y-1.5 pt-1" role="group" aria-label="${eli12Title} tap-to-swap ingredients">
@@ -24431,6 +24692,165 @@
             openTapToSwapIngredientModal(slotId, itemId);
           });
         });
+
+        // Wire 1-Tap Nutritional Nudge (+ button) with Dynamic Summation, Budget Protection & Visual Flash
+        mealsEl.querySelectorAll('.nutritional-nudge-add-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const slotId = btn.getAttribute('data-nudge-meal-slot');
+            if (!slotId) return;
+
+            const beforePlan = getEffectiveDayFuelPlan(state, week, dayIdx);
+            const beforeSlotKcal = {};
+            const beforeSlotProt = {};
+            ['pre_shake', 'post_oats', 'lunch', 'dinner'].forEach(sKey => {
+              const m = beforePlan && beforePlan.meals && beforePlan.meals[sKey];
+              if (m) {
+                beforeSlotKcal[sKey] = Number(m.kcal) || 0;
+                beforeSlotProt[sKey] = Number(m.protein) || 0;
+              }
+            });
+
+            const slotOrderChrono = orderedMealSlots.map(s => s.slotId);
+            const loggedSlotsNow = slotOrderChrono.filter(sKey => isMealCheckedForDay(week, dayIdx, sKey));
+            let toastMessage = '';
+            const animatedSlots = [slotId];
+
+            if (typeof window.applyNutritionalNudgeToGymState === 'function') {
+              const res = window.applyNutritionalNudgeToGymState({
+                gymState: state,
+                dayKey: activeFuelDayKey,
+                targetSlotId: slotId,
+                currentMeals: beforePlan.meals,
+                slotOrder: slotOrderChrono,
+                dailyCalorieLimit: fixedDailyLimit,
+                eatenKcalBeforeTap: eatenKcal,
+                quickAddKcalToday,
+                loggedSlotIds: loggedSlotsNow
+              });
+              state.dailyCalorieLimitByDay = res.nextState.dailyCalorieLimitByDay;
+              state.nutritionalNudgesByDay = res.nextState.nutritionalNudgesByDay;
+              state.macroBudgetAdjustmentsByDay = res.nextState.macroBudgetAdjustmentsByDay;
+              state.checkedMealIngredients = res.nextState.checkedMealIngredients;
+              toastMessage = res.calc.toastMessage;
+              if (res.calc.autoBalance && res.calc.autoBalance.applied && res.calc.autoBalance.futureSlotId) {
+                animatedSlots.push(res.calc.autoBalance.futureSlotId);
+              }
+            } else {
+              // Inline fallback when module bridge is still initializing
+              if (!state.dailyCalorieLimitByDay || typeof state.dailyCalorieLimitByDay !== 'object') {
+                state.dailyCalorieLimitByDay = {};
+              }
+              if (!state.dailyCalorieLimitByDay[activeFuelDayKey]) {
+                state.dailyCalorieLimitByDay[activeFuelDayKey] = fixedDailyLimit;
+              }
+              const targetMealItems = (beforePlan.meals[slotId] && beforePlan.meals[slotId].items) || [];
+              const fallbackNudge = (slotId === 'pre_shake' || slotId === 'post_oats')
+                ? { id: 'nudge_baby_spinach', name: 'Fresh Baby Spinach', shortName: 'Spinach', weight: '65g', grams: 65, kcal: 15, protein: 2 }
+                : { id: 'nudge_steamed_broccoli', name: 'Steamed Broccoli Florets', shortName: 'Broccoli', weight: '65g', grams: 65, kcal: 20, protein: 2 };
+              if (!state.nutritionalNudgesByDay || typeof state.nutritionalNudgesByDay !== 'object') {
+                state.nutritionalNudgesByDay = {};
+              }
+              if (!state.nutritionalNudgesByDay[activeFuelDayKey]) {
+                state.nutritionalNudgesByDay[activeFuelDayKey] = {};
+              }
+              const curArr = Array.isArray(state.nutritionalNudgesByDay[activeFuelDayKey][slotId])
+                ? state.nutritionalNudgesByDay[activeFuelDayKey][slotId]
+                : [];
+              const addedId = `${fallbackNudge.id}_${curArr.length + 1}`;
+              curArr.push(Object.assign({}, fallbackNudge, {
+                id: addedId,
+                label: fallbackNudge.name,
+                isNutritionalNudge: true
+              }));
+              state.nutritionalNudgesByDay[activeFuelDayKey][slotId] = curArr;
+              state.checkedMealIngredients[`${activeFuelDayKey}_${slotId}_${addedId}`] = true;
+              void targetMealItems;
+              toastMessage = `${fallbackNudge.shortName} added! +${fallbackNudge.kcal} kcal and +${fallbackNudge.protein}g protein logged.`;
+            }
+
+            // Keep logged meal snapshot synced if this meal was already checked Done
+            if (isMealCheckedForDay(week, dayIdx, slotId)) {
+              snapshotMealOnLog(state, week, dayIdx, slotId);
+            }
+
+            window.__triggerMacroVisualFeedback = true;
+            window.__lastMacroAnimatedSlots = {
+              slots: animatedSlots,
+              beforeKcal: beforeSlotKcal,
+              beforeProt: beforeSlotProt
+            };
+            saveState(false, 'nutritional_nudge');
+            renderVeganView();
+            renderWorkoutView();
+            if (toastMessage) {
+              showToast(toastMessage, 3200);
+            }
+          });
+        });
+
+        mealsEl.querySelectorAll('.nutritional-nudge-undo-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const slotId = btn.getAttribute('data-undo-nudge-slot');
+            if (!slotId) return;
+            let removedName = 'vegetable boost';
+            if (typeof window.removeLastNutritionalNudgeFromGymState === 'function') {
+              const undoRes = window.removeLastNutritionalNudgeFromGymState({
+                gymState: state,
+                dayKey: activeFuelDayKey,
+                targetSlotId: slotId
+              });
+              state.nutritionalNudgesByDay = undoRes.nextState.nutritionalNudgesByDay;
+              state.macroBudgetAdjustmentsByDay = undoRes.nextState.macroBudgetAdjustmentsByDay;
+              state.checkedMealIngredients = undoRes.nextState.checkedMealIngredients;
+              if (undoRes.removedItem && undoRes.removedItem.name) {
+                removedName = undoRes.removedItem.name;
+              }
+            } else if (
+              state.nutritionalNudgesByDay &&
+              state.nutritionalNudgesByDay[activeFuelDayKey] &&
+              Array.isArray(state.nutritionalNudgesByDay[activeFuelDayKey][slotId])
+            ) {
+              const popped = state.nutritionalNudgesByDay[activeFuelDayKey][slotId].pop();
+              if (popped) {
+                removedName = popped.name || removedName;
+                delete state.checkedMealIngredients[`${activeFuelDayKey}_${slotId}_${popped.id}`];
+              }
+            }
+            if (isMealCheckedForDay(week, dayIdx, slotId)) {
+              snapshotMealOnLog(state, week, dayIdx, slotId);
+            }
+            window.__triggerMacroVisualFeedback = true;
+            window.__lastMacroAnimatedSlots = { slots: [slotId], beforeKcal: {}, beforeProt: {} };
+            saveState(false, 'nutritional_nudge_undo');
+            renderVeganView();
+            renderWorkoutView();
+            showToast(`Removed ${removedName}. Totals recalculated.`, 2200);
+          });
+        });
+
+        // Apply green highlight flash & number-ticking animation to updated meal header badges
+        if (window.__lastMacroAnimatedSlots && Array.isArray(window.__lastMacroAnimatedSlots.slots)) {
+          const animData = window.__lastMacroAnimatedSlots;
+          window.__lastMacroAnimatedSlots = null;
+          animData.slots.forEach(animSlotId => {
+            const badgeEl = mealsEl.querySelector(`[data-fuel-kcal-badge="${animSlotId}"]`);
+            const mAfter = dayPlan && dayPlan.meals && dayPlan.meals[animSlotId];
+            if (badgeEl && mAfter) {
+              const prevK = Number(animData.beforeKcal && animData.beforeKcal[animSlotId]);
+              const nextK = Number(mAfter.kcal) || 0;
+              const nextP = Number(mAfter.protein) || 0;
+              flashAndTickMacroElement(
+                badgeEl,
+                Number.isFinite(prevK) ? prevK : nextK,
+                nextK,
+                (val) => `${Math.round(val)} Calories | ${nextP}g Protein`
+              );
+            }
+          });
+        }
+        window.__triggerMacroVisualFeedback = false;
       }
 
       // UPGRADE 16: Wire Quick Add Drinks or Treats Accordion (Zero-Friction Calorie Accountability)

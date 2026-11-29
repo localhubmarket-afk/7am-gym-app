@@ -113,6 +113,18 @@ import {
   validateBackendNutritionPayload
 } from './utils/nutritionSchemaValidator';
 import {
+  DEFAULT_MEAL_SLOT_ORDER,
+  NUTRITIONAL_NUDGE_CATALOG,
+  applyNutritionalNudgeToGymState,
+  applyNutritionalNudgeWithBudgetProtection,
+  computeReactiveDailyMacroSummary,
+  isFlexibleCarbItem,
+  recalculateMealFromItems,
+  removeLastNutritionalNudgeFromGymState,
+  resolveSuggestedNudgeForSlot,
+  sumMealItemsDynamic
+} from './utils/reactiveMacroRecalculation';
+import {
   DEFAULT_IKEA_QUIZ_ANSWERS,
   IKEA_QUIZ_ALL_STEPS,
   IKEA_QUIZ_STEPS,
@@ -2044,5 +2056,15 @@ if (typeof window !== 'undefined') {
   window.validateBackendNutritionPayload = validateBackendNutritionPayload;
   window.buildVerifiedWholeFoodDailyPlan = buildVerifiedWholeFoodDailyPlan;
   window.enforceCompleteNutritionPayload = enforceCompleteNutritionPayload;
+  window.DEFAULT_MEAL_SLOT_ORDER = DEFAULT_MEAL_SLOT_ORDER;
+  window.NUTRITIONAL_NUDGE_CATALOG = NUTRITIONAL_NUDGE_CATALOG;
+  window.sumMealItemsDynamic = sumMealItemsDynamic;
+  window.recalculateMealFromItems = recalculateMealFromItems;
+  window.resolveSuggestedNudgeForSlot = resolveSuggestedNudgeForSlot;
+  window.isFlexibleCarbItem = isFlexibleCarbItem;
+  window.applyNutritionalNudgeWithBudgetProtection = applyNutritionalNudgeWithBudgetProtection;
+  window.computeReactiveDailyMacroSummary = computeReactiveDailyMacroSummary;
+  window.applyNutritionalNudgeToGymState = applyNutritionalNudgeToGymState;
+  window.removeLastNutritionalNudgeFromGymState = removeLastNutritionalNudgeFromGymState;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }
