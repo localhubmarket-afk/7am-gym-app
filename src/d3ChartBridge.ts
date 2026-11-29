@@ -485,6 +485,27 @@ import {
   toggleChecklistKey,
   verifyChronologicalWcagContrast
 } from './utils/chronologicalWorkoutUx';
+import {
+  GLOBAL_PULLUP_WARMUP_DRILLS,
+  PERSISTENT_REST_TIMER_STORAGE_KEY,
+  PULLUP_WEIGHT_UNLOCK_REP_THRESHOLD,
+  SET_VISUAL_HIERARCHY_PALETTE,
+  TIMER_STOP_SAFEGUARD_WINDOW_MS,
+  buildGloballyAdaptedWarmupDrills,
+  buildPersistentRestTimerSnapshot,
+  cascadeSet2ToSet3AndBackfillOutOfOrder,
+  computeExerciseFlowTransition,
+  evaluatePullupWeightLogic,
+  evaluateTimerStopSafeguard,
+  evaluateWeightliftingCompletionStatus,
+  isBandBasedExercise,
+  isExcludedFromWeightliftingCompletion,
+  propagateStepperEditToSubsequentSets,
+  resolveRemainingPersistentTimerState,
+  resolveSetVisualTier,
+  shouldRemoveWeightInputForExercise,
+  verifySetHierarchyContrastCompliance
+} from './utils/workoutBehavioralWorkflows';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -2066,5 +2087,24 @@ if (typeof window !== 'undefined') {
   window.computeReactiveDailyMacroSummary = computeReactiveDailyMacroSummary;
   window.applyNutritionalNudgeToGymState = applyNutritionalNudgeToGymState;
   window.removeLastNutritionalNudgeFromGymState = removeLastNutritionalNudgeFromGymState;
+  window.PERSISTENT_REST_TIMER_STORAGE_KEY = PERSISTENT_REST_TIMER_STORAGE_KEY;
+  window.TIMER_STOP_SAFEGUARD_WINDOW_MS = TIMER_STOP_SAFEGUARD_WINDOW_MS;
+  window.PULLUP_WEIGHT_UNLOCK_REP_THRESHOLD = PULLUP_WEIGHT_UNLOCK_REP_THRESHOLD;
+  window.SET_VISUAL_HIERARCHY_PALETTE = SET_VISUAL_HIERARCHY_PALETTE;
+  window.GLOBAL_PULLUP_WARMUP_DRILLS = GLOBAL_PULLUP_WARMUP_DRILLS;
+  window.cascadeSet2ToSet3AndBackfillOutOfOrder = cascadeSet2ToSet3AndBackfillOutOfOrder;
+  window.propagateStepperEditToSubsequentSets = propagateStepperEditToSubsequentSets;
+  window.computeExerciseFlowTransition = computeExerciseFlowTransition;
+  window.resolveSetVisualTier = resolveSetVisualTier;
+  window.verifySetHierarchyContrastCompliance = verifySetHierarchyContrastCompliance;
+  window.evaluatePullupWeightLogic = evaluatePullupWeightLogic;
+  window.buildGloballyAdaptedWarmupDrills = buildGloballyAdaptedWarmupDrills;
+  window.isBandBasedExercise = isBandBasedExercise;
+  window.shouldRemoveWeightInputForExercise = shouldRemoveWeightInputForExercise;
+  window.buildPersistentRestTimerSnapshot = buildPersistentRestTimerSnapshot;
+  window.resolveRemainingPersistentTimerState = resolveRemainingPersistentTimerState;
+  window.evaluateTimerStopSafeguard = evaluateTimerStopSafeguard;
+  window.isExcludedFromWeightliftingCompletion = isExcludedFromWeightliftingCompletion;
+  window.evaluateWeightliftingCompletionStatus = evaluateWeightliftingCompletionStatus;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

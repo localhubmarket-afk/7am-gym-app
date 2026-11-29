@@ -951,6 +951,36 @@
         transition: none !important;
       }
     }
+    #header-brand-group {
+      min-width: max-content !important;
+      flex: 0 0 auto !important;
+    }
+    #header-brand-title,
+    #header-subtitle {
+      white-space: nowrap !important;
+      word-break: normal !important;
+      overflow-wrap: normal !important;
+      hyphens: none !important;
+    }
+    @media (max-width: 480px) {
+      #header-brand-row > nav[aria-label="Primary header actions"] {
+        width: 100%;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+    }
+    .workout-set-tier {
+      border-width: 2px !important;
+      border-left-width: 6px !important;
+      border-style: solid !important;
+      border-radius: 0.875rem;
+    }
+    .workout-set-tier-1 { background-color: #0C243E !important; border-color: #38BDF8 !important; }
+    .workout-set-tier-2 { background-color: #231542 !important; border-color: #C084FC !important; }
+    .workout-set-tier-3 { background-color: #362107 !important; border-color: #FBBF24 !important; }
+    .workout-set-tier-4plus { background-color: #0A2E2E !important; border-color: #2DD4BF !important; }
+    .workout-set-tier-done { background-color: #062E22 !important; border-color: #34D399 !important; }
+    .workout-set-tier-skipped { background-color: #1F2937 !important; border-color: #9CA3AF !important; }
   </style>
 </head>
 <body class="bg-[#0f172a] text-[#f8fafc] min-h-screen pb-28 overflow-x-hidden w-full max-w-full selection:bg-emerald-600 selection:text-[#ecfdf5]">
@@ -1503,10 +1533,23 @@
           </div>
         </section>
 
-        <!-- EXERCISES #2+ & CARDIO ZONE INSIDE ACTIVE DAY CONTAINER -->
+        <!-- CONGRATULATORY WEIGHTLIFTING COMPLETION BANNER (Excludes Cardio & CC) -->
+        <div id="weightlifting-complete-congrats-slot" data-testid="weightlifting-complete-congrats-slot" role="status" aria-live="polite" class="hidden"></div>
+
+        <!-- EXERCISES #2+ WEIGHTLIFTING & BODYWEIGHT LIST INSIDE ACTIVE DAY CONTAINER -->
         <div id="exercise-list" class="space-y-3.5">
           <!-- Populated by JS -->
         </div>
+
+        <!-- DEDICATED STANDALONE CARDIO SECTION (Separated from Weightlifting Routine) -->
+        <section
+          id="dedicated-cardio-section"
+          data-testid="dedicated-cardio-section"
+          aria-label="Dedicated Cardio Conditioning Section"
+          class="space-y-3"
+        >
+          <!-- Populated by JS -->
+        </section>
       </section>
 
       <!-- 6. Preserved Secondary Coaching, Consistency & Live Clock Cards (Zero Deletion Policy) -->
@@ -3746,6 +3789,9 @@
 
       // Normalize full state shape (intolerances, programWizardConfig, cardioLogs, gymLocker, etc.) so renderers never fail
       state = normalizeLoadedStateShape(nextState, { runSeedCheck: false });
+      if (typeof restoreIndependentRestTimerIfRunning === 'function') {
+        restoreIndependentRestTimerIfRunning();
+      }
       syncProgressiveWeekState(state);
       autoMigrateExerciseNotesToMachineSwaps();
 
@@ -4358,14 +4404,16 @@
           {
             id: 'sat_abduction',
             name: 'Banded Hip Abductions',
-            badge: 'Superset',
+            isBodyweightRepsOnly: true,
+            isBandExercise: true,
+            badge: 'Superset • Resistance Band',
             supersetPair: 'sat_seated_calf',
             sets: 3,
             reps: '12',
             restSec: 60,
             restLabel: '1 min → Seated Calf',
             videoUrl: 'https://youtu.be/CA0ALPgTkxw',
-            notes: 'Perform banded hip abductions, rest 1 minute, perform seated weighted calf raises, rest 1 minute, then repeat for a total of 3 times.'
+            notes: 'Perform banded hip abductions with a resistance band loop around your knees (no weight needed), rest 1 minute, perform seated weighted calf raises, rest 1 minute, then repeat for a total of 3 times.'
           },
           {
             id: 'sat_seated_calf',
@@ -7697,17 +7745,45 @@
               ? 'w-2 h-2 rounded-full bg-emerald-400 animate-ping'
               : 'w-2 h-2 rounded-full bg-emerald-500');
       }
+      const isPauseSafeguardArmed = Boolean(
+        timerRunning &&
+        window.__timerStopArmedAction === 'pause' &&
+        typeof window.__timerStopArmedUntilMs === 'number' &&
+        Date.now() <= window.__timerStopArmedUntilMs
+      );
+      const isResetSafeguardArmed = Boolean(
+        timerRunning &&
+        window.__timerStopArmedAction === 'reset' &&
+        typeof window.__timerStopArmedUntilMs === 'number' &&
+        Date.now() <= window.__timerStopArmedUntilMs
+      );
+      const mainResetBtnEl = document.getElementById('timer-reset');
+      const pinnedResetBtnEl = document.getElementById('pinned-timer-reset');
+
       if (btn) {
-        btn.textContent = timerRunning ? 'Pause Timer' : 'Start Timer';
+        btn.textContent = timerRunning ? (isPauseSafeguardArmed ? 'Tap 2× to Pause' : 'Pause Timer') : 'Start Timer';
         btn.className = timerRunning
-          ? 'px-8 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-lg transition'
+          ? (isPauseSafeguardArmed
+              ? 'timer-stop-armed-btn px-8 py-3 rounded-xl font-extrabold text-sm shadow-lg transition'
+              : 'px-8 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-lg transition')
           : 'px-8 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-500/20 transition';
       }
       if (pinnedPlay) {
-        pinnedPlay.textContent = timerRunning ? 'Pause' : 'Start';
+        pinnedPlay.textContent = timerRunning ? (isPauseSafeguardArmed ? 'Tap 2× Pause' : 'Pause') : 'Start';
         pinnedPlay.className = timerRunning
-          ? 'px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[0.625rem] font-extrabold transition'
-          : 'px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[0.625rem] font-extrabold transition';
+          ? (isPauseSafeguardArmed
+              ? 'timer-stop-armed-btn px-2.5 py-1.5 rounded-lg text-[0.75rem] font-extrabold transition'
+              : 'px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[0.75rem] font-extrabold transition')
+          : 'px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[0.75rem] font-extrabold transition';
+      }
+      if (pinnedResetBtnEl) {
+        pinnedResetBtnEl.textContent = isResetSafeguardArmed ? 'Tap 2× Reset' : 'Reset';
+        pinnedResetBtnEl.className = isResetSafeguardArmed
+          ? 'timer-stop-armed-btn inline-flex items-center justify-center px-2 py-1.5 rounded-lg text-[0.75rem] font-extrabold transition'
+          : 'inline-flex items-center justify-center px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[0.75rem] font-bold text-slate-300 hover:text-white transition';
+      }
+      if (mainResetBtnEl) {
+        mainResetBtnEl.textContent = isResetSafeguardArmed ? 'Tap 2× to Reset' : 'Reset';
       }
 
       const totalSec = Math.max(1, Number(state.timerTotalSeconds) || lastUsedSec);
@@ -8444,6 +8520,114 @@
       }
     }
 
+    function persistIndependentRestTimerSnapshot() {
+      try {
+        const snap = typeof window.buildPersistentRestTimerSnapshot === 'function'
+          ? window.buildPersistentRestTimerSnapshot({
+              timerRunning: Boolean(timerRunning && state.timerEndTime),
+              timerEndTime: state.timerEndTime || null,
+              timerTotalSeconds: state.timerTotalSeconds || state.lastUsedTimerSeconds || 90,
+              lastUsedTimerSeconds: state.lastUsedTimerSeconds || state.timerTotalSeconds || 90,
+              timerContextLabel: state.timerContextLabel || 'Rest Timer',
+              timerStartTime: state.timerStartTime || null,
+              nowMs: Date.now()
+            })
+          : {
+              timerRunning: Boolean(timerRunning && state.timerEndTime && state.timerEndTime > Date.now()),
+              timerEndTime: (timerRunning && state.timerEndTime && state.timerEndTime > Date.now()) ? state.timerEndTime : null,
+              timerTotalSeconds: Math.max(5, Number(state.timerTotalSeconds) || 90),
+              lastUsedTimerSeconds: Math.max(5, Number(state.lastUsedTimerSeconds) || 90),
+              timerContextLabel: String(state.timerContextLabel || 'Rest Timer'),
+              timerStartTime: state.timerStartTime || null,
+              savedAtMs: Date.now()
+            };
+        localStorage.setItem('budget_gym_persistent_rest_timer_v1', JSON.stringify(snap));
+      } catch (_e) {}
+    }
+
+    function restoreIndependentRestTimerIfRunning() {
+      try {
+        const raw = localStorage.getItem('budget_gym_persistent_rest_timer_v1');
+        if (!raw) return false;
+        const snap = JSON.parse(raw);
+        if (!snap || !snap.timerRunning || !snap.timerEndTime) return false;
+        const remMs = Number(snap.timerEndTime) - Date.now();
+        if (remMs <= 0) return false;
+        state.timerEndTime = Number(snap.timerEndTime);
+        state.timerTotalSeconds = Math.max(5, Number(snap.timerTotalSeconds) || 90);
+        state.lastUsedTimerSeconds = Math.max(5, Number(snap.lastUsedTimerSeconds) || state.timerTotalSeconds);
+        state.timerContextLabel = String(snap.timerContextLabel || state.timerContextLabel || 'Rest Timer');
+        state.timerStartTime = snap.timerStartTime || Date.now();
+        state.timerSeconds = Math.ceil(remMs / 1000);
+        state.timerRunning = true;
+        timerRunning = true;
+        if (timerInterval) clearInterval(timerInterval);
+        timerInterval = setInterval(syncWallClockTimer, 250);
+        updateTimerUI();
+        return true;
+      } catch (_e) {
+        return false;
+      }
+    }
+
+    function guardAccidentalTimerStopOrReset(actionType, isDblClick) {
+      if (!timerRunning) return true;
+      const nowMs = Date.now();
+      const check = typeof window.evaluateTimerStopSafeguard === 'function'
+        ? window.evaluateTimerStopSafeguard({
+            timerRunning: true,
+            action: actionType,
+            nowMs,
+            armedAction: window.__timerStopArmedAction || null,
+            armedUntilMs: window.__timerStopArmedUntilMs || null,
+            isDoubleClickEvent: Boolean(isDblClick)
+          })
+        : (() => {
+            const matched = window.__timerStopArmedAction === actionType && typeof window.__timerStopArmedUntilMs === 'number' && nowMs <= window.__timerStopArmedUntilMs;
+            if (isDblClick || matched) {
+              return { allowImmediateStop: true, nextArmedAction: null, nextArmedUntilMs: null, promptToast: null };
+            }
+            return {
+              allowImmediateStop: false,
+              nextArmedAction: actionType,
+              nextArmedUntilMs: nowMs + 2500,
+              promptToast: `Timer stays running! Tap again quickly to ${actionType}.`
+            };
+          })();
+
+      window.__timerStopArmedAction = check.nextArmedAction;
+      window.__timerStopArmedUntilMs = check.nextArmedUntilMs;
+      if (!check.allowImmediateStop) {
+        updateTimerUI();
+        clearTimeout(window.__timerStopArmResetTimeout);
+        window.__timerStopArmResetTimeout = setTimeout(() => {
+          window.__timerStopArmedAction = null;
+          window.__timerStopArmedUntilMs = null;
+          updateTimerUI();
+        }, 2550);
+        if (check.promptToast) showToast(check.promptToast);
+        return false;
+      }
+      clearTimeout(window.__timerStopArmResetTimeout);
+      return true;
+    }
+
+    function handleSafeguardedTimerToggle(ev) {
+      const isDbl = Boolean(ev && ev.type === 'dblclick');
+      if (timerRunning && !guardAccidentalTimerStopOrReset('pause', isDbl)) {
+        return;
+      }
+      toggleTimer();
+    }
+
+    function handleSafeguardedTimerReset(ev) {
+      const isDbl = Boolean(ev && ev.type === 'dblclick');
+      if (timerRunning && !guardAccidentalTimerStopOrReset('reset', isDbl)) {
+        return;
+      }
+      resetTimer();
+    }
+
     function startTimer(customSeconds, contextLabel) {
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
         requestAndConnectWatchNotifications(true);
@@ -8489,8 +8673,11 @@
       state.timerStartTime = Date.now();
       state.hrRecoveryAlertFiredForCurrentRest = false;
       state.hrRecoveryForcePreview = false;
+      window.__timerStopArmedAction = null;
+      window.__timerStopArmedUntilMs = null;
       state.timerEndTime = Date.now() + (state.timerSeconds * 1000);
       requestWakeLock();
+      persistIndependentRestTimerSnapshot();
       updateTimerUI();
       updateWatchAndHeartRateUI();
       saveState();
@@ -8509,9 +8696,12 @@
         if (timerWorker) {
           try { timerWorker.postMessage('stop'); } catch (e) {}
         }
+        window.__timerStopArmedAction = null;
+        window.__timerStopArmedUntilMs = null;
         timerRunning = false;
         state.timerRunning = false;
         state.timerEndTime = null;
+        persistIndependentRestTimerSnapshot();
         releaseWakeLock();
         updateTimerUI();
         updateWatchAndHeartRateUI();
@@ -8532,6 +8722,8 @@
       if (timerWorker) {
         try { timerWorker.postMessage('stop'); } catch (e) {}
       }
+      window.__timerStopArmedAction = null;
+      window.__timerStopArmedUntilMs = null;
       timerRunning = false;
       state.timerRunning = false;
       state.timerEndTime = null;
@@ -8543,6 +8735,7 @@
       const idleSec = Math.max(5, Number(state.lastUsedTimerSeconds) || Number(state.timerTotalSeconds) || 90);
       state.timerSeconds = idleSec;
       state.timerTotalSeconds = idleSec;
+      persistIndependentRestTimerSnapshot();
       releaseWakeLock();
       updateTimerUI();
       updateWatchAndHeartRateUI();
@@ -9818,6 +10011,7 @@
     function getEquipmentSvg(equipType) {
       const svgs = {
         barbell_bench: `<svg viewBox="0 0 48 48" class="w-9 h-9 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 34h36M10 34v8M38 34v8M14 14v20M34 14v20"/><line x1="4" y1="18" x2="44" y2="18" stroke-width="2.8"/><rect x="7" y="13" width="4" height="10" rx="1" fill="currentColor"/><rect x="37" y="13" width="4" height="10" rx="1" fill="currentColor"/></svg>`,
+        mini_band: `<svg viewBox="0 0 48 48" class="w-9 h-9 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="24" cy="24" rx="17" ry="10"/><ellipse cx="24" cy="24" rx="13" ry="6" stroke="#38bdf8" stroke-width="1.8"/></svg>`,
         incline_db: `<svg viewBox="0 0 48 48" class="w-9 h-9 text-sky-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="36" x2="26" y2="16" stroke-width="3"/><line x1="26" y1="36" x2="40" y2="36" stroke-width="3"/><line x1="14" y1="36" x2="14" y2="42"/><line x1="36" y1="36" x2="36" y2="42"/><path d="M8 14h10M10 11v6M16 11v6" stroke="#34d399" stroke-width="2.4"/></svg>`,
         barbell_rack: `<svg viewBox="0 0 48 48" class="w-9 h-9 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v34M36 8v34M8 42h32M12 12h24"/><line x1="4" y1="22" x2="44" y2="22" stroke="#34d399" stroke-width="2.8"/><rect x="6" y="17" width="4" height="10" rx="1" fill="#34d399"/><rect x="38" y="17" width="4" height="10" rx="1" fill="#34d399"/></svg>`,
         lat_pulldown: `<svg viewBox="0 0 48 48" class="w-9 h-9 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 8h20v34H14"/><circle cx="24" cy="12" r="2.5"/><line x1="24" y1="14.5" x2="24" y2="22"/><path d="M12 22l12-2 12 2" stroke="#38bdf8" stroke-width="2.6"/><rect x="28" y="26" width="6" height="12" rx="1"/><line x1="18" y1="34" x2="28" y2="34" stroke-width="2.8"/></svg>`,
@@ -9903,6 +10097,9 @@
       const searchUrl = (ex && ex.youtubeSearchUrl) || `https://www.youtube.com/results?search_query=${encodeURIComponent(((ex && ex.name) || 'gym machine') + ' proper form tutorial')}`;
       const formSetupText = (ex && (ex.formSetup || ex.notes)) || '';
       const targetMuscleLabel = (ex && (ex.targetMuscles || ex.targetMuscle)) || '';
+      const isBandEquipInline = /\b(band|banded|mini_band|mini[- ]band|resistance\s+band|pull[- ]?apart|over[- ]and[- ]back)\b/i.test(
+        `${(ex && ex.id) || ''} ${(ex && ex.name) || ''} ${(meta && meta.equipType) || ''} ${(meta && meta.equipLabel) || ''}`
+      );
       const resolvedPhoto = typeof window.resolveMachinePhotoAsset === 'function'
         ? window.resolveMachinePhotoAsset({
             exerciseId: ex && ex.id,
@@ -9912,19 +10109,21 @@
             isSwappedMachine: isMachineActive
           })
         : {
-            photoUrl: '/assets/machines/chest-shoulder-press.jpg',
+            family: isBandEquipInline ? 'resistance_bands' : 'press_machine',
+            photoUrl: isBandEquipInline ? '/assets/machines/resistance-bands.jpg' : '/assets/machines/chest-shoulder-press.jpg',
             offlineSvgFallback: '',
-            alt: `${(ex && ex.name) || 'Gym Machine'} setup photo`,
+            alt: `${(ex && ex.name) || 'Gym Equipment'} setup photo`,
             caption: (meta && meta.equipLabel) || (ex && ex.name) || 'Gym Equipment'
           };
-      const safeAltAttr = String(resolvedPhoto.alt || 'Machine reference photo').replace(/"/g, '&quot;');
+      const isBandPhotoCard = resolvedPhoto.family === 'resistance_bands' || isBandEquipInline;
+      const safeAltAttr = String(resolvedPhoto.alt || 'Equipment reference photo').replace(/"/g, '&quot;');
       const safeFallbackAttr = String(resolvedPhoto.offlineSvgFallback || '').replace(/"/g, '&quot;');
 
       return `
         <div class="bg-slate-950 border border-emerald-500/30 rounded-xl p-3 space-y-2.5">
           <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
             <div class="flex items-center gap-2 min-w-0">
-              <span class="text-[0.625rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">${isMachineActive ? 'Machine Photo &amp; Setup' : 'Machine Photo &amp; Form'}</span>
+              <span class="text-[0.625rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">${isBandPhotoCard ? 'Resistance Bands &amp; Form' : (isMachineActive ? 'Machine Photo &amp; Setup' : 'Equipment Photo &amp; Form')}</span>
               <span class="text-xs font-bold text-white truncate">${isMachineActive ? ex.name : (meta && meta.equipLabel ? meta.equipLabel : 'Equipment')}</span>
             </div>
             <button type="button" data-hide-img="${ex.id}" data-day-idx="${dayIdx}" data-panel-key="${panelKey}" class="hide-img-btn min-h-[48px] px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 text-[0.6875rem] font-extrabold transition shrink-0">
@@ -15077,7 +15276,45 @@
         if (chevEl) chevEl.textContent = '▼';
       }
 
-      const drills = dayObj.warmupType === 'upper' ? WARMUP_DATA.upper : WARMUP_DATA.lower;
+      const hasPullupsInGlobalWarmup = Boolean(
+        !dayAssignment.isRestDay &&
+        (
+          dayObj.pullupDay ||
+          dayAssignment.pullupSessionNum ||
+          (Array.isArray(dayObj.exercises) && dayObj.exercises.some(exItem => exItem && (String(exItem.id || '').includes('pullup') || /\bpull[- ]?ups?\b/i.test(String(exItem.name || '')))))
+        )
+      );
+      const adaptedWarmup = typeof window.buildGloballyAdaptedWarmupDrills === 'function'
+        ? window.buildGloballyAdaptedWarmupDrills({
+            warmupType: dayObj.warmupType === 'upper' ? 'upper' : 'lower',
+            hasPullupsInGlobalWarmup,
+            upperDrills: WARMUP_DATA.upper,
+            lowerDrills: WARMUP_DATA.lower
+          })
+        : (() => {
+            const baseList = (dayObj.warmupType === 'upper' ? WARMUP_DATA.upper : WARMUP_DATA.lower).slice();
+            if (dayObj.warmupType !== 'upper' && hasPullupsInGlobalWarmup) {
+              baseList.push(
+                { id: 'pullup_band_pull_aparts', name: 'Band Pull-Aparts (Pull-Up Prep)', reps: '12 reps', videoUrl: 'https://www.youtube.com/watch?v=mHWlgqPvyxI', notes: 'Squeeze your shoulder blades together to wake up your upper back before pull-ups.', isPullupPrep: true },
+                { id: 'pullup_scapular_hang', name: 'Dead Hang + Scapular Pulls', reps: '8 slow reps', videoUrl: 'https://youtu.be/w_yuTRQd6HA', notes: 'Hang with straight arms. Pull your shoulders down away from your ears before your first pull-up set.', isPullupPrep: true }
+              );
+            }
+            return {
+              drills: baseList,
+              includesPullupPrepOnLowerDay: dayObj.warmupType !== 'upper' && hasPullupsInGlobalWarmup,
+              titleLabel: (dayObj.warmupType !== 'upper' && hasPullupsInGlobalWarmup)
+                ? 'Lower Body + Pull-Up Warm-Up (~10 Min)'
+                : `${dayObj.warmupType === 'upper' ? 'Upper Body' : 'Lower Body'} Warm-Up (~10 Min)`,
+              quickTips: (dayObj.warmupType !== 'upper' && hasPullupsInGlobalWarmup)
+                ? [
+                    'Prep your pull-up shoulders first: 12 band pull-aparts + 8 scapular pulls.',
+                    'Loosen hips & knees next: 5 leg swings per side + 30s deep squat hold.',
+                    'Ramp your first heavy lift: 50% × 8 reps → 70% × 4 reps → 90% × 2 reps.'
+                  ]
+                : null
+            };
+          })();
+      const drills = adaptedWarmup.drills;
       const part2Sets = [
         { id: 'part2_set_50', name: 'Warm-Up Set 1 — 50% Weight', reps: '8 reps', notes: 'Easy speed. Wake up the joints.' },
         { id: 'part2_set_70', name: 'Warm-Up Set 2 — 70% Weight', reps: '4 reps', notes: 'Smooth form. Feel the weight.' },
@@ -15099,21 +15336,17 @@
       const doneWarmupChecks = doneDrillsCount + donePart2Count;
 
       if (titleEl) {
-        titleEl.textContent = `${curStart12} ${dayObj.warmupType === 'upper' ? 'Upper Body' : 'Lower Body'} Warm-Up (~10 Min)`;
+        titleEl.textContent = `${curStart12} ${adaptedWarmup.titleLabel}`;
       }
       if (subEl) {
-        subEl.textContent = `${doneWarmupChecks}/${totalWarmupChecks} checked • Tap to open full Part 1 & Part 2 checklist`;
+        subEl.textContent = `${doneWarmupChecks}/${totalWarmupChecks} checked${adaptedWarmup.includesPullupPrepOnLowerDay ? ' • Includes Pull-Up Shoulder Prep' : ''} • Tap to open checklist`;
       }
       const quickTipsListEl = document.getElementById('warmup-quick-tips-list');
       if (quickTipsListEl) {
-        const tips = (typeof window.buildProminentWarmupQuickTips === 'function')
-          ? window.buildProminentWarmupQuickTips(dayObj.warmupType === 'lower' ? 'lower' : 'upper')
-          : (dayObj.warmupType === 'lower'
-              ? [
-                  'Move joints first: 10 leg swings + 10 slow bodyweight squats.',
-                  'Wake up hips & glutes: 10 glute bridges before heavy weight.',
-                  'Ramp your first lift: 50% × 8 reps → 70% × 4 reps → 90% × 2 reps.'
-                ]
+        const tips = Array.isArray(adaptedWarmup.quickTips) && adaptedWarmup.quickTips.length > 0
+          ? adaptedWarmup.quickTips
+          : ((typeof window.buildProminentWarmupQuickTips === 'function')
+              ? window.buildProminentWarmupQuickTips(dayObj.warmupType === 'lower' ? 'lower' : 'upper')
               : [
                   'Loosen shoulders first: 10 arm circles + 12 band pull-aparts.',
                   'Open your upper back: 8 slow scapular pull-ups or wall slides.',
@@ -17412,9 +17645,39 @@
         const panelKey = getExercisePanelKey(dayIdx, ex.id);
         const isImgOpen = isExerciseImgOpen(dayIdx, ex.id);
 
-        // UPGRADE 2: Detect Timed Hold Exercises (Side Plank) & Bodyweight Reps-Only Exercises (Pull-Ups)
+        // UPGRADE 2: Detect Timed Hold Exercises (Side Plank), Band Exercises & Bodyweight/Weightless Exercises
         const isTimedHold = Boolean(ex.isTimedHold || ex.id === 'tue_side_plank');
-        const isBodyweightRepsOnly = !isTimedHold && Boolean(ex.isBodyweightRepsOnly || PULLUP_EX_ID_TO_DAY[ex.id]);
+        const isBandEx = Boolean(
+          ex.isBandExercise ||
+          (typeof window.isBandBasedExercise === 'function'
+            ? window.isBandBasedExercise({ id: ex.id, name: ex.name, equipType: meta.equipType, equipLabel: meta.equipLabel })
+            : /\b(band|banded|mini_band|mini[- ]band|resistance\s+band|pull[- ]?apart)\b/i.test(`${ex.id} ${ex.name} ${meta.equipType || ''} ${meta.equipLabel || ''}`))
+        );
+        const pullupRuleStateForEx = PULLUP_EX_ID_TO_DAY[ex.id]
+          ? (typeof window.evaluatePullupWeightLogic === 'function'
+              ? window.evaluatePullupWeightLogic({
+                  workoutLogs: state.workoutLogs,
+                  pullupLogs: state.pullupLogs,
+                  manualWeightOverrideUnlocked: Boolean(state.pullupManualWeightUnlocked),
+                  unit: exUnit
+                })
+              : { showWeightFields: Boolean(state.pullupManualWeightUnlocked), shouldRecommendAddingWeight: false, maxCompletedReps: 0 })
+          : null;
+        const hideWeightInputForEx = typeof window.shouldRemoveWeightInputForExercise === 'function'
+          ? window.shouldRemoveWeightInputForExercise({
+              id: ex.id,
+              name: ex.name,
+              equipType: meta.equipType,
+              equipLabel: meta.equipLabel,
+              defaultWeightLbs: meta.defaultWeightLbs,
+              isBodyweightRepsOnly: Boolean(ex.isBodyweightRepsOnly),
+              isTimedHold,
+              isCardio: isCardioExerciseInline(ex),
+              isPullup: Boolean(PULLUP_EX_ID_TO_DAY[ex.id]),
+              pullupShowWeightFields: Boolean(pullupRuleStateForEx && pullupRuleStateForEx.showWeightFields)
+            })
+          : Boolean(isTimedHold || isBandEx || ((ex.isBodyweightRepsOnly || PULLUP_EX_ID_TO_DAY[ex.id]) && !(pullupRuleStateForEx && pullupRuleStateForEx.showWeightFields)));
+        const isBodyweightRepsOnly = !isTimedHold && Boolean(ex.isBodyweightRepsOnly || isBandEx || PULLUP_EX_ID_TO_DAY[ex.id] || hideWeightInputForEx);
         const targetHoldSec = isTimedHold
           ? (parseInt(state.timedHoldSeconds && state.timedHoldSeconds[ex.id], 10) || 30)
           : 30;
@@ -17513,11 +17776,11 @@
           const isDone = !!(existing && existing.done);
           const isSkippedSet = !!(existing && existing.skipped && !existing.done);
 
-          // Find most recent completed set prior to s today (for Rule B intra-workout cascading suggestion)
+          // Find most recent completed (or edited Set 2 -> Set 3) set prior to s today for real-time Set 2 -> Set 3 cascade
           let priorLoggedTodayEntry = null;
           for (let prevS = s - 1; prevS >= 1; prevS--) {
             const pEntry = getLogEntry(week, dayIdx, ex.id, prevS);
-            if (pEntry && pEntry.done) {
+            if (pEntry && (pEntry.done || (prevS === 2 && s >= 3 && ((pEntry.weight !== undefined && pEntry.weight !== '') || (pEntry.reps !== undefined && pEntry.reps !== ''))))) {
               priorLoggedTodayEntry = pEntry;
               break;
             }
@@ -17628,6 +17891,25 @@
           if (isThreeGripsPullupEx && (s === 1 || s === 4 || s === 7)) {
             setsHtml += getDay3PullupGripDividerHtml(s);
           }
+
+          const setTierClass = isDone
+            ? 'workout-set-tier workout-set-tier-done'
+            : (isSkippedSet
+                ? 'workout-set-tier workout-set-tier-skipped'
+                : (s === 1
+                    ? 'workout-set-tier workout-set-tier-1'
+                    : (s === 2
+                        ? 'workout-set-tier workout-set-tier-2'
+                        : (s === 3 ? 'workout-set-tier workout-set-tier-3' : 'workout-set-tier workout-set-tier-4plus'))));
+          const setBadgeClass = isDone
+            ? 'workout-set-badge workout-set-badge-done'
+            : (isSkippedSet
+                ? 'workout-set-badge workout-set-badge-skipped'
+                : (s === 1
+                    ? 'workout-set-badge workout-set-badge-1'
+                    : (s === 2
+                        ? 'workout-set-badge workout-set-badge-2'
+                        : (s === 3 ? 'workout-set-badge workout-set-badge-3' : 'workout-set-badge workout-set-badge-4plus'))));
 
           if (isTimedHold) {
             const perSetHoldSec = parseInt((state.timedHoldSetSeconds && state.timedHoldSetSeconds[logKey]) || targetHoldSec, 10) || targetHoldSec;
@@ -17763,30 +18045,26 @@
               : (exUnit === 'kg' ? 1.25 : 2.5);
             const bwDisplayWeight = rawLoggedWeight !== '' ? rawLoggedWeight : '';
             setsHtml += `
-              <div class="py-2.5 px-2 sm:px-3 rounded-xl transition-all ${
-                isDone
-                  ? 'bg-emerald-950/20 border border-emerald-500/35'
-                  : (isSkippedSet
-                      ? 'bg-neutral-800/80 border border-neutral-600/70'
-                      : 'bg-slate-950/75 border border-slate-800/80')
-              }">
-                <div class="set-row-uncrushable-grid">
+              <div data-set-focus-id="${ex.id}_${s}" data-set-tier="${s}" class="py-2.5 px-2 sm:px-3 rounded-xl transition-all ${setTierClass}">
+                <div class="${hideWeightInputForEx ? 'set-row-weightless-grid' : 'set-row-uncrushable-grid'}">
                   ${prevWeekHintHtml}
                   <div class="set-row-meta-cell">
-                    <span class="text-xs font-extrabold leading-tight block ${isDone ? 'text-emerald-400' : (isSkippedSet ? 'text-neutral-300' : (isCurrentTargetSet ? 'text-sky-300' : 'text-slate-300'))}">${setLabelText}${isSkippedSet ? ' · Skipped' : ''}</span>
+                    <span class="${setBadgeClass}">${setLabelText}${isSkippedSet ? ' · Skipped' : ''}</span>
                   </div>
-                  <!-- Weight Controls (Deep Blue Container, Crimson Minus, Forest Green Plus — supports BW 0 or Added/Assisted Load) -->
+                  ${hideWeightInputForEx ? '' : `
+                  <!-- Weight Controls (Shown only when weight is unlocked/needed) -->
                   <div class="set-row-stepper-cell">
-                    <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-300 mb-1">Weight (${exUnit.toUpperCase()} · BW = 0)</span>
+                    <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-200 mb-1">Added Weight (${exUnit.toUpperCase()})</span>
                     <div class="weight-stepper weight-stepper-deep-blue" role="group" aria-label="${ex.name} Set ${s} Weight Controls">
                       <button type="button" data-step-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-field="weight" data-delta="-${bwWeightStep}" class="step-adj-btn weight-btn-minus-crimson" aria-label="Decrease ${ex.name} Set ${s} Weight by ${bwWeightStep} ${exUnit}">−</button>
                       <input type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="${isSkippedSet ? 'Skipped' : 'BW (0)'}" value="${bwDisplayWeight}" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-field="weight" data-unit="${exUnit}" aria-label="${ex.name} Set ${s} Weight (${exUnit})" class="workout-input focus:outline-none" />
                       <button type="button" data-step-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-field="weight" data-delta="${bwWeightStep}" class="step-adj-btn weight-btn-plus-forest" aria-label="Increase ${ex.name} Set ${s} Weight by ${bwWeightStep} ${exUnit}">+</button>
                     </div>
                   </div>
+                  `}
                   <!-- Reps Controls (Separate Light Gray Container with Neutral Gray Buttons) -->
                   <div class="set-row-stepper-cell">
-                    <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-300 mb-1">Reps</span>
+                    <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-200 mb-1">Reps</span>
                     <div class="reps-stepper reps-stepper-light-gray" role="group" aria-label="${ex.name} Set ${s} Reps Controls">
                       <button type="button" data-step-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-field="reps" data-delta="-1" class="step-adj-btn reps-btn-neutral-gray" aria-label="Decrease ${ex.name} Set ${s} Reps">−</button>
                       <input type="number" min="0" max="100" inputmode="numeric" autocomplete="off" data-lpignore="true" placeholder="${isSkippedSet ? '—' : repPlaceholder}" value="${displayReps}" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-field="reps" aria-label="${ex.name} Set ${s} Reps" class="workout-input focus:outline-none" />
@@ -17817,19 +18095,11 @@
               ? window.resolveWeightStepIncrement({ unit: exUnit, isBodyweightOrPullup: false, defaultWeightLbs: meta.defaultWeightLbs || 45 })
               : (exUnit === 'kg' ? 2.5 : 5);
             setsHtml += `
-              <div class="py-2.5 px-2 sm:px-3 rounded-xl transition-all ${
-                isDone
-                  ? 'bg-emerald-950/20 border border-emerald-500/35'
-                  : (isSkippedSet
-                      ? 'bg-neutral-800/80 border border-neutral-600/70'
-                      : (isSelectedInCalc
-                          ? 'bg-slate-950/90 border border-sky-400/50'
-                          : 'bg-slate-950/75 border border-slate-800/80'))
-              }">
+              <div data-set-focus-id="${ex.id}_${s}" data-set-tier="${s}" class="py-2.5 px-2 sm:px-3 rounded-xl transition-all ${setTierClass}">
                 <div class="set-row-uncrushable-grid">
                   ${prevWeekHintHtml}
                   <div class="set-row-meta-cell">
-                    <span class="text-xs font-extrabold ${isDone ? 'text-emerald-400' : (isSkippedSet ? 'text-neutral-300' : (isCurrentTargetSet ? 'text-sky-300' : 'text-slate-300'))}">${setLabelText}${isSkippedSet ? ' · Skipped' : ''}</span>
+                    <span class="${setBadgeClass}">${setLabelText}${isSkippedSet ? ' · Skipped' : ''}</span>
                     ${isBarbellEx ? `
                       <button type="button" data-select-calc-ex="${ex.id}" data-set-idx="${s}" class="select-calc-set-btn min-h-[48px] min-w-[48px] px-2 py-1 rounded-lg border border-slate-700/80 text-xs font-bold ${isSelectedInCalc ? 'text-amber-300 border-amber-400/60' : 'text-slate-300 hover:text-sky-300'} transition" title="Select Set ${s} in Calculator">
                         ${isSelectedInCalc ? 'Active' : (isMachineEx && machineLoadMode === 'pin_stack' ? 'Pin' : 'Plates')}
@@ -18024,9 +18294,9 @@
                             ? 'bg-sky-500/25 border-sky-400 text-sky-100'
                             : 'bg-[#0f172a] hover:bg-slate-800 border-slate-600 text-slate-100'
                         }"
-                        title="Open verified machine photo and setup cues"
+                        title="${isBandEx ? 'Open resistance bands photo and setup cues' : 'Open verified equipment photo and setup cues'}"
                       >
-                        📷 Machine Photo
+                        ${isBandEx ? '📷 Band Photo' : '📷 Machine Photo'}
                       </button>
                       <a
                         href="${verifiedExVideoUrl}"
@@ -18608,9 +18878,9 @@
                   <span>Isometric Timer &amp; 1-Tap Log</span>
                 </div>
                 ` : `
-                <div class="hidden sm:flex set-row-uncrushable-grid px-1 sm:px-2.5 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300">
+                <div class="hidden sm:grid ${hideWeightInputForEx ? 'set-row-weightless-grid' : 'set-row-uncrushable-grid'} px-1 sm:px-2.5 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300">
                   <div class="set-row-meta-cell">Set</div>
-                  <div class="set-row-stepper-cell text-center">Weight (${exUnit.toUpperCase()})${isBodyweightRepsOnly ? ' · BW = 0' : ''}</div>
+                  ${hideWeightInputForEx ? '' : `<div class="set-row-stepper-cell text-center">Weight (${exUnit.toUpperCase()})</div>`}
                   <div class="set-row-stepper-cell text-center">Reps</div>
                   <div class="set-row-actions-cell text-right">1-Tap Log</div>
                 </div>
@@ -19143,21 +19413,123 @@
             ? `<div id="exercise-group-bodyweight" class="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-center text-xs font-bold text-slate-300">No bodyweight moves scheduled on this day.</div>`
             : '');
 
+      // Evaluate Weightlifting Completion Status (Strictly EXCLUDING Cardio & CC / Cable Abdominal Crunch)
+      const isLiftExDoneHelper = (candEx) => {
+        if (!candEx || !candEx.id) return false;
+        let resCnt = 0;
+        let doneCnt = 0;
+        const totalS = Math.max(1, Number(candEx.sets) || 1);
+        for (let sIdx = 1; sIdx <= totalS; sIdx++) {
+          const ent = getLogEntry(week, dayIdx, candEx.id, sIdx);
+          if (ent && ent.done) doneCnt++;
+          if (ent && (ent.done || ent.skipped)) resCnt++;
+        }
+        return resCnt >= totalS && doneCnt > 0;
+      };
+      const weightliftingEval = typeof window.evaluateWeightliftingCompletionStatus === 'function'
+        ? window.evaluateWeightliftingCompletionStatus({
+            isRestDay: Boolean(dayAssignment.isRestDay),
+            exercises: exercisesToday,
+            isExerciseDoneFn: isLiftExDoneHelper
+          })
+        : (() => {
+            if (dayAssignment.isRestDay) {
+              return { allWeightliftingCompleted: false, completedExercisesCount: 0, totalWeightliftingExercisesCount: 0, headline: '', subheadline: '' };
+            }
+            let totW = 0;
+            let doneW = 0;
+            exercisesToday.forEach(item => {
+              if (!item || !item.id) return;
+              if (isCardioExerciseInline(item) || item.id === 'cable_ab_crunch' || /\bcable\s+abdominal\s+crunch\b/i.test(String(item.name || ''))) {
+                return;
+              }
+              totW++;
+              if (isLiftExDoneHelper(item)) doneW++;
+            });
+            return {
+              allWeightliftingCompleted: totW > 0 && doneW === totW,
+              completedExercisesCount: doneW,
+              totalWeightliftingExercisesCount: totW,
+              headline: 'Awesome job! All weightlifting exercises are done!',
+              subheadline: 'You finished every main lift for today. Drink some water, stretch, or do optional cardio and abs below if you have extra energy.'
+            };
+          })();
+
+      const congratsSlotEl = document.getElementById('weightlifting-complete-congrats-slot');
+      if (congratsSlotEl) {
+        if (weightliftingEval.allWeightliftingCompleted) {
+          congratsSlotEl.classList.remove('hidden');
+          congratsSlotEl.innerHTML = `
+            <div id="weightlifting-complete-banner" data-testid="weightlifting-complete-banner" class="weightlifting-congrats-banner rounded-2xl p-4 space-y-2.5 shadow-lg">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-xs font-extrabold uppercase tracking-wide">
+                  ✓ Weightlifting Complete (${weightliftingEval.completedExercisesCount}/${weightliftingEval.totalWeightliftingExercisesCount} Lifts)
+                </span>
+                <span class="text-xs font-bold text-emerald-200">Cardio &amp; Core Optional</span>
+              </div>
+              <h3 class="text-base sm:text-lg font-extrabold leading-snug">${weightliftingEval.headline}</h3>
+              <p class="text-xs sm:text-sm font-semibold leading-relaxed opacity-95">${weightliftingEval.subheadline}</p>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <button type="button" id="congrats-banner-water-btn" class="min-h-[48px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">
+                  + Log 500 ml Water
+                </button>
+                <button type="button" id="congrats-banner-fuel-btn" class="min-h-[48px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-400/60 text-emerald-100 text-xs font-extrabold transition">
+                  Open Post-Workout Meal
+                </button>
+              </div>
+            </div>
+          `;
+          const cWaterBtn = document.getElementById('congrats-banner-water-btn');
+          if (cWaterBtn) {
+            cWaterBtn.addEventListener('click', () => {
+              const nextMl = getDailyWaterLoggedMl(week, dayIdx) + 500;
+              setDailyWaterLoggedMl(week, dayIdx, nextMl);
+              saveState();
+              renderWorkoutView();
+              renderVeganView();
+              showToast(`+500 ml logged (${nextMl.toLocaleString()} ml today)!`);
+            });
+          }
+          const cFuelBtn = document.getElementById('congrats-banner-fuel-btn');
+          if (cFuelBtn) {
+            cFuelBtn.addEventListener('click', () => switchTab('vegan'));
+          }
+        } else {
+          congratsSlotEl.classList.add('hidden');
+          congratsSlotEl.innerHTML = '';
+        }
+      }
+
       const cardioSectionHtml = (activeCategoryFilter === 'all' || activeCategoryFilter === 'cardio')
         ? `
-          <section id="exercise-group-cardio" aria-label="Cardio Zone" class="space-y-2.5 rounded-2xl border border-cyan-500/35 bg-cyan-950/20 p-2.5">
-            <div class="flex items-center justify-between gap-2 px-1">
-              <div class="flex items-center gap-2">
-                <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0" aria-hidden="true"></span>
-                <h3 class="text-xs font-extrabold uppercase tracking-wider text-cyan-300">Cardio Zone</h3>
+          <div id="exercise-group-cardio" class="dedicated-cardio-zone-card space-y-3 shadow-md">
+            <div class="flex flex-wrap items-start justify-between gap-2 border-b border-cyan-500/30 pb-2.5">
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0" aria-hidden="true"></span>
+                  <h3 class="text-sm font-extrabold uppercase tracking-wider text-cyan-300">Dedicated Cardio Zone</h3>
+                </div>
+                <p class="text-xs text-slate-200 leading-relaxed">Kept separate from your strength sets so cardio never interrupts your lifting weights.</p>
               </div>
-              <span class="text-[0.6875rem] font-bold text-cyan-200/80">${cardioCount} active ${cardioCount === 1 ? 'session' : 'sessions'}</span>
+              <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-100">${cardioCount} active ${cardioCount === 1 ? 'session' : 'sessions'}</span>
             </div>
             ${cardioCount > 0 ? `<div class="space-y-3">${categorizedExerciseCards.cardio.join('')}</div>` : ''}
             ${addCardioBarHtml}
-          </section>
+          </div>
         `
         : '';
+
+      const dedicatedCardioEl = document.getElementById('dedicated-cardio-section');
+      if (dedicatedCardioEl) {
+        if (cardioSectionHtml) {
+          dedicatedCardioEl.classList.remove('hidden');
+          dedicatedCardioEl.innerHTML = cardioSectionHtml;
+        } else {
+          dedicatedCardioEl.classList.add('hidden');
+          dedicatedCardioEl.innerHTML = '';
+        }
+      }
+      const cardioEventsScopeEl = document.getElementById('active-day-workout-container') || listEl;
 
       if (dayAssignment.isRestDay) {
         const isRestDrawerOpen = Boolean(state.showRestDayMobility && state.openRestMobilityDrawer);
@@ -19174,7 +19546,6 @@
               ${bodyweightSectionHtml}
             </div>
           </details>
-          ${cardioSectionHtml}
         `;
         const restMobilityDrawerEl = document.getElementById('rest-day-mobility-drawer');
         if (restMobilityDrawerEl) {
@@ -19223,7 +19594,7 @@
             </div>
           `;
         }
-        listEl.innerHTML = bonusHabitsBarHtml + categoryTabsHtml + weightliftingSectionHtml + bodyweightSectionHtml + cardioSectionHtml;
+        listEl.innerHTML = bonusHabitsBarHtml + categoryTabsHtml + weightliftingSectionHtml + bodyweightSectionHtml;
 
         const day6AbsBtn = document.getElementById('day6-toggle-daily-abs-btn');
         if (day6AbsBtn) {
@@ -19252,8 +19623,40 @@
         });
       });
 
+      if (dedicatedCardioEl) {
+        dedicatedCardioEl.querySelectorAll('.expand-done-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const exId = btn.getAttribute('data-expand-done');
+            const dIdx = parseInt(btn.getAttribute('data-day-idx'), 10);
+            toggleExerciseSetsCollapsed(isNaN(dIdx) ? dayIdx : dIdx, exId, btn.getAttribute('data-is-complete') === '1');
+            saveState();
+            renderWorkoutView();
+          });
+        });
+        dedicatedCardioEl.querySelectorAll('.toggle-img-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const exId = btn.getAttribute('data-toggle-img');
+            const dIdx = parseInt(btn.getAttribute('data-day-idx'), 10);
+            const targetD = isNaN(dIdx) ? dayIdx : dIdx;
+            setExerciseImgOpen(targetD, exId, !isExerciseImgOpen(targetD, exId));
+            saveState();
+            renderWorkoutView();
+          });
+        });
+        dedicatedCardioEl.querySelectorAll('.hide-img-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const exId = btn.getAttribute('data-hide-img');
+            const dIdx = parseInt(btn.getAttribute('data-day-idx'), 10);
+            setExerciseImgOpen(isNaN(dIdx) ? dayIdx : dIdx, exId, false);
+            saveState();
+            renderWorkoutView();
+          });
+        });
+      }
+
       // UPGRADE 19 + Task 3: Quick-Add Cardio, Biking Indoor/Outdoor Toggle & Dual-Mode Cardio Engine Listeners
-      listEl.querySelectorAll('.biking-env-toggle-btn').forEach(btn => {
+      cardioEventsScopeEl.querySelectorAll('.biking-env-toggle-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const nextEnv = btn.getAttribute('data-biking-env-btn') === 'indoor' ? 'indoor' : 'outdoor';
           const cKey = btn.getAttribute('data-cardio-key');
@@ -19269,7 +19672,7 @@
         });
       });
 
-      listEl.querySelectorAll('.quick-add-cardio-btn').forEach(btn => {
+      cardioEventsScopeEl.querySelectorAll('.quick-add-cardio-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const rawCardioName = btn.getAttribute('data-quick-add-cardio') || 'Biking';
           const cardioName = normalizeCardioDisplayNameInline(rawCardioName);
@@ -19303,12 +19706,15 @@
           saveState();
           renderWorkoutView();
           const newCard = document.getElementById(`ex-card-${exId}`);
-          if (newCard) newCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          showToast(`Added ${cardioName} to Cardio Zone.`);
+          if (newCard) {
+            const rect = newCard.getBoundingClientRect();
+            window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - 150), behavior: 'smooth' });
+          }
+          showToast(`Added ${cardioName} to Dedicated Cardio Zone.`);
         });
       });
 
-      listEl.querySelectorAll('.cardio-mode-switch-btn').forEach(btn => {
+      cardioEventsScopeEl.querySelectorAll('.cardio-mode-switch-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const mode = btn.getAttribute('data-cardio-mode-btn') || 'live';
           const cKey = btn.getAttribute('data-cardio-key');
@@ -19339,7 +19745,7 @@
         });
       });
 
-      listEl.querySelectorAll('.cardio-live-toggle-btn').forEach(btn => {
+      cardioEventsScopeEl.querySelectorAll('.cardio-live-toggle-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const cKey = btn.getAttribute('data-cardio-live-toggle');
           const exId = btn.getAttribute('data-cardio-ex-id');
@@ -19369,7 +19775,7 @@
         });
       });
 
-      listEl.querySelectorAll('.cardio-live-save-btn').forEach(btn => {
+      cardioEventsScopeEl.querySelectorAll('.cardio-live-save-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const cKey = btn.getAttribute('data-cardio-live-save');
           if (!cKey) return;
@@ -19399,7 +19805,7 @@
         });
       });
 
-      listEl.querySelectorAll('.cardio-manual-step-btn').forEach(btn => {
+      cardioEventsScopeEl.querySelectorAll('.cardio-manual-step-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const field = btn.getAttribute('data-cardio-step-field');
           const delta = parseFloat(btn.getAttribute('data-cardio-delta') || '0');
@@ -19412,7 +19818,7 @@
         });
       });
 
-      listEl.querySelectorAll('.cardio-manual-save-btn').forEach(btn => {
+      cardioEventsScopeEl.querySelectorAll('.cardio-manual-save-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const cKey = btn.getAttribute('data-cardio-manual-save');
           const exId = btn.getAttribute('data-cardio-ex-id');
@@ -19442,7 +19848,7 @@
         });
       });
 
-      listEl.querySelectorAll('.remove-custom-cardio-btn').forEach(btn => {
+      cardioEventsScopeEl.querySelectorAll('.remove-custom-cardio-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const exId = btn.getAttribute('data-cardio-remove-ex');
           const dKey = `w${week}_d${dayIdx}`;
@@ -21019,9 +21425,6 @@
                 return;
               }
               window.__pendingHeavyWeightConfirmKey = null;
-        if (typeof window.clearActiveWorkoutSession === 'function') {
-          window.clearActiveWorkoutSession();
-        }
               btn.removeAttribute('data-heavy-confirm-armed');
               btn.style.backgroundColor = '';
               btn.style.color = '';
@@ -21048,8 +21451,8 @@
               state.workoutLogs[key].weight = clampedW.value;
             } else if (state.workoutLogs[key].weight === '' && weightInput && weightInput.placeholder && !isNaN(parseFloat(weightInput.placeholder))) {
               state.workoutLogs[key].weight = clampWeightInputLocal(weightInput.placeholder).value;
-            } else if (PULLUP_EX_ID_TO_DAY[exId] || (weightInput && weightInput.placeholder === 'BW (0)')) {
-              state.workoutLogs[key].weight = '0';
+            } else if (!weightInput || PULLUP_EX_ID_TO_DAY[exId] || (weightInput && weightInput.placeholder === 'BW (0)')) {
+              state.workoutLogs[key].weight = state.workoutLogs[key].weight || '0';
             }
             const pDayForSet = PULLUP_EX_ID_TO_DAY[exId] || 0;
             if (repsInput && repsInput.value !== '') {
@@ -21076,11 +21479,14 @@
             );
           }
 
-          // UPGRADE 2 & UPGRADE 4: When Set s is logged (done = true), propagate weight & reps to unlogged sets (or cascade N+1 on Pyramid Pull-Up days)
+          // UPGRADE 2 & BEHAVIORAL WORKFLOW 1:
+          // - Propagate Set 2 -> Set 3 (and later unlogged sets) automatically.
+          // - If user logs Set 3 before Set 2 (while Set 1 is logged/skipped), automatically log Set 2!
           const pullupDayNum = PULLUP_EX_ID_TO_DAY[exId] || 0;
           if (pullupDayNum && !state.workoutLogs[key].reps && repsInput && repsInput.placeholder && !isNaN(parseInt(repsInput.placeholder, 10))) {
             state.workoutLogs[key].reps = String(parseInt(repsInput.placeholder, 10));
           }
+          let autoLoggedBackfillSets = [];
           if (state.workoutLogs[key].done && exObjForSet) {
             const loggedW = state.workoutLogs[key].weight;
             const loggedR = state.workoutLogs[key].reps;
@@ -21090,11 +21496,47 @@
               ? computePyramidCascadingSetSuggestions(setIdx, loggedR, getPullupPreviousBestMax(), exObjForSet.sets)
               : null;
 
+            // Out-of-order Set 3 -> Set 2 auto-log backfill when Set 1 is resolved
+            const s1Check = getLogEntry(week, dayIdx, exId, 1);
+            const isS1Resolved = Boolean(s1Check && (s1Check.done || s1Check.skipped));
+            if (setIdx >= 3 && isS1Resolved) {
+              for (let sBack = 2; sBack < setIdx; sBack++) {
+                const backKey = `w${week}_${kIdx}_${exId}_${sBack}`;
+                const existingBack = getLogEntry(week, dayIdx, exId, sBack);
+                if (!existingBack || (!existingBack.done && !existingBack.skipped)) {
+                  const backWeight = (existingBack && existingBack.weight !== undefined && String(existingBack.weight).trim() !== '')
+                    ? String(existingBack.weight).trim()
+                    : String(loggedW ?? '0');
+                  const backReps = (existingBack && existingBack.reps !== undefined && String(existingBack.reps).trim() !== '')
+                    ? String(existingBack.reps).trim()
+                    : (isPyramidMode ? String(sBack) : String(loggedR));
+                  state.workoutLogs[backKey] = Object.assign({}, existingBack || {}, {
+                    weight: backWeight,
+                    reps: backReps,
+                    done: true,
+                    skipped: false,
+                    unit: exUnit,
+                    updatedAt: Date.now(),
+                    autoLoggedFromLaterSet: true
+                  });
+                  if (week === 1) {
+                    state.workoutLogs[`${kIdx}_${exId}_${sBack}`] = Object.assign({}, state.workoutLogs[backKey]);
+                  }
+                  recordExerciseHistorySetInline(week, dayIdx, exId, exName, sBack, backWeight, backReps, exUnit);
+                  if (pullupDayNum && !dayAssignment.isBonusRepeat) {
+                    syncPullupStateBothWays(week, pullupDayNum, sBack, state.workoutLogs[backKey]);
+                  }
+                  autoLoggedBackfillSets.push(sBack);
+                }
+              }
+            }
+
+            // Forward cascade Set 2 -> Set 3 (and any subsequent unlogged sets)
             for (let kNext = setIdx + 1; kNext <= exObjForSet.sets; kNext++) {
               const nextKey = `w${week}_${kIdx}_${exId}_${kNext}`;
               const existingNext = getLogEntry(week, dayIdx, exId, kNext);
               const hasPyramidSuggestion = Boolean(pyramidCascade && pyramidCascade.suggestedRepsBySet && pyramidCascade.suggestedRepsBySet[kNext] !== undefined);
-              if (!existingNext || !existingNext.done || hasPyramidSuggestion) {
+              if (!existingNext || (!existingNext.done && !existingNext.skipped) || hasPyramidSuggestion) {
                 const nextSuggestedReps = isPyramidMode
                   ? (hasPyramidSuggestion ? pyramidCascade.suggestedRepsBySet[kNext] : String(kNext))
                   : String(loggedR);
@@ -21142,24 +21584,67 @@
           }
 
           let exSetsDoneNow = 0;
+          let exSetsResolvedNow = 0;
           const totalExSets = exObjForSet ? exObjForSet.sets : 3;
           for (let idxS = 1; idxS <= totalExSets; idxS++) {
             const entry = getLogEntry(week, dayIdx, exId, idxS);
             if (entry && entry.done) exSetsDoneNow++;
+            if (entry && (entry.done || entry.skipped)) exSetsResolvedNow++;
           }
-          const isThisExJustCompleted = state.workoutLogs[key].done && exSetsDoneNow === totalExSets;
+          const isThisExJustCompleted = state.workoutLogs[key].done && exSetsResolvedNow === totalExSets && exSetsDoneNow > 0;
           let autoOpenedNextEx = null;
 
-          const lockCheck = typeof window.shouldLockExerciseOnSetDone === 'function'
-            ? window.shouldLockExerciseOnSetDone({
-                setDoneCount: exSetsDoneNow,
-                totalSetsCount: totalExSets,
-                autoCollapseEnabled: false
+          // BEHAVIORAL WORKFLOW 2: Auto-close finished exercise & smoothly open/scroll to the next exercise;
+          // or smoothly scroll down slightly from Set 1 to focus Set 2!
+          const nonCardioOrderedIds = orderedExercisesToday
+            .filter(item => !isCardioExerciseInline(item))
+            .map(item => item.id);
+          const completedNonCardioIds = orderedExercisesToday
+            .filter(item => {
+              if (isCardioExerciseInline(item)) return true;
+              let resC = 0;
+              let doneC = 0;
+              for (let sCheck = 1; sCheck <= item.sets; sCheck++) {
+                const ent = getLogEntry(week, dayIdx, item.id, sCheck);
+                if (ent && ent.done) doneC++;
+                if (ent && (ent.done || ent.skipped)) resC++;
+              }
+              return resC === item.sets && doneC > 0;
+            })
+            .map(item => item.id);
+
+          const flowTransition = typeof window.computeExerciseFlowTransition === 'function'
+            ? window.computeExerciseFlowTransition({
+                exerciseId: exId,
+                loggedSetIdx: setIdx,
+                isLoggedDone: Boolean(state.workoutLogs[key].done),
+                completedSetsInExercise: exSetsDoneNow,
+                resolvedSetsInExercise: exSetsResolvedNow,
+                totalSetsInExercise: totalExSets,
+                orderedExerciseIds: nonCardioOrderedIds,
+                completedExerciseIds: completedNonCardioIds,
+                sensoryCalmActive: isSensoryCalmModeActive()
               })
-            : { shouldLockInputs: false, shouldAutoCollapse: false };
-          if (lockCheck.shouldAutoCollapse && isThisExJustCompleted && state.autoCollapseDone === true && !isSensoryCalmModeActive()) {
+            : {
+                action: isThisExJustCompleted
+                  ? 'collapse_and_open_next_exercise'
+                  : (state.workoutLogs[key].done ? 'focus_next_set' : 'none'),
+                targetSetIdx: Math.min(totalExSets, setIdx + 1),
+                collapseExerciseId: isThisExJustCompleted ? exId : null,
+                openNextExerciseId: isThisExJustCompleted
+                  ? (nonCardioOrderedIds.find(cid => cid !== exId && !completedNonCardioIds.includes(cid)) || null)
+                  : null,
+                shouldSmoothScroll: !isSensoryCalmModeActive()
+              };
+
+          if (flowTransition.collapseExerciseId) {
             if (!state.cardCollapsedState) state.cardCollapsedState = {};
-            state.cardCollapsedState[getExercisePanelKey(dayIdx, exId)] = "collapsed";
+            state.cardCollapsedState[getExercisePanelKey(dayIdx, flowTransition.collapseExerciseId)] = 'collapsed';
+            if (flowTransition.openNextExerciseId) {
+              autoOpenedNextEx = flowTransition.openNextExerciseId;
+              state.cardCollapsedState[getExercisePanelKey(dayIdx, flowTransition.openNextExerciseId)] = 'expanded';
+              state.activeFocusedExId = flowTransition.openNextExerciseId;
+            }
           }
 
           let doneSetsCountNow = 0;
@@ -21219,7 +21704,7 @@
           autoSyncWorkoutToSupabaseLocal('set_logged', { setKey: key, exerciseId: exId });
           checkAndRenderForgottenSetReminder(false);
 
-          // Task 3: Exercise Logging UI Stability — keep viewport anchored with ZERO automatic scroll jumps
+          // Re-render cleanly, then perform gentle Set 1 -> Set 2 focus scroll OR smooth next-exercise scroll
           const activeCardAnchorEl = document.getElementById(`ex-card-${exId}`);
           if (typeof window.withStableViewportScroll === 'function') {
             window.withStableViewportScroll(activeCardAnchorEl, () => {
@@ -21232,7 +21717,32 @@
             renderWorkoutView();
             renderVeganView();
             window.scrollTo({ left: savedScrollX, top: savedScrollY, behavior: 'auto' });
-            requestAnimationFrame(() => window.scrollTo({ left: savedScrollX, top: savedScrollY, behavior: 'auto' }));
+          }
+
+          if (flowTransition && flowTransition.shouldSmoothScroll && typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              const stickyHdr = document.getElementById('main-sticky-header');
+              const stickyHud = document.getElementById('sticky-active-day-hud');
+              const topSafeOffset = ((stickyHdr && stickyHdr.offsetHeight) || 110) + ((stickyHud && stickyHud.offsetHeight) || 44) + 14;
+              if (flowTransition.action === 'collapse_and_open_next_exercise' && autoOpenedNextEx) {
+                const nextExDomEl = document.getElementById(`ex-card-${autoOpenedNextEx}`);
+                if (nextExDomEl) {
+                  const rect = nextExDomEl.getBoundingClientRect();
+                  const targetDocY = Math.max(0, window.scrollY + rect.top - topSafeOffset);
+                  window.scrollTo({ top: targetDocY, behavior: 'smooth' });
+                }
+              } else if (flowTransition.action === 'focus_next_set' && flowTransition.targetSetIdx) {
+                const nextSetRowEl = document.querySelector(`[data-set-focus-id="${exId}_${flowTransition.targetSetIdx}"]`);
+                if (nextSetRowEl) {
+                  const rect = nextSetRowEl.getBoundingClientRect();
+                  const idealTop = Math.max(topSafeOffset + 24, window.innerHeight * 0.42);
+                  if (rect.top > idealTop || rect.bottom > window.innerHeight - 96) {
+                    const nudgePx = Math.min(180, Math.max(48, Math.round(rect.top - idealTop + 36)));
+                    window.scrollBy({ top: nudgePx, behavior: 'smooth' });
+                  }
+                }
+              }
+            });
           }
 
           if (state.workoutLogs[key].done) {
@@ -21260,11 +21770,20 @@
                 const fuelReminderSuffix = (isFirstSetToday && isLiftDayForFuelPrompt && !isFuel1DoneNow)
                   ? ' • Did you drink Fuel 1 (36g P)? Tap Yes at top!'
                   : '';
+                const backfillSuffix = autoLoggedBackfillSets.length > 0
+                  ? ` • Set ${autoLoggedBackfillSets.join(' & ')} auto-logged too!`
+                  : '';
+                const parsedLoggedRepsNum = parseInt(String(state.workoutLogs[key].reps || '0'), 10) || 0;
+                const pullupNineRepSuffix = (pullupDayNum && parsedLoggedRepsNum >= 9)
+                  ? ` • 9+ reps! Ready to add ${exUnit === 'kg' ? '+1.25 kg' : '+2.5 lbs'}!`
+                  : '';
                 showToast((pullupDayNum
                   ? `Synced Pull-Up Set ${setIdx} (${state.workoutLogs[key].reps || 'Max'} reps)! ${effectiveRest}s rest started.`
                   : (isTimedHoldSet
                       ? `Logged Side Plank Set ${setIdx} (${state.workoutLogs[key].reps})! ${effectiveRest}s rest started.`
-                      : `Logged Set ${setIdx}: ${state.workoutLogs[key].weight} ${exUnit} x ${state.workoutLogs[key].reps}! ${effectiveRest}s rest started.`)) + fuelReminderSuffix);
+                      : (Number(state.workoutLogs[key].weight || 0) <= 0
+                          ? `Logged Set ${setIdx}: ${state.workoutLogs[key].reps} reps! ${effectiveRest}s rest started.`
+                          : `Logged Set ${setIdx}: ${state.workoutLogs[key].weight} ${exUnit} x ${state.workoutLogs[key].reps}! ${effectiveRest}s rest started.`))) + backfillSuffix + pullupNineRepSuffix + fuelReminderSuffix);
               }
             }
           } else {
@@ -21350,6 +21869,13 @@
             const kIdx = exId === 'cable_ab_crunch' ? dayIdx : slotIdx;
             state.workoutLogs[`${kIdx}_${exId}_${setIdx}`] = Object.assign({}, curEntry);
           }
+          // Automatically update Set 2 -> Set 3 (and subsequent unlogged sets) whenever weight or reps steppers change!
+          cascadeSetModificationToSubsequentUnloggedSets(
+            exId,
+            setIdx,
+            field === 'weight' ? curEntry.weight : undefined,
+            field === 'reps' ? curEntry.reps : undefined
+          );
           if (pullupDayNum) {
             syncPullupStateBothWays(week, pullupDayNum, setIdx, curEntry);
             renderPullupView();
@@ -21938,6 +22464,39 @@
       const day5EffectiveSpec = getEffectiveDay5PullupSpec(week);
       const recommendedHardestSessionNum = (day5EffectiveSpec && day5EffectiveSpec.recommendedInfo && day5EffectiveSpec.recommendedInfo.recommendedSessionNum) || 3;
 
+      const pullupGlobalRule = typeof window.evaluatePullupWeightLogic === 'function'
+        ? window.evaluatePullupWeightLogic({
+            workoutLogs: state.workoutLogs,
+            pullupLogs: state.pullupLogs,
+            manualWeightOverrideUnlocked: Boolean(state.pullupManualWeightUnlocked),
+            unit: state.weightUnit === 'kg' ? 'kg' : 'lbs'
+          })
+        : (() => {
+            let maxR = 0;
+            let hasAddedW = false;
+            Object.entries(state.workoutLogs || {}).forEach(([k, v]) => {
+              if (!v || !k.toLowerCase().includes('pullup')) return;
+              if (parseFloat(v.weight) > 0) hasAddedW = true;
+              if (v.done && !v.skipped) maxR = Math.max(maxR, parseInt(v.reps, 10) || 0);
+            });
+            Object.values(state.pullupLogs || {}).forEach(v => {
+              if (!v) return;
+              if (parseFloat(v.weight) > 0) hasAddedW = true;
+              if (v.done && !v.skipped) maxR = Math.max(maxR, parseInt(v.reps, 10) || 0);
+            });
+            const incLbl = state.weightUnit === 'kg' ? '+1.25 kg' : '+2.5 lbs';
+            return {
+              maxCompletedReps: maxR,
+              hasHitNinePlusReps: maxR >= 9,
+              showWeightFields: Boolean(maxR >= 9 || hasAddedW || state.pullupManualWeightUnlocked),
+              shouldRecommendAddingWeight: maxR >= 9,
+              recommendedIncrementLabel: incLbl,
+              recommendationHeadline: `Strong work! You hit ${maxR} pull-ups in one set.`,
+              recommendationBody: `You passed 9 reps. Try adding ${incLbl} on a belt or between your feet to build more back strength.`
+            };
+          })();
+      const showPullupWeightInputs = Boolean(pullupGlobalRule.showWeightFields);
+
       container.innerHTML = sessionsToRender.map(rawD => {
         const baseSetsForSession = rawD.dayNum === 5
           ? day5EffectiveSpec.setsCount
@@ -21990,26 +22549,38 @@
           const pullupDisplayWeight = (syncedEntry.weight !== undefined && syncedEntry.weight !== '' && syncedEntry.weight !== null)
             ? String(syncedEntry.weight)
             : '';
+          const pTierClass = syncedEntry.done
+            ? 'workout-set-tier workout-set-tier-done'
+            : (s === 1
+                ? 'workout-set-tier workout-set-tier-1'
+                : (s === 2
+                    ? 'workout-set-tier workout-set-tier-2'
+                    : (s === 3 ? 'workout-set-tier workout-set-tier-3' : 'workout-set-tier workout-set-tier-4plus')));
+          const pBadgeClass = syncedEntry.done
+            ? 'workout-set-badge workout-set-badge-done'
+            : (s === 1
+                ? 'workout-set-badge workout-set-badge-1'
+                : (s === 2
+                    ? 'workout-set-badge workout-set-badge-2'
+                    : (s === 3 ? 'workout-set-badge workout-set-badge-3' : 'workout-set-badge workout-set-badge-4plus')));
           setsRowHtml += `
-            <div class="py-2.5 px-2.5 rounded-xl border transition-all ${
-              syncedEntry.done
-                ? 'bg-emerald-950/25 border-emerald-500/45'
-                : 'bg-slate-950/75 border-slate-800/85'
-            }">
-              <div class="set-row-uncrushable-grid">
+            <div data-pullup-set-focus-id="${d.dayNum}_${s}" data-set-tier="${s}" class="py-2.5 px-2.5 rounded-xl transition-all ${pTierClass}">
+              <div class="${showPullupWeightInputs ? 'set-row-uncrushable-grid' : 'set-row-weightless-grid'}">
                 <div class="set-row-meta-cell">
-                  <span class="text-xs font-extrabold leading-tight block ${syncedEntry.done ? 'text-emerald-400' : (isCurrentTarget ? 'text-sky-300' : 'text-slate-200')}">${rowLabel}</span>
+                  <span class="${pBadgeClass}">${rowLabel}</span>
                 </div>
+                ${showPullupWeightInputs ? `
                 <div class="set-row-stepper-cell">
-                  <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-300 mb-1">Weight (BW = 0)</span>
+                  <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-200 mb-1">Added Weight (${pullupUnit.toUpperCase()})</span>
                   <div class="weight-stepper weight-stepper-deep-blue" role="group" aria-label="Pull-Up Day ${d.dayNum} ${rowLabel} Weight Controls">
                     <button type="button" data-pullup-weight-day="${d.dayNum}" data-set-idx="${s}" data-delta="-${pullupWeightStep}" data-unit="${pullupUnit}" class="pullup-weight-step-btn weight-btn-minus-crimson" aria-label="Decrease Pull-Up Day ${d.dayNum} ${rowLabel} Weight by ${pullupWeightStep} ${pullupUnit}">−</button>
                     <input type="text" inputmode="decimal" autocomplete="off" data-lpignore="true" placeholder="BW (0)" value="${pullupDisplayWeight}" data-pullup-key="${key}" data-day-num="${d.dayNum}" data-set-idx="${s}" data-unit="${pullupUnit}" aria-label="Pull-Up Day ${d.dayNum} ${rowLabel} Weight (${pullupUnit})" class="pullup-weight-input focus:outline-none" />
                     <button type="button" data-pullup-weight-day="${d.dayNum}" data-set-idx="${s}" data-delta="${pullupWeightStep}" data-unit="${pullupUnit}" class="pullup-weight-step-btn weight-btn-plus-forest" aria-label="Increase Pull-Up Day ${d.dayNum} ${rowLabel} Weight by ${pullupWeightStep} ${pullupUnit}">+</button>
                   </div>
                 </div>
+                ` : ''}
                 <div class="set-row-stepper-cell">
-                  <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-300 mb-1">Reps</span>
+                  <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-200 mb-1">Reps</span>
                   <div class="reps-stepper reps-stepper-light-gray" role="group" aria-label="Pull-Up Day ${d.dayNum} ${rowLabel} Reps Controls">
                     <button type="button" data-pullup-step-day="${d.dayNum}" data-set-idx="${s}" data-delta="-1" class="pullup-rep-step-btn reps-btn-neutral-gray" aria-label="Decrease Pull-Up Day ${d.dayNum} ${rowLabel} Reps">−</button>
                     <input type="number" min="0" max="100" inputmode="numeric" autocomplete="off" data-lpignore="true" placeholder="${defaultRepPlaceholder}" value="${(syncedEntry.reps !== '' && syncedEntry.reps !== undefined) ? syncedEntry.reps : (isPyramidSession ? String(s) : '')}" data-pullup-key="${key}" data-day-num="${d.dayNum}" data-set-idx="${s}" aria-label="Pull-Up Day ${d.dayNum} ${rowLabel} Reps" class="pullup-rep-input focus:outline-none" />
@@ -22113,15 +22684,30 @@
               <div class="${isPullupImgOpen ? 'block' : 'hidden'}" style="display: ${isPullupImgOpen ? 'block' : 'none'};">
                 ${getStepVisualDiagramHtml({ id: exIdForDay, notes: d.setupNotes || d.desc }, metaForDay, dayIdxForPullup)}
               </div>
+              ${pullupGlobalRule.shouldRecommendAddingWeight ? `
+                <div data-testid="pullup-add-weight-recommendation" role="status" class="rounded-xl border-2 border-amber-400 bg-amber-950/55 px-3 py-2.5 space-y-1">
+                  <div class="text-xs font-extrabold text-amber-200">🏆 ${pullupGlobalRule.recommendationHeadline}</div>
+                  <p class="text-xs text-slate-100 leading-relaxed">${pullupGlobalRule.recommendationBody}</p>
+                </div>
+              ` : ''}
               <div class="space-y-1.5">
-                <div class="hidden sm:flex set-row-uncrushable-grid px-2 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300">
+                <div class="hidden sm:grid ${showPullupWeightInputs ? 'set-row-uncrushable-grid' : 'set-row-weightless-grid'} px-2 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300">
                   <div class="set-row-meta-cell">Set</div>
-                  <div class="set-row-stepper-cell text-center">Weight (BW = 0)</div>
+                  ${showPullupWeightInputs ? '<div class="set-row-stepper-cell text-center">Added Weight</div>' : ''}
                   <div class="set-row-stepper-cell text-center">Reps</div>
                   <div class="set-row-actions-cell text-right">1-Tap Log</div>
                 </div>
                 ${setsRowHtml}
-                ${getPullupExpansionControlBarHtml(week, d.dayNum, d.setsCount, d.baseSetsCount, 'pullups')}
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div class="flex-1 min-w-0">
+                    ${getPullupExpansionControlBarHtml(week, d.dayNum, d.setsCount, d.baseSetsCount, 'pullups')}
+                  </div>
+                  ${!pullupGlobalRule.hasHitNinePlusReps ? `
+                    <button type="button" class="toggle-pullup-manual-weight-btn min-h-[48px] px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 text-xs font-bold text-slate-200 transition">
+                      ${showPullupWeightInputs ? 'Hide Weight Field (Bodyweight Only)' : 'Optional: Add Belt Weight Early'}
+                    </button>
+                  ` : ''}
+                </div>
               </div>
             </div>
           </div>
@@ -22174,6 +22760,18 @@
         });
       });
 
+      container.querySelectorAll('.toggle-pullup-manual-weight-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.pullupManualWeightUnlocked = !Boolean(state.pullupManualWeightUnlocked);
+          saveState();
+          renderPullupView();
+          renderWorkoutView();
+          showToast(state.pullupManualWeightUnlocked
+            ? 'Added-weight stepper unlocked for Pull-Ups.'
+            : 'Switched Pull-Ups back to bodyweight-only view.');
+        });
+      });
+
       container.querySelectorAll('.pullup-rep-step-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const dayNum = parseInt(btn.getAttribute('data-pullup-step-day'), 10) || 1;
@@ -22186,6 +22784,19 @@
             : clampRepsInputLocal(String(Math.max(0, ((inp && inp.value !== '') ? parseInt(inp.value, 10) : defaultR) + delta)));
           if (inp) inp.value = nextVal;
           syncPullupStateBothWays(week, dayNum, setIdx, { reps: nextVal });
+          // Automatically cascade Set 2 -> Set 3 (and subsequent unlogged sets) on Pull-Ups too!
+          const mapInfoForStep = PULLUP_DAY_TO_EX_ID[dayNum];
+          const assignedIdxForStep = sessionCalendarDayMap[dayNum] !== undefined ? sessionCalendarDayMap[dayNum] : (dayNum - 1);
+          const dSpecForStep = dayNum === 5 ? getEffectiveDay5PullupSpec(week) : PULLUP_DAYS_DATA.find(item => item.dayNum === dayNum);
+          const totalSetsForStep = getEffectivePullupSetsCount(week, dayNum, dSpecForStep ? dSpecForStep.setsCount : 5);
+          if (!isPullupSessionPyramidMode(dayNum, week)) {
+            for (let kNext = setIdx + 1; kNext <= totalSetsForStep; kNext++) {
+              const exNext = mapInfoForStep ? getLogEntry(week, assignedIdxForStep, mapInfoForStep.exId, kNext) : null;
+              if (!exNext || (!exNext.done && !exNext.skipped)) {
+                syncPullupStateBothWays(week, dayNum, kNext, { reps: nextVal, done: false });
+              }
+            }
+          }
           saveState();
           renderPullupView();
           renderWorkoutView();
@@ -22309,13 +22920,28 @@
             : fallbackDefaultNum;
 
           syncPullupStateBothWays(week, dayNum, setIdx, { reps: finalReps, done: nextDone });
+          let autoLoggedPullupSets = [];
           if (nextDone && mapInfo) {
+            // Out-of-order Set 3 -> Set 2 auto-log backfill when Set 1 is already logged/skipped
+            const s1PullEntry = getLogEntry(week, assignedCalIdx, mapInfo.exId, 1);
+            if (setIdx >= 3 && s1PullEntry && (s1PullEntry.done || s1PullEntry.skipped)) {
+              for (let sBack = 2; sBack < setIdx; sBack++) {
+                const backEntry = getLogEntry(week, assignedCalIdx, mapInfo.exId, sBack);
+                if (!backEntry || (!backEntry.done && !backEntry.skipped)) {
+                  const backReps = (backEntry && backEntry.reps !== undefined && String(backEntry.reps).trim() !== '')
+                    ? String(backEntry.reps).trim()
+                    : (isPyramidSession ? String(sBack) : String(finalReps));
+                  syncPullupStateBothWays(week, dayNum, sBack, { reps: backReps, done: true });
+                  autoLoggedPullupSets.push(sBack);
+                }
+              }
+            }
             if (isPyramidSession) {
               const cascadeObj = computePyramidCascadingSetSuggestions(setIdx, finalReps, getPullupPreviousBestMax(), totalSetsForDay);
               const cascadeMap = (cascadeObj && cascadeObj.suggestedRepsBySet) || {};
               for (let kNext = setIdx + 1; kNext <= totalSetsForDay; kNext++) {
                 const existingNext = getLogEntry(week, assignedCalIdx, mapInfo.exId, kNext);
-                if (!existingNext || !existingNext.done || cascadeMap[kNext] !== undefined) {
+                if (!existingNext || (!existingNext.done && !existingNext.skipped) || cascadeMap[kNext] !== undefined) {
                   const suggestedNextReps = cascadeMap[kNext] !== undefined ? cascadeMap[kNext] : String(kNext);
                   syncPullupStateBothWays(week, dayNum, kNext, { reps: suggestedNextReps, done: existingNext ? !!existingNext.done : false });
                 }
@@ -22323,10 +22949,25 @@
             } else {
               for (let kNext = setIdx + 1; kNext <= totalSetsForDay; kNext++) {
                 const existingNext = getLogEntry(week, assignedCalIdx, mapInfo.exId, kNext);
-                if (!existingNext || !existingNext.done) {
+                if (!existingNext || (!existingNext.done && !existingNext.skipped)) {
                   syncPullupStateBothWays(week, dayNum, kNext, { reps: finalReps, done: false });
                 }
               }
+            }
+          }
+          let pullupAllSetsResolvedNow = false;
+          if (nextDone && mapInfo) {
+            let pDoneCnt = 0;
+            let pResCnt = 0;
+            for (let sC = 1; sC <= totalSetsForDay; sC++) {
+              const eC = getLogEntry(week, assignedCalIdx, mapInfo.exId, sC);
+              if (eC && eC.done) pDoneCnt++;
+              if (eC && (eC.done || eC.skipped)) pResCnt++;
+            }
+            pullupAllSetsResolvedNow = pResCnt >= totalSetsForDay && pDoneCnt > 0;
+            if (pullupAllSetsResolvedNow && state.pullupViewMode !== 'all') {
+              if (!state.pullupSingleDayCollapsed) state.pullupSingleDayCollapsed = {};
+              state.pullupSingleDayCollapsed[`w${week}_s${dayNum}`] = true;
             }
           }
           if (nextDone) {
@@ -22343,6 +22984,39 @@
           renderPullupView();
           renderWorkoutView();
 
+          if (nextDone && !isSensoryCalmModeActive() && typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              const stickyHdr = document.getElementById('main-sticky-header');
+              const stickyHud = document.getElementById('sticky-active-day-hud');
+              const topSafeOffset = ((stickyHdr && stickyHdr.offsetHeight) || 110) + ((stickyHud && stickyHud.offsetHeight) || 44) + 14;
+              if (pullupAllSetsResolvedNow) {
+                const firstStrengthCard = document.querySelector('#exercise-list article[id^="ex-card-"]');
+                if (firstStrengthCard) {
+                  const exCardId = firstStrengthCard.id.replace(/^ex-card-/, '');
+                  if (!state.cardCollapsedState) state.cardCollapsedState = {};
+                  state.cardCollapsedState[getExercisePanelKey(assignedCalIdx, exCardId)] = 'expanded';
+                  state.activeFocusedExId = exCardId;
+                  renderWorkoutView();
+                  const reopenedCard = document.getElementById(`ex-card-${exCardId}`);
+                  if (reopenedCard) {
+                    const rect = reopenedCard.getBoundingClientRect();
+                    window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - topSafeOffset), behavior: 'smooth' });
+                  }
+                }
+              } else {
+                const nextPRow = document.querySelector(`[data-pullup-set-focus-id="${dayNum}_${Math.min(totalSetsForDay, setIdx + 1)}"]`);
+                if (nextPRow) {
+                  const rect = nextPRow.getBoundingClientRect();
+                  const idealTop = Math.max(topSafeOffset + 24, window.innerHeight * 0.42);
+                  if (rect.top > idealTop || rect.bottom > window.innerHeight - 96) {
+                    const nudgePx = Math.min(160, Math.max(44, Math.round(rect.top - idealTop + 32)));
+                    window.scrollBy({ top: nudgePx, behavior: 'smooth' });
+                  }
+                }
+              }
+            });
+          }
+
           if (nextDone) {
             const targetDayIdx = assignedCalIdx;
             const dayComp = typeof getDayCompletionStatus === 'function'
@@ -22354,7 +23028,9 @@
             } else {
               const restSec = getPullupSetRestSec(dayNum, setIdx, finalReps, parseInt(btn.getAttribute('data-rest-sec'), 10) || 60, week);
               startTimer(restSec, `Rest: ${label}`);
-              showToast(`Synced ${label} (${finalReps || 'Max'} reps). ${restSec}s rest started.`);
+              const pBackfillNote = autoLoggedPullupSets.length > 0 ? ` • Set ${autoLoggedPullupSets.join(' & ')} auto-logged too!` : '';
+              const pNineNote = (parseInt(String(finalReps || '0'), 10) >= 9) ? ' • 9+ reps! Ready to add weight!' : '';
+              showToast(`Synced ${label} (${finalReps || 'Max'} reps). ${restSec}s rest started.${pBackfillNote}${pNineNote}`);
             }
           } else {
             resetTimer();
@@ -28817,15 +29493,35 @@
         renderWorkoutView();
       });
 
-      // Main Timer View & Pinned Top Bar Controls
-      document.getElementById('timer-start-pause').addEventListener('click', toggleTimer);
-      document.getElementById('timer-reset').addEventListener('click', resetTimer);
+      // Main Timer View & Pinned Top Bar Controls (With 2-Tap / Double-Click Accidental-Stop Safeguard)
+      const mainStartPauseBtn = document.getElementById('timer-start-pause');
+      const mainResetTimerBtn = document.getElementById('timer-reset');
+      if (mainStartPauseBtn) {
+        mainStartPauseBtn.addEventListener('click', handleSafeguardedTimerToggle);
+        mainStartPauseBtn.addEventListener('dblclick', handleSafeguardedTimerToggle);
+      }
+      if (mainResetTimerBtn) {
+        mainResetTimerBtn.addEventListener('click', handleSafeguardedTimerReset);
+        mainResetTimerBtn.addEventListener('dblclick', handleSafeguardedTimerReset);
+      }
+      const headerTimerToggleEl = document.getElementById('header-timer-toggle');
+      if (headerTimerToggleEl && !headerTimerToggleEl.dataset.safeguardBound) {
+        headerTimerToggleEl.dataset.safeguardBound = 'true';
+        headerTimerToggleEl.addEventListener('click', handleSafeguardedTimerToggle);
+        headerTimerToggleEl.addEventListener('dblclick', handleSafeguardedTimerToggle);
+      }
       const pinnedPlayBtn = document.getElementById('pinned-timer-play');
       const pinnedResetBtn = document.getElementById('pinned-timer-reset');
       const pinnedMinusBtn = document.getElementById('pinned-timer-minus');
       const pinnedPlusBtn = document.getElementById('pinned-timer-plus');
-      if (pinnedPlayBtn) pinnedPlayBtn.addEventListener('click', toggleTimer);
-      if (pinnedResetBtn) pinnedResetBtn.addEventListener('click', resetTimer);
+      if (pinnedPlayBtn) {
+        pinnedPlayBtn.addEventListener('click', handleSafeguardedTimerToggle);
+        pinnedPlayBtn.addEventListener('dblclick', handleSafeguardedTimerToggle);
+      }
+      if (pinnedResetBtn) {
+        pinnedResetBtn.addEventListener('click', handleSafeguardedTimerReset);
+        pinnedResetBtn.addEventListener('dblclick', handleSafeguardedTimerReset);
+      }
       const pinnedRiceAlertDismissBtn = document.getElementById('pinned-rice-alert-dismiss');
       if (pinnedRiceAlertDismissBtn) {
         pinnedRiceAlertDismissBtn.addEventListener('click', dismissRiceTimerAlert);
@@ -28867,6 +29563,7 @@
             state.timerTotalSeconds = state.timerSeconds;
           }
           if (timerRunning && state.timerEndTime) state.timerEndTime -= 15000;
+          persistIndependentRestTimerSnapshot();
           updateTimerUI();
           saveState(false, 'timer_adjusted');
         });
@@ -28880,6 +29577,7 @@
             state.lastUsedTimerSeconds = state.timerSeconds;
           }
           if (timerRunning && state.timerEndTime) state.timerEndTime += 15000;
+          persistIndependentRestTimerSnapshot();
           updateTimerUI();
           saveState(false, 'timer_adjusted');
         });
@@ -28895,6 +29593,7 @@
         if (timerRunning && state.timerEndTime) {
           state.timerEndTime -= 15000;
         }
+        persistIndependentRestTimerSnapshot();
         updateTimerUI();
         saveState(false, 'timer_adjusted');
       });
@@ -28908,6 +29607,7 @@
         if (timerRunning && state.timerEndTime) {
           state.timerEndTime += 15000;
         }
+        persistIndependentRestTimerSnapshot();
         updateTimerUI();
         saveState(false, 'timer_adjusted');
       });
@@ -32236,12 +32936,13 @@
         });
       }
 
-      // Resume active wall-clock timer if tab was reloaded or restored on phone
+      // Resume active wall-clock timer (including across exercise collapse/expand & account log out / log in)
+      const restoredIndependentTimer = restoreIndependentRestTimerIfRunning();
       if (state.timerContextLabel) {
         const lbl = document.getElementById('timer-context-label');
         if (lbl) lbl.textContent = state.timerContextLabel;
       }
-      if (state.timerRunning && state.timerEndTime) {
+      if (!restoredIndependentTimer && state.timerRunning && state.timerEndTime) {
         const remMs = state.timerEndTime - Date.now();
         if (remMs > 0) {
           state.timerSeconds = Math.ceil(remMs / 1000);
@@ -32251,6 +32952,7 @@
             try { timerWorker.postMessage('start'); } catch (e) {}
           }
           timerInterval = setInterval(syncWallClockTimer, 250);
+          persistIndependentRestTimerSnapshot();
         } else {
           state.timerRunning = false;
           state.timerEndTime = null;

@@ -449,14 +449,16 @@ export type MachineEquipmentFamily =
   | 'cable_pulldown'
   | 'leg_machine'
   | 'press_machine'
-  | 'pullup_station';
+  | 'pullup_station'
+  | 'resistance_bands';
 
 export const MACHINE_PHOTO_PATHS: Record<MachineEquipmentFamily, string> = {
   barbell_rack: '/assets/machines/barbell-bench-rack.jpg',
   cable_pulldown: '/assets/machines/cable-lat-pulldown.jpg',
   leg_machine: '/assets/machines/seated-leg-press-curl.jpg',
   press_machine: '/assets/machines/chest-shoulder-press.jpg',
-  pullup_station: '/assets/machines/pullup-bar-station.jpg'
+  pullup_station: '/assets/machines/pullup-bar-station.jpg',
+  resistance_bands: '/assets/machines/resistance-bands.jpg'
 };
 
 export interface MachinePhotoAsset {
@@ -523,6 +525,13 @@ export function buildOfflineMachineDiagramDataUri(
       <rect x="128" y="128" width="64" height="14" rx="5" fill="#38bdf8"/>
       <rect x="142" y="146" width="36" height="32" rx="4" fill="#334155" stroke="#64748b" stroke-width="2"/>
     `;
+  } else if (family === 'resistance_bands') {
+    iconPaths = `
+      <ellipse cx="112" cy="116" rx="44" ry="26" fill="none" stroke="#10b981" stroke-width="11"/>
+      <ellipse cx="112" cy="116" rx="44" ry="26" fill="none" stroke="#34d399" stroke-width="3"/>
+      <path d="M178 72 C226 62, 250 156, 198 166 C158 172, 152 82, 178 72 Z" fill="none" stroke="#38bdf8" stroke-width="9" stroke-linecap="round"/>
+      <path d="M214 68 C258 62, 274 158, 228 168 C194 174, 188 78, 214 68 Z" fill="none" stroke="#fbbf24" stroke-width="7" stroke-linecap="round"/>
+    `;
   } else {
     // press_machine
     iconPaths = `
@@ -553,6 +562,13 @@ export function inferMachineEquipmentFamily(input: {
     .join(' ')
     .toLowerCase();
 
+  if (
+    /\b(band|banded|mini_band|mini[- ]band|resistance\s+band|pull[- ]?apart|over[- ]and[- ]back)\b/i.test(
+      combined
+    )
+  ) {
+    return 'resistance_bands';
+  }
   if (/\b(pull[- ]?up|chin[- ]?up|assisted\s+pull|dead\s+hang)\b/i.test(combined)) {
     return 'pullup_station';
   }
