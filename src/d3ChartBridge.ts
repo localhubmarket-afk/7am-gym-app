@@ -526,6 +526,15 @@ import {
   undoRestDayCompleteInState,
   verifyRestDaySanctuaryAccessibilityAndCopy
 } from './utils/restDaySanctuaryUx';
+import {
+  DAYS_IN_TRAINING_WEEK,
+  END_OF_WEEK_MOMENTUM_PALETTE,
+  UNLOCK_NEXT_WEEK_FALLBACK_LABEL,
+  buildStartNextWeekButtonLabel,
+  evaluateEndOfWeekCompletion,
+  transitionStateToNextWeekDayOne,
+  verifyEndOfWeekTransitionAccessibilityAndCopy
+} from './utils/endOfWeekTransitionUx';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -1719,6 +1728,31 @@ declare global {
     shouldShowPullupsInActiveDay?: typeof shouldShowPullupsInActiveDay;
     toggleChecklistKey?: typeof toggleChecklistKey;
     verifyChronologicalWcagContrast?: typeof verifyChronologicalWcagContrast;
+    MARK_REST_DAY_COMPLETE_LABEL?: string;
+    SHOW_OPTIONAL_ACTIVITIES_LABEL?: string;
+    HIDE_OPTIONAL_ACTIVITIES_LABEL?: string;
+    REST_DAY_SANCTUARY_HEADLINE?: string;
+    REST_DAY_SANCTUARY_SUBTITLE?: string;
+    REST_DAY_COMPLETED_BADGE?: string;
+    REST_DAY_COMPLETED_HEADLINE?: string;
+    REST_DAY_COMPLETED_MESSAGE?: string;
+    REST_DAY_COMPLETED_BULLETS?: readonly string[];
+    REST_DAY_UNDO_LABEL?: string;
+    REST_DAY_SANCTUARY_PALETTE?: typeof REST_DAY_SANCTUARY_PALETTE;
+    getRestDayCompletionKey?: typeof getRestDayCompletionKey;
+    isRestDayMarkedComplete?: typeof isRestDayMarkedComplete;
+    markRestDayCompleteInState?: typeof markRestDayCompleteInState;
+    undoRestDayCompleteInState?: typeof undoRestDayCompleteInState;
+    toggleRestDayOptionalActivities?: typeof toggleRestDayOptionalActivities;
+    computeRestDayUiVisibility?: typeof computeRestDayUiVisibility;
+    verifyRestDaySanctuaryAccessibilityAndCopy?: typeof verifyRestDaySanctuaryAccessibilityAndCopy;
+    DAYS_IN_TRAINING_WEEK?: number;
+    UNLOCK_NEXT_WEEK_FALLBACK_LABEL?: string;
+    END_OF_WEEK_MOMENTUM_PALETTE?: typeof END_OF_WEEK_MOMENTUM_PALETTE;
+    buildStartNextWeekButtonLabel?: typeof buildStartNextWeekButtonLabel;
+    evaluateEndOfWeekCompletion?: typeof evaluateEndOfWeekCompletion;
+    transitionStateToNextWeekDayOne?: typeof transitionStateToNextWeekDayOne;
+    verifyEndOfWeekTransitionAccessibilityAndCopy?: typeof verifyEndOfWeekTransitionAccessibilityAndCopy;
   }
 }
 
@@ -2144,5 +2178,12 @@ if (typeof window !== 'undefined') {
   window.toggleRestDayOptionalActivities = toggleRestDayOptionalActivities;
   window.computeRestDayUiVisibility = computeRestDayUiVisibility;
   window.verifyRestDaySanctuaryAccessibilityAndCopy = verifyRestDaySanctuaryAccessibilityAndCopy;
+  window.DAYS_IN_TRAINING_WEEK = DAYS_IN_TRAINING_WEEK;
+  window.UNLOCK_NEXT_WEEK_FALLBACK_LABEL = UNLOCK_NEXT_WEEK_FALLBACK_LABEL;
+  window.END_OF_WEEK_MOMENTUM_PALETTE = END_OF_WEEK_MOMENTUM_PALETTE;
+  window.buildStartNextWeekButtonLabel = buildStartNextWeekButtonLabel;
+  window.evaluateEndOfWeekCompletion = evaluateEndOfWeekCompletion;
+  window.transitionStateToNextWeekDayOne = transitionStateToNextWeekDayOne;
+  window.verifyEndOfWeekTransitionAccessibilityAndCopy = verifyEndOfWeekTransitionAccessibilityAndCopy;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

@@ -1014,6 +1014,27 @@
       color: #ECFDF5 !important;
       border-radius: 1.25rem;
     }
+    .end-of-week-momentum-card {
+      background: linear-gradient(145deg, #08382E 0%, #062820 100%) !important;
+      border: 2px solid #FBBF24 !important;
+      color: #FEFCE8 !important;
+      border-radius: 1.125rem;
+    }
+    .end-of-week-momentum-cta-btn {
+      min-height: 3.875rem !important;
+      width: 100%;
+      background: linear-gradient(180deg, #FCD34D 0%, #FBBF24 100%) !important;
+      border: 2px solid #FEF08A !important;
+      color: #020617 !important;
+      font-size: 1.1875rem !important;
+      font-weight: 900 !important;
+      line-height: 1.4 !important;
+      border-radius: 1rem;
+      box-shadow: 0 0.5rem 1.25rem rgba(251, 191, 36, 0.28);
+    }
+    .end-of-week-momentum-cta-btn:hover {
+      background: linear-gradient(180deg, #FDE047 0%, #F59E0B 100%) !important;
+    }
   </style>
 </head>
 <body class="bg-[#0f172a] text-[#f8fafc] min-h-screen pb-28 overflow-x-hidden w-full max-w-full selection:bg-emerald-600 selection:text-[#ecfdf5]">
@@ -2595,7 +2616,7 @@
         targetState.completedWeeks = {};
       }
       const curW = parseInt(targetState.selectedWeek || targetState.currentWeek || 1, 10) || 1;
-      targetState.currentWeek = Math.max(1, Math.min(12, curW));
+      targetState.currentWeek = Math.max(1, Math.min(52, curW));
       targetState.selectedWeek = targetState.currentWeek;
 
       const highestLogged = getHighestWeekWithLogs(targetState);
@@ -2616,9 +2637,9 @@
         parseInt(targetState.maxUnlockedWeek, 10) || 1,
         targetState.selectedWeek,
         highestLogged,
-        completedMax > 0 ? Math.min(12, completedMax + 1) : 1
+        completedMax > 0 ? Math.min(52, completedMax + 1) : 1
       );
-      targetState.maxUnlockedWeek = Math.max(1, Math.min(12, computedMax));
+      targetState.maxUnlockedWeek = Math.max(1, Math.min(52, computedMax));
       if (targetState.selectedWeek > targetState.maxUnlockedWeek) {
         targetState.selectedWeek = targetState.maxUnlockedWeek;
         targetState.currentWeek = targetState.maxUnlockedWeek;
@@ -13495,6 +13516,70 @@
       return executeAdvanceToNextWeekDay1Now(cur, continuityMode);
     }
 
+    function startNextWeekSeamlessMomentumTransition(fromWeek) {
+      syncProgressiveWeekState(state);
+      const cur = Math.max(1, Math.min(51, Math.floor(Number(fromWeek || state.selectedWeek || state.currentWeek || 1))));
+      const nextW = cur + 1;
+      const scan = typeof scanTargetScopeForLoggedSetsLocal === 'function'
+        ? scanTargetScopeForLoggedSetsLocal(nextW, null)
+        : { hasLoggedData: false };
+
+      if (!state.completedWeeks || typeof state.completedWeeks !== 'object') {
+        state.completedWeeks = {};
+      }
+      state.completedWeeks[cur] = true;
+      state.maxUnlockedWeek = Math.min(52, Math.max(Number(state.maxUnlockedWeek) || 1, nextW));
+
+      if (!scan.hasLoggedData) {
+        if (!state.customDayScheduleByWeek || typeof state.customDayScheduleByWeek !== 'object') {
+          state.customDayScheduleByWeek = {};
+        }
+        if (!state.weeklyRestDays || typeof state.weeklyRestDays !== 'object') {
+          state.weeklyRestDays = { default: [5, 6] };
+        }
+        if (!state.manualScheduleOverrideByWeek || typeof state.manualScheduleOverrideByWeek !== 'object') {
+          state.manualScheduleOverrideByWeek = {};
+        }
+        const currentWeekSchedule = getCustomDayScheduleForWeek(cur);
+        state.customDayScheduleByWeek[String(nextW)] = cloneWeekScheduleIdenticallyLocal(currentWeekSchedule);
+        const curRest = getWeekRestDays(cur);
+        state.weeklyRestDays[String(nextW)] = Array.isArray(curRest) ? curRest.slice() : [5, 6];
+        state.manualScheduleOverrideByWeek[String(nextW)] = true;
+        copyWeekCustomExercisesLocal(cur, nextW);
+        wipeTargetWeekCheckmarksLocal(nextW);
+        prefillUnloggedWeekFromLastSetHistoryLocal(nextW);
+      }
+
+      state.selectedWeek = nextW;
+      state.currentWeek = nextW;
+      state.selectedDayIndex = 0;
+      state.showRestDayOptionalActivities = false;
+      state.showRestDayMobility = false;
+      state.openRestMobilityDrawer = false;
+      state.openDayWorkoutPicker = false;
+      state.microStartActive = false;
+      clearGymLockerSilently();
+
+      const weekSel = document.getElementById('week-select');
+      if (weekSel) weekSel.value = String(nextW);
+
+      saveState();
+      renderWorkoutView();
+      renderPullupView();
+      renderVeganView();
+
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      const activeNewWeekTab = document.querySelector(`#progressive-week-pills .progressive-week-pill-btn[data-prog-week="${nextW}"]`);
+      if (activeNewWeekTab && typeof activeNewWeekTab.focus === 'function') {
+        activeNewWeekTab.focus({ preventScroll: true });
+      }
+      showToast(`Week ${nextW} unlocked! You are now on Week ${nextW}, Day 1.`);
+      return nextW;
+    }
+    window.startNextWeekSeamlessMomentumTransition = startNextWeekSeamlessMomentumTransition;
+
     function buildDayWorkoutPickerHtml(week, dayIdx) {
       const safeWeek = Math.max(1, Math.floor(Number(week) || 1));
       const safeDayIdx = Math.max(0, Math.min(6, Math.floor(Number(dayIdx) || 0)));
@@ -14333,6 +14418,33 @@
       }
       if (totalSets > 0 && doneSets === totalSets) {
         return { status: 'complete', doneSets, totalSets };
+      }
+      const dAssignCheck = typeof getDayAssignment === 'function' ? getDayAssignment(week, dIdx) : null;
+      if (!dAssignCheck || !dAssignCheck.isRestDay) {
+        let coreTotalSets = 0;
+        let coreResolvedSets = 0;
+        let coreDoneSets = 0;
+        dayObj.exercises.forEach(ex => {
+          if (!ex || !ex.id || ex.id === CABLE_CRUNCH_EXERCISE.id) return;
+          if (typeof isCardioExerciseInline === 'function' && isCardioExerciseInline(ex)) return;
+          const ovKey = `d${dIdx}_${ex.id}`;
+          const effSets = (state.exerciseSetCountOverrides && Number(state.exerciseSetCountOverrides[ovKey]) > 0)
+            ? Number(state.exerciseSetCountOverrides[ovKey])
+            : ex.sets;
+          coreTotalSets += effSets;
+          for (let s = 1; s <= effSets; s++) {
+            const entry = getLogEntry(week, dIdx, ex.id, s);
+            if (entry && entry.done) {
+              coreDoneSets++;
+              coreResolvedSets++;
+            } else if (entry && entry.skipped) {
+              coreResolvedSets++;
+            }
+          }
+        });
+        if (coreTotalSets > 0 && coreResolvedSets === coreTotalSets && coreDoneSets > 0) {
+          return { status: 'complete', doneSets: Math.max(doneSets, coreDoneSets), totalSets };
+        }
       }
       if (doneSets > 0) {
         return { status: 'partial', doneSets, totalSets };
@@ -19538,10 +19650,72 @@
             };
           })();
 
+      const sevenDayStatuses = [0, 1, 2, 3, 4, 5, 6].map(d => {
+        const dProg = getDayCompletionStatus(week, d);
+        const dAssign = getDayAssignment(week, d);
+        return {
+          dayIdx: d,
+          isRestDay: Boolean(dAssign && dAssign.isRestDay),
+          status: dProg.status
+        };
+      });
+      const endOfWeekEval = typeof window.evaluateEndOfWeekCompletion === 'function'
+        ? window.evaluateEndOfWeekCompletion({
+            activeWeek: week,
+            maxUnlockedWeek: state.maxUnlockedWeek || 2,
+            dayStatuses: sevenDayStatuses
+          })
+        : (() => {
+            const doneCount = sevenDayStatuses.filter(item => item.status === 'complete').length;
+            const allDone = doneCount === 7;
+            const nextW = week + 1;
+            return {
+              allSevenDaysComplete: allDone,
+              completedDaysCount: doneCount,
+              remainingDaysCount: Math.max(0, 7 - doneCount),
+              activeWeek: week,
+              nextWeek: nextW,
+              isNextWeekNewUnlock: nextW > (state.maxUnlockedWeek || 2),
+              shouldShowMomentumTransitionCta: allDone,
+              primaryButtonLabel: `Start Week ${nextW} →`,
+              buttonAriaLabel: `Unlock next week and start Week ${nextW}, Day 1`,
+              celebrationBadgeText: `★ Week ${week} Complete · 7 of 7 Days Done`,
+              celebrationHeadline: `You Finished All 7 Days of Week ${week}!`,
+              celebrationMessage: `Awesome job this week. Week ${nextW} is ready to go with Day 1 lined up for you.`,
+              celebrationBullets: [
+                `All 7 days of Week ${week} are done and saved.`,
+                `Your Week ${nextW} plan and target weights are ready.`,
+                `Tap the gold button above to open Week ${nextW}, Day 1.`
+              ]
+            };
+          })();
+
       const congratsSlotEl = document.getElementById('weightlifting-complete-congrats-slot');
       if (congratsSlotEl) {
         if (weightliftingEval.allWeightliftingCompleted) {
           congratsSlotEl.classList.remove('hidden');
+          const liftDayEndOfWeekCtaHtml = endOfWeekEval.shouldShowMomentumTransitionCta
+            ? `
+              <div id="end-of-week-lift-momentum-card" class="end-of-week-momentum-card p-3.5 space-y-2.5 shadow-md mt-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold uppercase tracking-wide">
+                    ${endOfWeekEval.celebrationBadgeText}
+                  </span>
+                  <span class="text-xs font-extrabold opacity-95">Unlock Next Week</span>
+                </div>
+                <p class="text-xs sm:text-sm font-bold leading-relaxed">${endOfWeekEval.celebrationMessage}</p>
+                <button
+                  type="button"
+                  id="congrats-banner-start-next-week-btn"
+                  data-testid="congrats-banner-start-next-week-btn"
+                  aria-label="${endOfWeekEval.buttonAriaLabel}"
+                  class="end-of-week-momentum-cta-btn px-4 py-3.5 flex items-center justify-center gap-2 transition"
+                >
+                  <span>${endOfWeekEval.primaryButtonLabel}</span>
+                </button>
+              </div>
+            `
+            : '';
           congratsSlotEl.innerHTML = `
             <div id="weightlifting-complete-banner" data-testid="weightlifting-complete-banner" class="weightlifting-congrats-banner rounded-2xl p-4 space-y-2.5 shadow-lg">
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -19552,6 +19726,7 @@
               </div>
               <h3 class="text-base sm:text-lg font-extrabold leading-snug">${weightliftingEval.headline}</h3>
               <p class="text-xs sm:text-sm font-semibold leading-relaxed opacity-95">${weightliftingEval.subheadline}</p>
+              ${liftDayEndOfWeekCtaHtml}
               <div class="flex flex-wrap items-center gap-2 pt-1">
                 <button type="button" id="congrats-banner-water-btn" class="min-h-[48px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">
                   + Log 500 ml Water
@@ -19562,6 +19737,12 @@
               </div>
             </div>
           `;
+          const cNextWeekBtn = document.getElementById('congrats-banner-start-next-week-btn');
+          if (cNextWeekBtn) {
+            cNextWeekBtn.addEventListener('click', () => {
+              startNextWeekSeamlessMomentumTransition(week);
+            });
+          }
           const cWaterBtn = document.getElementById('congrats-banner-water-btn');
           if (cWaterBtn) {
             cWaterBtn.addEventListener('click', () => {
@@ -22309,6 +22490,38 @@
                 'Drink water, eat your meals, and get good sleep tonight.'
               ];
           const undoLabel = window.REST_DAY_UNDO_LABEL || 'Undo or Show Optional Activities';
+          const endOfWeekMomentumHtml = endOfWeekEval.shouldShowMomentumTransitionCta
+            ? `
+              <div
+                id="end-of-week-momentum-card"
+                data-testid="end-of-week-momentum-card"
+                class="end-of-week-momentum-card p-4 space-y-3 shadow-lg"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold uppercase tracking-wide">
+                    ${endOfWeekEval.celebrationBadgeText}
+                  </span>
+                  <span class="text-xs font-extrabold opacity-95">Unlock Next Week</span>
+                </div>
+                <div class="space-y-1">
+                  <h3 class="text-base sm:text-lg font-extrabold leading-snug">${endOfWeekEval.celebrationHeadline}</h3>
+                  <p class="text-sm font-medium leading-relaxed opacity-95">${endOfWeekEval.celebrationMessage}</p>
+                </div>
+                <button
+                  type="button"
+                  id="unlock-start-next-week-btn"
+                  data-testid="unlock-start-next-week-btn"
+                  aria-label="${endOfWeekEval.buttonAriaLabel}"
+                  class="end-of-week-momentum-cta-btn px-5 py-4 flex items-center justify-center gap-2 transition"
+                >
+                  <span>${endOfWeekEval.primaryButtonLabel}</span>
+                </button>
+                <ul class="list-disc pl-5 space-y-1 text-xs sm:text-sm font-semibold leading-relaxed opacity-95">
+                  ${endOfWeekEval.celebrationBullets.map(b => `<li>${b}</li>`).join('')}
+                </ul>
+              </div>
+            `
+            : '';
           restSanctuarySlotEl.innerHTML = `
             <div
               id="rest-day-completed-calm-card"
@@ -22325,9 +22538,12 @@
               </div>
               <h2 class="text-lg sm:text-xl font-extrabold leading-snug">${calmHeadline}</h2>
               <p class="text-sm sm:text-base font-medium leading-relaxed opacity-95">${calmMsg}</p>
-              <ul class="list-disc pl-5 space-y-1.5 text-sm font-semibold leading-relaxed">
-                ${calmBullets.map(b => `<li>${b}</li>`).join('')}
-              </ul>
+              ${endOfWeekMomentumHtml}
+              ${endOfWeekEval.shouldShowMomentumTransitionCta ? '' : `
+                <ul class="list-disc pl-5 space-y-1.5 text-sm font-semibold leading-relaxed">
+                  ${calmBullets.map(b => `<li>${b}</li>`).join('')}
+                </ul>
+              `}
               <div class="pt-1">
                 <button
                   type="button"
@@ -22340,6 +22556,12 @@
               </div>
             </div>
           `;
+          const unlockStartNextWeekBtn = document.getElementById('unlock-start-next-week-btn');
+          if (unlockStartNextWeekBtn) {
+            unlockStartNextWeekBtn.addEventListener('click', () => {
+              startNextWeekSeamlessMomentumTransition(week);
+            });
+          }
           const undoRestBtn = document.getElementById('undo-rest-day-complete-btn');
           if (undoRestBtn) {
             undoRestBtn.addEventListener('click', () => {
