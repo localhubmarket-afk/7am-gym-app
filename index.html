@@ -981,6 +981,39 @@
     .workout-set-tier-4plus { background-color: #0A2E2E !important; border-color: #2DD4BF !important; }
     .workout-set-tier-done { background-color: #062E22 !important; border-color: #34D399 !important; }
     .workout-set-tier-skipped { background-color: #1F2937 !important; border-color: #9CA3AF !important; }
+    .rest-day-sanctuary-shell {
+      background: linear-gradient(145deg, #0B1F2A 0%, #071A24 100%) !important;
+      border: 2px solid #2DD4BF !important;
+      color: #F0FDFA !important;
+      border-radius: 1.25rem;
+    }
+    .rest-day-complete-cta-btn {
+      background-color: #047857 !important;
+      border: 2px solid #34D399 !important;
+      color: #FFFFFF !important;
+      min-height: 3.5rem !important;
+      font-size: 1.0625rem !important;
+      line-height: 1.5 !important;
+    }
+    .rest-day-complete-cta-btn:hover { background-color: #065F46 !important; }
+    .rest-day-optional-toggle-btn {
+      background-color: #0F172A !important;
+      border: 2px solid #64748B !important;
+      color: #E2E8F0 !important;
+      min-height: 3rem !important;
+      font-size: 1rem !important;
+      line-height: 1.5 !important;
+    }
+    .rest-day-optional-toggle-btn:hover {
+      background-color: #1E293B !important;
+      border-color: #94A3B8 !important;
+    }
+    .rest-day-calm-completed-shell {
+      background: linear-gradient(145deg, #062C24 0%, #05201A 100%) !important;
+      border: 2px solid #34D399 !important;
+      color: #ECFDF5 !important;
+      border-radius: 1.25rem;
+    }
   </style>
 </head>
 <body class="bg-[#0f172a] text-[#f8fafc] min-h-screen pb-28 overflow-x-hidden w-full max-w-full selection:bg-emerald-600 selection:text-[#ecfdf5]">
@@ -1292,6 +1325,15 @@
             </div>
           </div>
         </section>
+
+        <!-- Zero-Friction Rest Day Sanctuary Slot (Top of Screen: 1-Tap Completion + Optional Activities Toggle + Calm Success View) -->
+        <section
+          id="rest-day-sanctuary-slot"
+          data-testid="rest-day-sanctuary-slot"
+          role="region"
+          aria-label="Rest Day Sanctuary"
+          class="hidden"
+        ></section>
       </div>
 
       <!-- PHASE 1: DAY MANAGEMENT & INTERCEPTION PHASE (Very Top of Screen, Before Warm-Up) -->
@@ -2456,6 +2498,9 @@
       openDayWorkoutPicker: false,
       showRestDayMobility: false,
       openRestMobilityDrawer: false,
+      restDaysCompletedByDay: {},
+      showRestDayOptionalActivities: false,
+      restDayOptionalAbsByDay: {},
       lastPickedRestDayIdx: null,
       pullupViewMode: 'selected',
       pullupSingleDayCollapsed: {},
@@ -2730,6 +2775,9 @@
       if (!merged.clearedDaysMap || typeof merged.clearedDaysMap !== 'object') merged.clearedDaysMap = {};
       if (!merged.workoutLogs || typeof merged.workoutLogs !== 'object') merged.workoutLogs = {};
       if (!merged.pullupLogs || typeof merged.pullupLogs !== 'object') merged.pullupLogs = {};
+      if (!merged.restDaysCompletedByDay || typeof merged.restDaysCompletedByDay !== 'object') merged.restDaysCompletedByDay = {};
+      if (!merged.restDayOptionalAbsByDay || typeof merged.restDayOptionalAbsByDay !== 'object') merged.restDayOptionalAbsByDay = {};
+      merged.showRestDayOptionalActivities = false;
       const resolvedTs = (typeof merged.last_updated === 'string' && merged.last_updated)
         || (typeof merged.updatedAt === 'string' && merged.updatedAt)
         || null;
@@ -14275,6 +14323,14 @@
           if (entry && entry.done) doneSets++;
         }
       });
+      const restCompletionKey = `w${week}_d${dIdx}`;
+      const restCompletionEntry = state.restDaysCompletedByDay && state.restDaysCompletedByDay[restCompletionKey];
+      const isRestDayExplicitlyDone = typeof restCompletionEntry === 'boolean'
+        ? restCompletionEntry
+        : Boolean(restCompletionEntry && restCompletionEntry.completed === true);
+      if (isRestDayExplicitlyDone) {
+        return { status: 'complete', doneSets, totalSets, isRestDayComplete: true };
+      }
       if (totalSets > 0 && doneSets === totalSets) {
         return { status: 'complete', doneSets, totalSets };
       }
@@ -15194,7 +15250,9 @@
         const isSelected = idx === state.selectedDayIndex;
         const prog = getDayCompletionStatus(week, idx);
         let statusDotHtml = `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-slate-900/35' : 'bg-slate-800'}" title="Not started"></span>`;
-        if (prog.status === 'complete') {
+        if (prog.status === 'complete' && prog.isRestDayComplete) {
+          statusDotHtml = `<span class="inline-flex items-center gap-0.5" title="Rest Day Complete"><span class="w-2 h-2 rounded-full ${isSelected ? 'bg-emerald-950/85' : 'bg-emerald-400/85'}"></span><span class="text-[0.625rem] font-bold ${isSelected ? 'text-emerald-950' : 'text-emerald-300'}">✓</span></span>`;
+        } else if (prog.status === 'complete') {
           statusDotHtml = `<span class="inline-flex items-center gap-0.5" title="Workout Complete (${prog.doneSets}/${prog.totalSets} sets)"><span class="w-2 h-2 rounded-full ${isSelected ? 'bg-rose-950/80' : 'bg-rose-400/75'}"></span><span class="text-[0.625rem] font-bold ${isSelected ? 'text-rose-950' : 'text-rose-300/90'}">✓</span></span>`;
         } else if (prog.status === 'partial') {
           statusDotHtml = `<span class="w-2 h-2 rounded-full ${isSelected ? 'bg-amber-900/75' : 'bg-amber-300/75'}" title="Partially Complete (${prog.doneSets}/${prog.totalSets} sets)"></span>`;
@@ -15222,6 +15280,7 @@
       grid.querySelectorAll('.day-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           state.selectedDayIndex = parseInt(btn.getAttribute('data-day-idx'), 10);
+          state.showRestDayOptionalActivities = false;
           state.showRestDayMobility = false;
           state.openRestMobilityDrawer = false;
           state.openDayWorkoutPicker = false;
@@ -16332,10 +16391,19 @@
       autoMigrateExerciseNotesToMachineSwaps();
 
       const rawDayExercises = [...dayObj.exercises];
-      if (hasCrunchToday && !dayAssignment.isRestDay && !dayAssignment.isAiBonusWorkout && !rawDayExercises.some(ex => ex.id === CABLE_CRUNCH_EXERCISE.id)) {
+      const customCardioDayKey = `w${week}_d${dayIdx}`;
+      const isRestOptionalAbsAdded = Boolean(
+        dayAssignment.isRestDay &&
+        state.showRestDayOptionalActivities &&
+        state.restDayOptionalAbsByDay &&
+        state.restDayOptionalAbsByDay[customCardioDayKey]
+      );
+      if (
+        ((hasCrunchToday && !dayAssignment.isRestDay && !dayAssignment.isAiBonusWorkout) || isRestOptionalAbsAdded) &&
+        !rawDayExercises.some(ex => ex.id === CABLE_CRUNCH_EXERCISE.id)
+      ) {
         rawDayExercises.push(CABLE_CRUNCH_EXERCISE);
       }
-      const customCardioDayKey = `w${week}_d${dayIdx}`;
       const customExtrasToday = (state.customDayExercises && Array.isArray(state.customDayExercises[customCardioDayKey]))
         ? state.customDayExercises[customCardioDayKey]
         : [];
@@ -17164,30 +17232,45 @@
         // (Global Gear Checklist removed from top; Locker moved into Warm-Up block)
         const zoneCSlot = document.getElementById('gym-zone-c-tracker-slot');
         if (zoneCSlot) {
-          zoneCSlot.innerHTML = `
-            <div class="grid grid-cols-2 gap-2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
-              <button
-                type="button"
-                id="banner-water-add-btn"
-                class="min-h-[48px] min-w-[44px] px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border-2 border-sky-400/60 text-xs font-extrabold transition inline-flex items-center justify-center text-center"
-                title="Tap to log +500ml of water (1 bottle)"
-              >
-                💧 Water: ${waterLitersLogged}/${waterLitersTarget}L (+500ml)
-              </button>
-              <button
-                type="button"
-                id="toggle-crunch-day-btn"
-                class="min-h-[48px] min-w-[44px] px-3 py-2 rounded-xl border-2 text-xs font-extrabold transition inline-flex items-center justify-center text-center ${
-                  hasCrunchToday
-                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/60'
-                    : 'bg-slate-900 text-slate-200 border-slate-600 hover:bg-slate-800'
-                }"
-                title="Toggle daily ab crunch on or off for today"
-              >
-                ${hasCrunchToday ? '✓ Abs On' : 'Abs Off'}
-              </button>
-            </div>
-          `;
+          if (dayAssignment.isRestDay) {
+            zoneCSlot.innerHTML = `
+              <div class="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  id="banner-water-add-btn"
+                  class="min-h-[48px] min-w-[44px] w-full px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border-2 border-sky-400/60 text-xs font-extrabold transition inline-flex items-center justify-center text-center"
+                  title="Tap to log +500ml of water (1 bottle)"
+                >
+                  💧 Water: ${waterLitersLogged}/${waterLitersTarget}L (+500ml)
+                </button>
+              </div>
+            `;
+          } else {
+            zoneCSlot.innerHTML = `
+              <div class="grid grid-cols-2 gap-2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
+                <button
+                  type="button"
+                  id="banner-water-add-btn"
+                  class="min-h-[48px] min-w-[44px] px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border-2 border-sky-400/60 text-xs font-extrabold transition inline-flex items-center justify-center text-center"
+                  title="Tap to log +500ml of water (1 bottle)"
+                >
+                  💧 Water: ${waterLitersLogged}/${waterLitersTarget}L (+500ml)
+                </button>
+                <button
+                  type="button"
+                  id="toggle-crunch-day-btn"
+                  class="min-h-[48px] min-w-[44px] px-3 py-2 rounded-xl border-2 text-xs font-extrabold transition inline-flex items-center justify-center text-center ${
+                    hasCrunchToday
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/60'
+                      : 'bg-slate-900 text-slate-200 border-slate-600 hover:bg-slate-800'
+                  }"
+                  title="Toggle daily ab crunch on or off for today"
+                >
+                  ${hasCrunchToday ? '✓ Abs On' : 'Abs Off'}
+                </button>
+              </div>
+            `;
+          }
         }
 
         // Sticky Active-Day & Quick Day-Setup Bar inside Phase 3 so users never lose context while scrolling
@@ -19532,16 +19615,36 @@
       const cardioEventsScopeEl = document.getElementById('active-day-workout-container') || listEl;
 
       if (dayAssignment.isRestDay) {
-        const isRestDrawerOpen = Boolean(state.showRestDayMobility && state.openRestMobilityDrawer);
+        const isRestDrawerOpen = Boolean(state.showRestDayOptionalActivities || (state.showRestDayMobility && state.openRestMobilityDrawer));
+        const hasOptionalCoreHere = Boolean(state.restDayOptionalAbsByDay && state.restDayOptionalAbsByDay[customCardioDayKey]);
         listEl.innerHTML = `
           ${categoryTabsHtml}
           ${pullUpsLeadSectionHtml}
           <details id="rest-day-mobility-drawer" ${isRestDrawerOpen ? 'open' : ''} class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5">
-            <summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-emerald-300 select-none">
-              <span>Optional Rest-Day Mobility &amp; Core (${orderedExercisesToday.length} items) — Tap to Open</span>
-              <span class="text-[0.625rem] font-bold text-slate-400">▾</span>
+            <summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-emerald-300 select-none min-h-[44px]">
+              <span>Optional Recovery Mobility &amp; Core (${orderedExercisesToday.length} items)</span>
+              <span class="text-[0.6875rem] font-bold text-slate-300">▾</span>
             </summary>
             <div class="pt-3 space-y-3">
+              <div id="rest-day-optional-abs-card" data-testid="rest-day-optional-abs-card" class="rounded-xl bg-slate-950/85 border border-slate-700 p-3 flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <div class="text-xs font-extrabold text-slate-100">Optional Core Add-On</div>
+                  <p class="text-xs text-slate-300 leading-relaxed">Rest days need zero ab work. Only add core here if you want light extra movement.</p>
+                </div>
+                <button
+                  type="button"
+                  id="rest-optional-abs-toggle-btn"
+                  data-testid="rest-optional-abs-toggle-btn"
+                  aria-pressed="${hasOptionalCoreHere ? 'true' : 'false'}"
+                  class="min-h-[48px] min-w-[48px] px-3.5 py-2 rounded-xl border-2 text-xs font-extrabold transition shrink-0 ${
+                    hasOptionalCoreHere
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/70'
+                      : 'bg-slate-900 text-slate-200 border-slate-600 hover:bg-slate-800'
+                  }"
+                >
+                  ${hasOptionalCoreHere ? '✓ Core Set Added' : '+ Add Optional Core'}
+                </button>
+              </div>
               ${weightliftingSectionHtml}
               ${bodyweightSectionHtml}
             </div>
@@ -19552,6 +19655,19 @@
           restMobilityDrawerEl.addEventListener('toggle', () => {
             state.openRestMobilityDrawer = restMobilityDrawerEl.open;
             state.showRestDayMobility = restMobilityDrawerEl.open;
+          });
+        }
+        const restOptionalAbsBtn = document.getElementById('rest-optional-abs-toggle-btn');
+        if (restOptionalAbsBtn) {
+          restOptionalAbsBtn.addEventListener('click', () => {
+            if (!state.restDayOptionalAbsByDay || typeof state.restDayOptionalAbsByDay !== 'object') {
+              state.restDayOptionalAbsByDay = {};
+            }
+            const nextEnabled = !Boolean(state.restDayOptionalAbsByDay[customCardioDayKey]);
+            state.restDayOptionalAbsByDay[customCardioDayKey] = nextEnabled;
+            saveState();
+            renderWorkoutView();
+            showToast(nextEnabled ? 'Optional core exercise added to Optional Activities.' : 'Optional core exercise hidden.');
           });
         }
       } else {
@@ -22121,6 +22237,264 @@
         window.updateLiveClockScheduleBannerUI();
       }
 
+      // =====================================================================
+      // ZERO-FRICTION REST DAY SANCTUARY & PROGRESSIVE DISCLOSURE ORCHESTRATOR
+      // =====================================================================
+      const restSanctuarySlotEl = document.getElementById('rest-day-sanctuary-slot');
+      const dayMgmtInterceptionEl = document.getElementById('day-management-interception-panel');
+      const activeDayWorkoutContainerEl = document.getElementById('active-day-workout-container');
+      const stickyActiveHudEl = document.getElementById('sticky-active-day-hud');
+      const gymTimeTopBannerEl = document.getElementById('gym-time-top-banner-workout');
+      const weeklyAdherenceCardEl = document.getElementById('weekly-adherence-neutral-card');
+      const liveClockBannerEl = document.getElementById('live-clock-schedule-banner');
+      const accessibleVideoCardEl = document.getElementById('accessible-video-guide-card');
+      const phase2HubCardEl = document.getElementById('phase2-accessibility-hub-card');
+      const resumeBannerSlotEl = document.getElementById('workout-resume-banner');
+      const preFuelCheckinEl = document.getElementById('pre-workout-fuel-checkin-banner');
+      const overtrainingAlertEl = document.getElementById('overtraining-safety-alert-banner');
+      const shoeWearAlertEl = document.getElementById('shoe-critical-wear-banner');
+      const biometricAlertEl = document.getElementById('biometric-readiness-banner');
+      const lowSpoonsAlertEl = document.getElementById('low-spoons-active-banner');
+
+      const restDayStateKey = `w${week}_d${dayIdx}`;
+      const isRestDayDoneNow = typeof window.isRestDayMarkedComplete === 'function'
+        ? window.isRestDayMarkedComplete(state.restDaysCompletedByDay, week, dayIdx)
+        : Boolean(
+            state.restDaysCompletedByDay &&
+            state.restDaysCompletedByDay[restDayStateKey] &&
+            (state.restDaysCompletedByDay[restDayStateKey] === true ||
+              state.restDaysCompletedByDay[restDayStateKey].completed === true)
+          );
+      const isRestOptionalOpenNow = Boolean(state.showRestDayOptionalActivities) && !isRestDayDoneNow;
+      const restUiVis = typeof window.computeRestDayUiVisibility === 'function'
+        ? window.computeRestDayUiVisibility({
+            isRestDay: Boolean(dayAssignment.isRestDay),
+            isRestDayCompleted: isRestDayDoneNow,
+            showOptionalActivities: isRestOptionalOpenNow
+          })
+        : {
+            showRestDaySanctuaryHero: Boolean(dayAssignment.isRestDay && !isRestDayDoneNow),
+            showMarkRestCompleteButton: Boolean(dayAssignment.isRestDay && !isRestDayDoneNow),
+            showRestDayCompletedCalmView: Boolean(dayAssignment.isRestDay && isRestDayDoneNow),
+            showOptionalActivitiesToggle: Boolean(dayAssignment.isRestDay && !isRestDayDoneNow),
+            optionalActivitiesButtonLabel: isRestOptionalOpenNow ? 'Hide Optional Activities' : 'Show Optional Activities',
+            showOptionalActivitiesFolder: Boolean(dayAssignment.isRestDay && !isRestDayDoneNow && isRestOptionalOpenNow),
+            showMainScreenAbsPrompt: !dayAssignment.isRestDay,
+            showOptionalFolderAbsControl: Boolean(dayAssignment.isRestDay && !isRestDayDoneNow && isRestOptionalOpenNow),
+            hideAllOtherWorkoutUiElements: Boolean(dayAssignment.isRestDay && (isRestDayDoneNow || !isRestOptionalOpenNow))
+          };
+
+      if (!dayAssignment.isRestDay) {
+        if (restSanctuarySlotEl) {
+          restSanctuarySlotEl.classList.add('hidden');
+          restSanctuarySlotEl.innerHTML = '';
+        }
+        if (dayMgmtInterceptionEl) dayMgmtInterceptionEl.classList.remove('hidden');
+        if (stickyActiveHudEl) stickyActiveHudEl.classList.remove('hidden');
+        if (gymTimeTopBannerEl) gymTimeTopBannerEl.classList.remove('hidden');
+        if (weeklyAdherenceCardEl) weeklyAdherenceCardEl.classList.remove('hidden');
+        if (liveClockBannerEl) liveClockBannerEl.classList.remove('hidden');
+        if (accessibleVideoCardEl) accessibleVideoCardEl.classList.remove('hidden');
+        if (phase2HubCardEl) phase2HubCardEl.classList.remove('hidden');
+      } else if (restUiVis.showRestDayCompletedCalmView) {
+        if (restSanctuarySlotEl) {
+          restSanctuarySlotEl.classList.remove('hidden');
+          const calmHeadline = window.REST_DAY_COMPLETED_HEADLINE || 'Rest Day Complete. Enjoy Your Day Off!';
+          const calmMsg = window.REST_DAY_COMPLETED_MESSAGE || 'Great choice. Taking a full day off helps your muscles, joints, and energy bounce back stronger.';
+          const calmBullets = Array.isArray(window.REST_DAY_COMPLETED_BULLETS)
+            ? window.REST_DAY_COMPLETED_BULLETS
+            : [
+                'You are all done for today. No workouts needed.',
+                'Your muscles and joints are recharging right now.',
+                'Drink water, eat your meals, and get good sleep tonight.'
+              ];
+          const undoLabel = window.REST_DAY_UNDO_LABEL || 'Undo or Show Optional Activities';
+          restSanctuarySlotEl.innerHTML = `
+            <div
+              id="rest-day-completed-calm-card"
+              data-testid="rest-day-completed-calm-card"
+              role="status"
+              aria-live="polite"
+              class="rest-day-calm-completed-shell p-4 sm:p-5 space-y-3.5 shadow-md"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="px-2.5 py-1 rounded-full bg-emerald-400 text-slate-950 text-xs font-extrabold uppercase tracking-wide">
+                  ✓ Rest Day Logged
+                </span>
+                <span class="text-xs font-bold opacity-95">Week ${week} • ${dayObj.dayShort}</span>
+              </div>
+              <h2 class="text-lg sm:text-xl font-extrabold leading-snug">${calmHeadline}</h2>
+              <p class="text-sm sm:text-base font-medium leading-relaxed opacity-95">${calmMsg}</p>
+              <ul class="list-disc pl-5 space-y-1.5 text-sm font-semibold leading-relaxed">
+                ${calmBullets.map(b => `<li>${b}</li>`).join('')}
+              </ul>
+              <div class="pt-1">
+                <button
+                  type="button"
+                  id="undo-rest-day-complete-btn"
+                  data-testid="undo-rest-day-complete-btn"
+                  class="rest-day-optional-toggle-btn rounded-xl px-4 py-2.5 text-sm font-extrabold transition"
+                >
+                  ${undoLabel}
+                </button>
+              </div>
+            </div>
+          `;
+          const undoRestBtn = document.getElementById('undo-rest-day-complete-btn');
+          if (undoRestBtn) {
+            undoRestBtn.addEventListener('click', () => {
+              if (typeof window.undoRestDayCompleteInState === 'function') {
+                Object.assign(state, window.undoRestDayCompleteInState(state, week, dayIdx, false));
+              } else {
+                if (state.restDaysCompletedByDay) delete state.restDaysCompletedByDay[restDayStateKey];
+                state.showRestDayOptionalActivities = false;
+              }
+              saveState();
+              renderWorkoutView();
+              renderPullupView();
+              renderVeganView();
+            });
+          }
+        }
+        // Frictionless Rest State: Hide ALL other UI elements on the workout screen
+        [
+          resumeBannerSlotEl,
+          dayMgmtInterceptionEl,
+          warmupCardContainerEl,
+          biometricAlertEl,
+          lowSpoonsAlertEl,
+          gymTimeTopBannerEl,
+          preFuelCheckinEl,
+          overtrainingAlertEl,
+          shoeWearAlertEl,
+          activeDayWorkoutContainerEl,
+          dedicatedCardioEl,
+          listEl,
+          stickyActiveHudEl,
+          weeklyAdherenceCardEl,
+          liveClockBannerEl,
+          accessibleVideoCardEl,
+          phase2HubCardEl
+        ].forEach(el => {
+          if (el) el.classList.add('hidden');
+        });
+      } else {
+        // Default Clean Rest Day OR Optional Activities Open
+        if (restSanctuarySlotEl) {
+          restSanctuarySlotEl.classList.remove('hidden');
+          const heroHeadline = window.REST_DAY_SANCTUARY_HEADLINE || 'Today Is Your Rest Day';
+          const heroSubtitle = window.REST_DAY_SANCTUARY_SUBTITLE || 'Rest means no work. Your muscles repair and grow stronger while you take today off.';
+          const markLabel = window.MARK_REST_DAY_COMPLETE_LABEL || 'Mark Rest Day Complete';
+          const optBtnLabel = restUiVis.optionalActivitiesButtonLabel || (isRestOptionalOpenNow ? 'Hide Optional Activities' : 'Show Optional Activities');
+          restSanctuarySlotEl.innerHTML = `
+            <div id="rest-day-sanctuary-card" data-testid="rest-day-sanctuary-card" class="rest-day-sanctuary-shell p-4 sm:p-5 space-y-3.5 shadow-md">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-teal-200">Week ${week} • ${dayObj.dayShort} • Rest Day</span>
+                <span class="px-2.5 py-0.5 rounded-full bg-teal-500/20 border border-teal-300/50 text-xs font-extrabold text-teal-100">Zero Work Needed</span>
+              </div>
+              <div class="space-y-1.5">
+                <h2 class="text-lg sm:text-xl font-extrabold leading-snug">${heroHeadline}</h2>
+                <p class="text-sm sm:text-base font-medium leading-relaxed opacity-95">${heroSubtitle}</p>
+              </div>
+              <div class="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  id="mark-rest-day-complete-btn"
+                  data-testid="mark-rest-day-complete-btn"
+                  class="rest-day-complete-cta-btn w-full rounded-2xl px-4 py-3.5 font-extrabold shadow-md transition flex items-center justify-center gap-2"
+                >
+                  <span aria-hidden="true">✓</span>
+                  <span>${markLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  id="toggle-rest-optional-activities-btn"
+                  data-testid="toggle-rest-optional-activities-btn"
+                  aria-expanded="${isRestOptionalOpenNow ? 'true' : 'false'}"
+                  aria-controls="active-day-workout-container"
+                  class="rest-day-optional-toggle-btn w-full rounded-xl px-4 py-3 font-extrabold transition flex items-center justify-center gap-2"
+                >
+                  <span>${optBtnLabel}</span>
+                  <span aria-hidden="true">${isRestOptionalOpenNow ? '▴' : '▾'}</span>
+                </button>
+              </div>
+            </div>
+          `;
+          const markCompleteBtn = document.getElementById('mark-rest-day-complete-btn');
+          if (markCompleteBtn) {
+            markCompleteBtn.addEventListener('click', () => {
+              if (typeof window.markRestDayCompleteInState === 'function') {
+                Object.assign(state, window.markRestDayCompleteInState(state, week, dayIdx, new Date().toISOString()));
+              } else {
+                if (!state.restDaysCompletedByDay || typeof state.restDaysCompletedByDay !== 'object') {
+                  state.restDaysCompletedByDay = {};
+                }
+                state.restDaysCompletedByDay[restDayStateKey] = {
+                  completed: true,
+                  completedAt: new Date().toISOString()
+                };
+                state.showRestDayOptionalActivities = false;
+                state.showRestDayMobility = false;
+                state.openRestMobilityDrawer = false;
+                state.openDayWorkoutPicker = false;
+              }
+              saveState();
+              renderWorkoutView();
+              renderPullupView();
+              renderVeganView();
+              showToast('Rest day complete! Enjoy a relaxing day off.');
+            });
+          }
+          const toggleOptionalBtn = document.getElementById('toggle-rest-optional-activities-btn');
+          if (toggleOptionalBtn) {
+            toggleOptionalBtn.addEventListener('click', () => {
+              const nextOpen = !Boolean(state.showRestDayOptionalActivities);
+              state.showRestDayOptionalActivities = nextOpen;
+              state.showRestDayMobility = nextOpen;
+              state.openRestMobilityDrawer = nextOpen;
+              if (!nextOpen) {
+                state.openDayWorkoutPicker = false;
+              }
+              saveState();
+              renderWorkoutView();
+              renderPullupView();
+            });
+          }
+        }
+
+        // Always keep lifting-only chrome hidden on Rest Days
+        [
+          warmupCardContainerEl,
+          stickyActiveHudEl,
+          gymTimeTopBannerEl,
+          preFuelCheckinEl,
+          liveClockBannerEl,
+          accessibleVideoCardEl,
+          phase2HubCardEl
+        ].forEach(el => {
+          if (el) el.classList.add('hidden');
+        });
+
+        if (isRestOptionalOpenNow) {
+          if (dayMgmtInterceptionEl) dayMgmtInterceptionEl.classList.remove('hidden');
+          if (activeDayWorkoutContainerEl) activeDayWorkoutContainerEl.classList.remove('hidden');
+          if (listEl) listEl.classList.remove('hidden');
+          if (dedicatedCardioEl && cardioSectionHtml) dedicatedCardioEl.classList.remove('hidden');
+          if (weeklyAdherenceCardEl) weeklyAdherenceCardEl.classList.remove('hidden');
+        } else {
+          // Clean, empty, relaxing default Rest Day: hide Optional Mobility & Core, Cardio Zone, and secondary cards
+          [
+            dayMgmtInterceptionEl,
+            activeDayWorkoutContainerEl,
+            dedicatedCardioEl,
+            listEl,
+            weeklyAdherenceCardEl
+          ].forEach(el => {
+            if (el) el.classList.add('hidden');
+          });
+        }
+      }
+
       if (typeof ensureVerticalScrollUnlocked === 'function') {
         ensureVerticalScrollUnlocked();
       }
@@ -22144,12 +22518,21 @@
       const pullupViewMode = state.pullupViewMode === 'all' ? 'all' : 'selected';
       state.pullupViewMode = pullupViewMode;
 
-      // Show Pull-Ups Exercise #1 inside the Active Day Container across all 5 lifting days; hide on Rest Days unless All 5 Days is active
+      // Show Pull-Ups Exercise #1 inside the Active Day Container across all 5 lifting days; hide on Rest Days unless Optional Activities + All 5 Days is active
       const pullupHubSection = document.getElementById('pinned-pullups-gym-hub');
       if (pullupHubSection) {
-        const showHub = typeof window.shouldShowPullupsInActiveDay === 'function'
+        const restKey = `w${week}_d${dayIdx}`;
+        const isRestCompleted = Boolean(
+          state.restDaysCompletedByDay &&
+          state.restDaysCompletedByDay[restKey] &&
+          (state.restDaysCompletedByDay[restKey] === true || state.restDaysCompletedByDay[restKey].completed === true)
+        );
+        const baseShowHub = typeof window.shouldShowPullupsInActiveDay === 'function'
           ? window.shouldShowPullupsInActiveDay({ isRestDay: Boolean(dayAssignment.isRestDay), pullupViewMode })
           : (pullupViewMode === 'all' || !dayAssignment.isRestDay);
+        const showHub = dayAssignment.isRestDay
+          ? Boolean(baseShowHub && state.showRestDayOptionalActivities && !isRestCompleted)
+          : baseShowHub;
         if (showHub) {
           pullupHubSection.classList.remove('hidden');
         } else {

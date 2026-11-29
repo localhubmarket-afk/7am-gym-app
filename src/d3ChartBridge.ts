@@ -506,6 +506,26 @@ import {
   shouldRemoveWeightInputForExercise,
   verifySetHierarchyContrastCompliance
 } from './utils/workoutBehavioralWorkflows';
+import {
+  HIDE_OPTIONAL_ACTIVITIES_LABEL,
+  MARK_REST_DAY_COMPLETE_LABEL,
+  REST_DAY_COMPLETED_BADGE,
+  REST_DAY_COMPLETED_BULLETS,
+  REST_DAY_COMPLETED_HEADLINE,
+  REST_DAY_COMPLETED_MESSAGE,
+  REST_DAY_SANCTUARY_HEADLINE,
+  REST_DAY_SANCTUARY_PALETTE,
+  REST_DAY_SANCTUARY_SUBTITLE,
+  REST_DAY_UNDO_LABEL,
+  SHOW_OPTIONAL_ACTIVITIES_LABEL,
+  computeRestDayUiVisibility,
+  getRestDayCompletionKey,
+  isRestDayMarkedComplete,
+  markRestDayCompleteInState,
+  toggleRestDayOptionalActivities,
+  undoRestDayCompleteInState,
+  verifyRestDaySanctuaryAccessibilityAndCopy
+} from './utils/restDaySanctuaryUx';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -2106,5 +2126,23 @@ if (typeof window !== 'undefined') {
   window.evaluateTimerStopSafeguard = evaluateTimerStopSafeguard;
   window.isExcludedFromWeightliftingCompletion = isExcludedFromWeightliftingCompletion;
   window.evaluateWeightliftingCompletionStatus = evaluateWeightliftingCompletionStatus;
+  window.MARK_REST_DAY_COMPLETE_LABEL = MARK_REST_DAY_COMPLETE_LABEL;
+  window.SHOW_OPTIONAL_ACTIVITIES_LABEL = SHOW_OPTIONAL_ACTIVITIES_LABEL;
+  window.HIDE_OPTIONAL_ACTIVITIES_LABEL = HIDE_OPTIONAL_ACTIVITIES_LABEL;
+  window.REST_DAY_SANCTUARY_HEADLINE = REST_DAY_SANCTUARY_HEADLINE;
+  window.REST_DAY_SANCTUARY_SUBTITLE = REST_DAY_SANCTUARY_SUBTITLE;
+  window.REST_DAY_COMPLETED_BADGE = REST_DAY_COMPLETED_BADGE;
+  window.REST_DAY_COMPLETED_HEADLINE = REST_DAY_COMPLETED_HEADLINE;
+  window.REST_DAY_COMPLETED_MESSAGE = REST_DAY_COMPLETED_MESSAGE;
+  window.REST_DAY_COMPLETED_BULLETS = REST_DAY_COMPLETED_BULLETS;
+  window.REST_DAY_UNDO_LABEL = REST_DAY_UNDO_LABEL;
+  window.REST_DAY_SANCTUARY_PALETTE = REST_DAY_SANCTUARY_PALETTE;
+  window.getRestDayCompletionKey = getRestDayCompletionKey;
+  window.isRestDayMarkedComplete = isRestDayMarkedComplete;
+  window.markRestDayCompleteInState = markRestDayCompleteInState;
+  window.undoRestDayCompleteInState = undoRestDayCompleteInState;
+  window.toggleRestDayOptionalActivities = toggleRestDayOptionalActivities;
+  window.computeRestDayUiVisibility = computeRestDayUiVisibility;
+  window.verifyRestDaySanctuaryAccessibilityAndCopy = verifyRestDaySanctuaryAccessibilityAndCopy;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }
