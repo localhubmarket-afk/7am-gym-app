@@ -198,3 +198,101 @@ export function validateSetWeightSanity(input: SetWeightSanityInput): SetWeightS
     confirmationKey: expectedConfirmKey
   };
 }
+
+export interface WeightJumpSanityInput extends SetWeightSanityInput {
+  suggestedWeight?: number | string | null;
+}
+
+/**
+ * Evaluates both historical max AND suggested target weight so accidental extra-zero typos
+ * (e.g. typing 1350 instead of 135 lbs on a first-time or suggested lift) require confirmation
+ * whenever enteredWeight > 2.5x referenceWeight.
+ */
+export function evaluateWeightJumpSanityCheck(
+  input: WeightJumpSanityInput
+): SetWeightSanityResult {
+  const enteredWeight = parsePositiveWeight(input.enteredWeight) ?? 0;
+  const multiplier =
+    typeof input.multiplierThreshold === 'number' && input.multiplierThreshold > 1
+      ? input.multiplierThreshold
+      : HEAVY_WEIGHT_MULTIPLIER_THRESHOLD;
+
+  if (enteredWeight <= 0) {
+    return {
+      allowed: true,
+      requiresSecondTap: false,
+      bypassedWarning: false,
+      enteredWeight,
+      historicalMaxWeight: null,
+      thresholdWeight: null,
+      warningMessage: null,
+      confirmationKey: null
+    };
+  }
+
+  const historicalMax = getHistoricalMaxWeightForExercise({
+    exerciseId: input.exerciseId,
+    canonicalExerciseId: input.canonicalExerciseId,
+    workoutLogs: input.workoutLogs,
+    exerciseHistory: input.exerciseHistory,
+    excludeLogKey: input.setKey
+  });
+  const suggestedMax = parsePositiveWeight(input.suggestedWeight);
+
+  const referenceWeight =
+    historicalMax !== null && suggestedMax !== null
+      ? Math.max(historicalMax, suggestedMax)
+      : (historicalMax ?? suggestedMax ?? null);
+
+  if (referenceWeight === null || referenceWeight <= 0) {
+    return {
+      allowed: true,
+      requiresSecondTap: false,
+      bypassedWarning: false,
+      enteredWeight,
+      historicalMaxWeight: null,
+      thresholdWeight: null,
+      warningMessage: null,
+      confirmationKey: null
+    };
+  }
+
+  const thresholdWeight = Math.round(referenceWeight * multiplier * 10) / 10;
+  if (enteredWeight <= thresholdWeight) {
+    return {
+      allowed: true,
+      requiresSecondTap: false,
+      bypassedWarning: false,
+      enteredWeight,
+      historicalMaxWeight: referenceWeight,
+      thresholdWeight,
+      warningMessage: null,
+      confirmationKey: null
+    };
+  }
+
+  const expectedConfirmKey = `${String(input.setKey || input.exerciseId)}::${enteredWeight}`;
+  if (input.pendingConfirmationKey && input.pendingConfirmationKey === expectedConfirmKey) {
+    return {
+      allowed: true,
+      requiresSecondTap: false,
+      bypassedWarning: true,
+      enteredWeight,
+      historicalMaxWeight: referenceWeight,
+      thresholdWeight,
+      warningMessage: null,
+      confirmationKey: null
+    };
+  }
+
+  return {
+    allowed: false,
+    requiresSecondTap: true,
+    bypassedWarning: false,
+    enteredWeight,
+    historicalMaxWeight: referenceWeight,
+    thresholdWeight,
+    warningMessage: `${buildHeavyWeightWarningMessage(enteredWeight, input.unit)} Tap again to confirm.`,
+    confirmationKey: expectedConfirmKey
+  };
+}

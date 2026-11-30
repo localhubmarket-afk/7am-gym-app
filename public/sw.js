@@ -18,7 +18,8 @@ const APP_SHELL_ASSETS = [
   '/assets/machines/cable-lat-pulldown.jpg',
   '/assets/machines/seated-leg-press-curl.jpg',
   '/assets/machines/chest-shoulder-press.jpg',
-  '/assets/machines/pullup-bar-station.jpg'
+  '/assets/machines/pullup-bar-station.jpg',
+  '/assets/machines/resistance-bands.jpg'
 ];
 
 function openOutboxDatabase() {

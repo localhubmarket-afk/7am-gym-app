@@ -95,6 +95,7 @@ import {
 import {
   HEAVY_WEIGHT_MULTIPLIER_THRESHOLD,
   buildHeavyWeightWarningMessage,
+  evaluateWeightJumpSanityCheck,
   getHistoricalMaxWeightForExercise,
   validateSetWeightSanity
 } from './utils/workoutSanityCheck';
@@ -1486,6 +1487,7 @@ declare global {
     getHistoricalMaxWeightForExercise?: typeof getHistoricalMaxWeightForExercise;
     buildHeavyWeightWarningMessage?: typeof buildHeavyWeightWarningMessage;
     validateSetWeightSanity?: typeof validateSetWeightSanity;
+    evaluateWeightJumpSanityCheck?: typeof evaluateWeightJumpSanityCheck;
     saveGymStateToIndexedDB?: typeof saveGymStateToIndexedDB;
     loadGymStateFromIndexedDB?: typeof loadGymStateFromIndexedDB;
     enqueueIndexedDbSyncItem?: typeof enqueueIndexedDbSyncItem;
@@ -1880,6 +1882,7 @@ if (typeof window !== 'undefined') {
   window.getHistoricalMaxWeightForExercise = getHistoricalMaxWeightForExercise;
   window.buildHeavyWeightWarningMessage = buildHeavyWeightWarningMessage;
   window.validateSetWeightSanity = validateSetWeightSanity;
+  window.evaluateWeightJumpSanityCheck = evaluateWeightJumpSanityCheck;
   window.saveGymStateToIndexedDB = saveGymStateToIndexedDB;
   window.loadGymStateFromIndexedDB = loadGymStateFromIndexedDB;
   window.enqueueIndexedDbSyncItem = enqueueIndexedDbSyncItem;

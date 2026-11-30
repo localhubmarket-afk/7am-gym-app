@@ -1,7 +1,19 @@
 const CACHE_NAME = 'budget-gym-v7';
 const SYNC_QUEUE_CACHE = 'budget-gym-sync-queue-v1';
 const SYNC_QUEUE_KEY = '/__offline_gym_state_queue__.json';
-const ASSETS = ['/', '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png'];
+const ASSETS = [
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/assets/machines/barbell-bench-rack.jpg',
+  '/assets/machines/cable-lat-pulldown.jpg',
+  '/assets/machines/chest-shoulder-press.jpg',
+  '/assets/machines/pullup-bar-station.jpg',
+  '/assets/machines/seated-leg-press-curl.jpg',
+  '/assets/machines/resistance-bands.jpg'
+];
 
 self.addEventListener('install', event => {
   self.skipWaiting();

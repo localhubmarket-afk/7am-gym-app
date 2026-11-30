@@ -5,6 +5,7 @@ import {
   type ValidationLimits
 } from '../utils/inputValidation';
 import {
+  getSetDraftStorageKey,
   resolveWeightStepIncrement,
   stepRepsValue,
   stepWeightValue
@@ -31,6 +32,47 @@ export interface ExerciseSetLoggerProps {
  * - Always lets the user manually override suggested numbers via an optional override control.
  * - Keeps the screen anchored in place when logging a set (zero involuntary scroll jumps).
  */
+export { getSetDraftStorageKey };
+
+function readSetDraftFromSession(
+  cardId: string,
+  setNumber: number
+): { weightText?: string; repsText?: string } | null {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const raw = sessionStorage.getItem(getSetDraftStorageKey(cardId, setNumber));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSetDraftToSession(
+  cardId: string,
+  setNumber: number,
+  weightText: string,
+  repsText: string
+): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(
+        getSetDraftStorageKey(cardId, setNumber),
+        JSON.stringify({ weightText, repsText })
+      );
+    }
+  } catch {}
+}
+
+function clearSetDraftFromSession(cardId: string, setNumber: number): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(getSetDraftStorageKey(cardId, setNumber));
+    }
+  } catch {}
+}
+
 export const ExerciseSetLogger: React.FC<ExerciseSetLoggerProps> = ({
   cardId,
   exerciseName,
@@ -45,8 +87,16 @@ export const ExerciseSetLogger: React.FC<ExerciseSetLoggerProps> = ({
   onLogSet
 }) => {
   const rowRef = useRef<HTMLDivElement | null>(null);
-  const [weightText, setWeightText] = useState(initialWeight || suggestedWeight);
-  const [repsText, setRepsText] = useState(initialReps || suggestedReps);
+  const [weightText, setWeightText] = useState(() => {
+    if (initialWeight) return initialWeight;
+    const draft = readSetDraftFromSession(cardId, setNumber);
+    return (draft && draft.weightText) || suggestedWeight;
+  });
+  const [repsText, setRepsText] = useState(() => {
+    if (initialReps) return initialReps;
+    const draft = readSetDraftFromSession(cardId, setNumber);
+    return (draft && draft.repsText) || suggestedReps;
+  });
   const [manualOverrideOpen, setManualOverrideOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -63,6 +113,7 @@ export const ExerciseSetLogger: React.FC<ExerciseSetLoggerProps> = ({
       unit
     });
     setWeightText(next);
+    saveSetDraftToSession(cardId, setNumber, next, repsText);
     if (errorMessage) setErrorMessage(null);
   };
 
@@ -73,6 +124,7 @@ export const ExerciseSetLogger: React.FC<ExerciseSetLoggerProps> = ({
       delta
     });
     setRepsText(next);
+    saveSetDraftToSession(cardId, setNumber, weightText, next);
     if (errorMessage) setErrorMessage(null);
   };
 
@@ -96,6 +148,7 @@ export const ExerciseSetLogger: React.FC<ExerciseSetLoggerProps> = ({
       setErrorMessage(null);
       setWeightText(weightCheck.sanitizedValue);
       setRepsText(repsCheck.sanitizedValue);
+      clearSetDraftFromSession(cardId, setNumber);
 
       const anchorEl =
         typeof document !== 'undefined' ? document.getElementById(cardId) || rowRef.current : rowRef.current;

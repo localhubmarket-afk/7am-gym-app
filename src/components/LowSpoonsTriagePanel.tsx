@@ -70,60 +70,105 @@ export const LowSpoonsTriagePanel: React.FC<LowSpoonsTriagePanelProps> = ({
         {activePreset && activePreset.presetId !== 'full_capacity' && (
           <span
             data-testid="low-spoons-active-badge"
-            className="rounded-md border border-amber-400/60 bg-amber-500/20 px-2.5 py-1 text-[0.6875rem] font-extrabold text-amber-100"
+            className="rounded-md border border-amber-400/60 bg-amber-500/20 px-2.5 py-1 text-xs font-extrabold text-amber-100"
           >
             Active: {activePreset.badgeLabel}
           </span>
         )}
       </div>
 
-      {/* Quick accessible starter phrases */}
-      <div className="mt-2.5 flex flex-wrap gap-2" role="group" aria-label="Quick energy phrases">
-        {QUICK_FEELING_PROMPTS.map((phrase, idx) => (
+      {/* Direct 1-Tap Manual Pre-Validated Presets FIRST (Zero Typing Friction, Works Offline) */}
+      <div className="mt-3 space-y-2">
+        <div className="text-xs font-extrabold text-slate-200">Pick a 1-tap safe preset right away:</div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
-            key={idx}
             type="button"
-            onClick={() => {
-              setCheckInText(phrase);
-              setErrorMsg(null);
-            }}
-            className="min-h-[44px] rounded-xl border border-slate-600 bg-slate-950 px-3 py-2 text-left text-xs font-bold text-slate-200 hover:border-amber-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            data-testid="low-spoons-direct-trim20-btn"
+            onClick={() => onApplyPreset(LOW_SPOONS_PRESETS.mild_fatigue)}
+            className="min-h-[48px] rounded-xl border border-slate-600 bg-slate-950 px-3 py-2 text-xs font-extrabold text-slate-100 hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
           >
-            {phrase}
+            -20% Volume Only
           </button>
-        ))}
+          <button
+            type="button"
+            data-testid="low-spoons-direct-machines-btn"
+            onClick={() => onApplyPreset(LOW_SPOONS_PRESETS.high_fatigue_or_overload)}
+            className="min-h-[48px] rounded-xl border border-slate-600 bg-slate-950 px-3 py-2 text-xs font-extrabold text-slate-100 hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            -20% + Stable Machines
+          </button>
+        </div>
+
+        {activePreset && activePreset.presetId !== 'full_capacity' && (
+          <button
+            type="button"
+            data-testid="low-spoons-reset-btn"
+            onClick={onResetPreset}
+            className="min-h-[48px] w-full rounded-xl border border-sky-400/60 bg-sky-950/60 px-4 py-2 text-xs font-extrabold text-sky-100 hover:bg-sky-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+          >
+            Reset Back to Full Plan (100%)
+          </button>
+        )}
       </div>
 
-      <form onSubmit={handleAnalyze} className="mt-3 space-y-2.5">
-        <label htmlFor="low-spoons-input" className="block text-xs font-extrabold text-slate-200">
-          How are your energy and senses today?
-        </label>
-        <textarea
-          id="low-spoons-input"
-          name="daily_energy_checkin_note"
-          data-testid="low-spoons-input"
-          rows={2}
-          maxLength={600}
-          autoComplete="off"
-          data-lpignore="true"
-          data-1p-ignore="true"
-          data-bwignore="true"
-          data-form-type="other"
-          value={checkInText}
-          onChange={(e) => setCheckInText(e.target.value)}
-          placeholder="Example: Slept 4 hours, gym lights feel too bright, hard to focus."
-          className="w-full rounded-xl border border-slate-600 bg-slate-950 p-3 text-sm font-semibold leading-relaxed text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-        />
+      {/* Optional Progressive-Disclosure AI Check-In Drawer */}
+      <details
+        data-testid="low-spoons-custom-ai-details"
+        className="mt-3 rounded-xl border border-slate-700 bg-slate-950/80 p-3"
+      >
+        <summary className="min-h-[44px] cursor-pointer select-none flex items-center justify-between gap-2 text-xs font-extrabold text-amber-200 hover:text-amber-100">
+          <span>Want custom AI matching? Tap to describe how you feel</span>
+          <span aria-hidden="true">▾</span>
+        </summary>
 
-        <button
-          type="submit"
-          data-testid="low-spoons-submit-btn"
-          disabled={loading}
-          className="min-h-[48px] w-full rounded-xl bg-amber-500 px-4 py-3 text-sm font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          {loading ? 'Checking Your Energy...' : 'Match Safe Workout Preset'}
-        </button>
-      </form>
+        {/* Quick accessible starter phrases */}
+        <div className="mt-2.5 flex flex-wrap gap-2" role="group" aria-label="Quick energy phrases">
+          {QUICK_FEELING_PROMPTS.map((phrase, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => {
+                setCheckInText(phrase);
+                setErrorMsg(null);
+              }}
+              className="min-h-[44px] rounded-xl border border-slate-600 bg-slate-900 px-3 py-2 text-left text-xs font-bold text-slate-200 hover:border-amber-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            >
+              {phrase}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleAnalyze} className="mt-3 space-y-2.5">
+          <label htmlFor="low-spoons-input" className="block text-xs font-extrabold text-slate-200">
+            How are your energy and senses today?
+          </label>
+          <textarea
+            id="low-spoons-input"
+            name="daily_energy_checkin_note"
+            data-testid="low-spoons-input"
+            rows={2}
+            maxLength={600}
+            autoComplete="off"
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-bwignore="true"
+            data-form-type="other"
+            value={checkInText}
+            onChange={(e) => setCheckInText(e.target.value)}
+            placeholder="Example: Slept 4 hours, gym lights feel too bright, hard to focus."
+            className="w-full rounded-xl border border-slate-600 bg-slate-950 p-3 text-sm font-semibold leading-relaxed text-white placeholder:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          />
+
+          <button
+            type="submit"
+            data-testid="low-spoons-submit-btn"
+            disabled={loading}
+            className="min-h-[48px] w-full rounded-xl bg-amber-500 px-4 py-3 text-sm font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            {loading ? 'Checking Your Energy...' : 'Match Safe Workout Preset'}
+          </button>
+        </form>
+      </details>
 
       {errorMsg && (
         <p
@@ -155,7 +200,7 @@ export const LowSpoonsTriagePanel: React.FC<LowSpoonsTriagePanelProps> = ({
           <p className="mt-1 text-xs leading-relaxed text-slate-200">
             {triageResult.coachReassurance || triageResult.preset.grade6Summary}
           </p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-300">
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-200">
             {triageResult.preset.actionBullets.map((b, i) => (
               <li key={i}>{b}</li>
             ))}
@@ -170,40 +215,6 @@ export const LowSpoonsTriagePanel: React.FC<LowSpoonsTriagePanelProps> = ({
           </button>
         </div>
       )}
-
-      {/* Direct 1-Tap Manual Pre-Validated Presets (works offline too) */}
-      <div className="mt-3 border-t border-slate-800 pt-3">
-        <div className="text-xs font-extrabold text-slate-300">Or pick a safe preset directly:</div>
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button
-            type="button"
-            data-testid="low-spoons-direct-trim20-btn"
-            onClick={() => onApplyPreset(LOW_SPOONS_PRESETS.mild_fatigue)}
-            className="min-h-[48px] rounded-xl border border-slate-600 bg-slate-950 px-3 py-2 text-xs font-extrabold text-slate-100 hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-          >
-            -20% Volume Only
-          </button>
-          <button
-            type="button"
-            data-testid="low-spoons-direct-machines-btn"
-            onClick={() => onApplyPreset(LOW_SPOONS_PRESETS.high_fatigue_or_overload)}
-            className="min-h-[48px] rounded-xl border border-slate-600 bg-slate-950 px-3 py-2 text-xs font-extrabold text-slate-100 hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-          >
-            -20% + Stable Machines
-          </button>
-        </div>
-
-        {activePreset && activePreset.presetId !== 'full_capacity' && (
-          <button
-            type="button"
-            data-testid="low-spoons-reset-btn"
-            onClick={onResetPreset}
-            className="mt-2 min-h-[48px] w-full rounded-xl border border-sky-400/60 bg-sky-950/60 px-4 py-2 text-xs font-extrabold text-sky-100 hover:bg-sky-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
-          >
-            Reset Back to Full Plan (100%)
-          </button>
-        )}
-      </div>
     </section>
   );
 };

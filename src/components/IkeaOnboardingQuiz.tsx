@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   DEFAULT_IKEA_QUIZ_ANSWERS,
   IKEA_QUIZ_ALL_STEPS,
+  ONBOARDING_QUIZ_DRAFT_KEY,
   buildIkeaQuizProgram,
   createGuestSandboxStatePatch,
   type IkeaQuizAnswers,
@@ -46,16 +47,59 @@ const EQUIPMENT_OPTIONS: Array<{ value: OnboardingEquipment; label: string; desc
 const DIET_OPTIONS: WizardBaseDiet[] = ['Vegan', 'Vegetarian', 'Pescatarian', 'Keto', 'Omnivore'];
 const INTOLERANCE_OPTIONS: WizardIntolerance[] = ['Gluten-Free', 'Dairy-Free', 'Nut-Free', 'Soy-Free'];
 
+export { ONBOARDING_QUIZ_DRAFT_KEY };
+
+function loadOnboardingQuizDraft(): {
+  stepIndex: number;
+  answers: Partial<IkeaQuizAnswers>;
+} | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(ONBOARDING_QUIZ_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rawStep = Number(parsed.stepIndex);
+    const safeStep =
+      Number.isInteger(rawStep) && rawStep >= 0 && rawStep < IKEA_QUIZ_ALL_STEPS.length
+        ? rawStep
+        : 0;
+    const draftAnswers =
+      parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : {};
+    return { stepIndex: safeStep, answers: draftAnswers };
+  } catch {
+    return null;
+  }
+}
+
 export const IkeaOnboardingQuiz: React.FC<IkeaOnboardingQuizProps> = ({
   initialAnswers,
   onComplete,
   onReturningUserLogin
 }) => {
-  const [stepIndex, setStepIndex] = useState(0);
-  const [answers, setAnswers] = useState<IkeaQuizAnswers>({
-    ...DEFAULT_IKEA_QUIZ_ANSWERS,
-    ...initialAnswers
+  const [stepIndex, setStepIndex] = useState<number>(() => {
+    const saved = loadOnboardingQuizDraft();
+    return saved ? saved.stepIndex : 0;
   });
+  const [answers, setAnswers] = useState<IkeaQuizAnswers>(() => {
+    const saved = loadOnboardingQuizDraft();
+    return {
+      ...DEFAULT_IKEA_QUIZ_ANSWERS,
+      ...(saved ? saved.answers : {}),
+      ...initialAnswers
+    };
+  });
+
+  useEffect(() => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(
+          ONBOARDING_QUIZ_DRAFT_KEY,
+          JSON.stringify({ stepIndex, answers })
+        );
+      }
+    } catch {}
+  }, [stepIndex, answers]);
 
   const currentStep = IKEA_QUIZ_ALL_STEPS[stepIndex];
   const progressPct = Math.round(((stepIndex + 1) / IKEA_QUIZ_ALL_STEPS.length) * 100);
@@ -71,6 +115,11 @@ export const IkeaOnboardingQuiz: React.FC<IkeaOnboardingQuizProps> = ({
   }
 
   function handleFinish() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(ONBOARDING_QUIZ_DRAFT_KEY);
+      }
+    } catch {}
     const adhdOn = Boolean(answers.adhdFriendlyView);
     const dyslexiaOn = Boolean(answers.dyslexiaFriendlyView);
     saveAdhdViewPreference(adhdOn);

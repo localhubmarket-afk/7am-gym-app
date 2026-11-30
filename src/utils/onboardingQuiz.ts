@@ -347,3 +347,5 @@ export function createGuestSandboxStatePatch(
     hasCompletedFirstSetup: true
   };
 }
+
+export const ONBOARDING_QUIZ_DRAFT_KEY = '7am_onboarding_quiz_draft_v1';

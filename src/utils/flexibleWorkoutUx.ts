@@ -265,3 +265,7 @@ export function shouldLockExerciseOnSetDone(params: {
     shouldAutoCollapse: false
   };
 }
+
+export function getSetDraftStorageKey(cardId: string, setNumber: number): string {
+  return `7am_set_draft_${cardId}_s${setNumber}`;
+}

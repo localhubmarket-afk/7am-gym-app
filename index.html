@@ -1035,6 +1035,33 @@
     .end-of-week-momentum-cta-btn:hover {
       background: linear-gradient(180deg, #FDE047 0%, #F59E0B 100%) !important;
     }
+    .warmup-ramp-row {
+      min-height: 3rem;
+      border-radius: 0.75rem;
+      padding: 0.625rem 0.75rem;
+      background-color: rgba(69, 26, 3, 0.22);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      border-left: 0.25rem solid #FBBF24 !important;
+      font-size: 0.75rem;
+      line-height: 1.5;
+    }
+    .meal-card-completed-collapsed {
+      background-color: rgba(6, 78, 59, 0.35) !important;
+      border: 2px solid rgba(52, 211, 153, 0.7) !important;
+      border-radius: 1rem;
+      padding: 0.875rem 1rem;
+      font-size: 0.875rem;
+      line-height: 1.5;
+      color: #ECFDF5 !important;
+    }
+    .shop-aisle-completed-collapsed {
+      background-color: rgba(6, 78, 59, 0.4) !important;
+      border: 2px solid rgba(52, 211, 153, 0.7) !important;
+      border-radius: 1rem;
+      padding: 0.875rem 1rem;
+      font-size: 0.875rem;
+      line-height: 1.5;
+    }
   </style>
 </head>
 <body class="bg-[#0f172a] text-[#f8fafc] min-h-screen pb-28 overflow-x-hidden w-full max-w-full selection:bg-emerald-600 selection:text-[#ecfdf5]">
@@ -1950,14 +1977,14 @@
         <!-- Identical 2-Row Stacked Layout for Daily Protein & Daily Calories Cards -->
         <div class="grid grid-cols-2 gap-2.5" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
           <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-1">
-            <div class="text-[0.625rem] font-extrabold uppercase tracking-wider text-slate-400">DAILY PROTEIN</div>
+            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-200">DAILY PROTEIN</div>
             <div id="macro-protein-text" class="text-base sm:text-lg font-extrabold text-emerald-400 whitespace-nowrap">0 / 139 g</div>
             <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden pt-0.5">
               <div id="macro-protein-bar" class="bg-emerald-500 h-full transition-all duration-300" style="width: 0%"></div>
             </div>
           </div>
           <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-1">
-            <div class="text-[0.625rem] font-extrabold uppercase tracking-wider text-slate-400">DAILY CALORIES</div>
+            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-200">DAILY CALORIES</div>
             <div id="macro-kcal-text" class="text-base sm:text-lg font-extrabold text-amber-400 whitespace-nowrap tabular-nums">0 / 1,325 kcal</div>
             <div id="macro-remaining-kcal-text" data-testid="daily-remaining-kcal" role="status" aria-live="polite" class="text-xs font-extrabold text-emerald-300 whitespace-nowrap tabular-nums">1,325 kcal remaining</div>
             <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden pt-0.5">
@@ -2003,6 +2030,23 @@
       <!-- Decoupled Oats vs. Rice Fridge Inventory Status & Smart Next-Day Prep Prompt Banner -->
       <div id="fuel-next-day-prep-prompt-banner" class="space-y-2"></div>
 
+      <!-- Progressive Disclosure: Next Meal Micro-Start Toggle Bar -->
+      <div id="fuel-next-meal-focus-bar" class="bg-slate-900/95 border border-emerald-500/40 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-extrabold text-emerald-300">Meal Focus View</div>
+          <p id="fuel-next-meal-focus-helper" class="text-xs text-slate-200 leading-relaxed">Logged meals auto-collapse so you can focus on what is left today.</p>
+        </div>
+        <button
+          type="button"
+          id="toggle-fuel-next-meal-focus-btn"
+          data-testid="toggle-fuel-next-meal-focus-btn"
+          aria-pressed="false"
+          class="min-h-[48px] px-3.5 py-2 rounded-xl border border-emerald-400/60 bg-slate-950 hover:bg-slate-800 text-emerald-200 text-xs font-extrabold transition whitespace-nowrap"
+        >
+          Show Next Meal Only
+        </button>
+      </div>
+
       <!-- Daily Fuel (1–4) Placed ABOVE 4-Day Batch Prep for Rapid Daily Logging -->
       <div class="space-y-3" id="vegan-meals-container">
         <!-- Populated by JS -->
@@ -2013,7 +2057,7 @@
         <div class="flex items-center justify-between px-1">
           <div class="flex items-center gap-1.5">
             <span class="text-xs font-extrabold text-sky-400">4-Day Kitchen Scale Batch Prep (2)</span>
-            <span class="text-[0.6875rem] font-semibold text-slate-400">• Cook once every 4 days</span>
+            <span class="text-xs font-semibold text-slate-200">• Cook once every 4 days</span>
           </div>
         </div>
         <div id="batch-recipe-cards-container" class="space-y-3">
@@ -2024,13 +2068,13 @@
 
       <!-- Collapsed-by-Default 100% Micronutrient Coverage Accordion -->
       <details id="micronutrient-coverage-accordion" class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 text-xs">
-        <summary class="cursor-pointer font-extrabold text-emerald-400 hover:text-emerald-300 flex items-center justify-between gap-2 select-none">
+        <summary class="cursor-pointer font-extrabold text-emerald-400 hover:text-emerald-300 flex items-center justify-between gap-2 select-none min-h-[44px]">
           <span>100% Micronutrient Coverage (B12, D3, Calcium, Iodine, Omega-3) ▼</span>
         </summary>
         <div class="mt-3 pt-3 border-t border-slate-800 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <p class="text-[0.6875rem] text-slate-400">Covered automatically across your 4 daily Fuel cards</p>
-            <button type="button" id="open-shopping-tab-btn" class="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold whitespace-nowrap">
+            <p class="text-xs text-slate-200">Covered automatically across your 4 daily Fuel cards</p>
+            <button type="button" id="open-shopping-tab-btn" class="shrink-0 min-h-[44px] px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold whitespace-nowrap">
               Full Shopping List →
             </button>
           </div>
@@ -2041,47 +2085,59 @@
       </details>
 
       <!-- Hidden Advanced Settings (Preserves all optional controls & IDs cleanly) -->
-      <details class="bg-slate-900/50 border border-slate-800/80 rounded-2xl p-3 text-xs text-slate-400">
-        <summary class="cursor-pointer font-semibold text-slate-400 hover:text-slate-200">Optional: Adjust Batch Days or Calorie Target ▼</summary>
+      <details class="bg-slate-900/50 border border-slate-800/80 rounded-2xl p-3 text-xs text-slate-200">
+        <summary class="cursor-pointer font-semibold text-slate-200 hover:text-white min-h-[44px] flex items-center">Optional: Adjust Batch Days or Calorie Target ▼</summary>
         <div class="mt-3 space-y-3">
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            <button type="button" data-meal-mode="recomp_6pack" class="meal-mode-btn py-2 px-2 rounded-xl text-xs font-bold border transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button type="button" data-meal-mode="recomp_6pack" class="meal-mode-btn min-h-[48px] py-2 px-2 rounded-xl text-xs font-bold border transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
               6-Pack Recomp (Cut)
-              <span class="block text-[0.625rem] font-normal opacity-80">1,325 kcal • 139g P</span>
+              <span class="block text-xs font-normal opacity-90">1,325 kcal • 139g P</span>
             </button>
-            <button type="button" data-meal-mode="low_appetite" class="meal-mode-btn py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-300 border-slate-700">
+            <button type="button" data-meal-mode="low_appetite" class="meal-mode-btn min-h-[48px] py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-200 border-slate-700">
               Low Appetite Bulk
-              <span class="block text-[0.625rem] font-normal opacity-80">2,450 kcal • 145g P</span>
+              <span class="block text-xs font-normal opacity-90">2,450 kcal • 145g P</span>
             </button>
-            <button type="button" data-meal-mode="high_growth" class="meal-mode-btn py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-300 border-slate-700">
+            <button type="button" data-meal-mode="high_growth" class="meal-mode-btn min-h-[48px] py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-200 border-slate-700">
               Max Muscle Gain
-              <span class="block text-[0.625rem] font-normal opacity-80">2,750 kcal • 165g P</span>
+              <span class="block text-xs font-normal opacity-90">2,750 kcal • 165g P</span>
             </button>
-            <button type="button" data-meal-mode="light_day" class="meal-mode-btn py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-300 border-slate-700">
+            <button type="button" data-meal-mode="light_day" class="meal-mode-btn min-h-[48px] py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-200 border-slate-700">
               Rest / Light Day
-              <span class="block text-[0.625rem] font-normal opacity-80">2,200 kcal • 135g P</span>
+              <span class="block text-xs font-normal opacity-90">2,200 kcal • 135g P</span>
             </button>
           </div>
-          <div class="grid grid-cols-3 gap-1.5" id="oats-days-selector">
-            <button type="button" data-oats-days="3" class="oats-days-btn py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-300 border-slate-700">
+          <!-- Flexible 1 to 10 Jars Stepper + Preserved Quick Presets -->
+          <div class="rounded-xl border border-emerald-500/40 bg-slate-950 p-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-white">Overnight Oats Batch Size (1–10 Jars)</div>
+              <div class="text-xs text-slate-200">Tap + or - to split your batch across 1 to 10 days.</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0" role="group" aria-label="Overnight oats batch jars stepper">
+              <button type="button" id="oats-batch-days-minus" data-testid="oats-batch-days-minus" aria-label="Decrease overnight oats batch jars" class="min-h-[48px] min-w-[48px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-base font-extrabold">−</button>
+              <span id="oats-batch-days-readout" data-testid="oats-batch-days-readout" class="min-w-[4.5rem] text-center font-mono text-sm font-extrabold text-emerald-300">4 Jars</span>
+              <button type="button" id="oats-batch-days-plus" data-testid="oats-batch-days-plus" aria-label="Increase overnight oats batch jars" class="min-h-[48px] min-w-[48px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-emerald-300 text-base font-extrabold">+</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2" id="oats-days-selector">
+            <button type="button" data-oats-days="3" class="oats-days-btn min-h-[48px] py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-200 border-slate-700">
               Split ÷ 3 Days (Best)
-              <span class="block text-[0.625rem] font-normal">407 kcal • 18.4g P</span>
+              <span class="block text-xs font-normal">407 kcal • 18.4g P</span>
             </button>
-            <button type="button" data-oats-days="4" class="oats-days-btn py-2 px-2 rounded-xl text-xs font-bold border transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
+            <button type="button" data-oats-days="4" class="oats-days-btn min-h-[48px] py-2 px-2 rounded-xl text-xs font-bold border transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
               Split ÷ 4 Days
-              <span class="block text-[0.625rem] font-normal">305 kcal • 13.8g P</span>
+              <span class="block text-xs font-normal">305 kcal • 13.8g P</span>
             </button>
-            <button type="button" data-oats-days="5" class="oats-days-btn py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-300 border-slate-700">
+            <button type="button" data-oats-days="5" class="oats-days-btn min-h-[48px] py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800 text-slate-200 border-slate-700">
               Split ÷ 5 Days
-              <span class="block text-[0.625rem] font-normal">244 kcal • 11.1g P</span>
+              <span class="block text-xs font-normal">244 kcal • 11.1g P</span>
             </button>
           </div>
           <div class="flex items-center justify-between gap-2">
             <div>
               <div class="text-xs font-bold text-white" id="oats-boost-title">+ 30g Pea Protein Isolate in 360g Silk Protein Milk</div>
-              <div class="text-[0.6875rem] text-slate-400" id="oats-boost-summary">Boosts breakfast to 53g Protein &amp; 585 kcal</div>
+              <div class="text-xs text-slate-200" id="oats-boost-summary">Boosts breakfast to 53g Protein &amp; 585 kcal</div>
             </div>
-            <button type="button" id="toggle-oats-boost-btn" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">
+            <button type="button" id="toggle-oats-boost-btn" class="shrink-0 min-h-[48px] px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">
               ✓ Boost On
             </button>
           </div>
@@ -2522,6 +2578,11 @@
       restDaysCompletedByDay: {},
       showRestDayOptionalActivities: false,
       restDayOptionalAbsByDay: {},
+      fuelFocusNextMealOnly: false,
+      expandedCompletedFuelCards: {},
+      reopenedCompletedShopAisles: {},
+      activeLiveCardioTimers: {},
+      showShoeOfflineFallback: false,
       lastPickedRestDayIdx: null,
       pullupViewMode: 'selected',
       pullupSingleDayCollapsed: {},
@@ -2798,6 +2859,10 @@
       if (!merged.pullupLogs || typeof merged.pullupLogs !== 'object') merged.pullupLogs = {};
       if (!merged.restDaysCompletedByDay || typeof merged.restDaysCompletedByDay !== 'object') merged.restDaysCompletedByDay = {};
       if (!merged.restDayOptionalAbsByDay || typeof merged.restDayOptionalAbsByDay !== 'object') merged.restDayOptionalAbsByDay = {};
+      if (!merged.expandedCompletedFuelCards || typeof merged.expandedCompletedFuelCards !== 'object') merged.expandedCompletedFuelCards = {};
+      if (!merged.reopenedCompletedShopAisles || typeof merged.reopenedCompletedShopAisles !== 'object') merged.reopenedCompletedShopAisles = {};
+      if (!merged.activeLiveCardioTimers || typeof merged.activeLiveCardioTimers !== 'object') merged.activeLiveCardioTimers = {};
+      merged.fuelFocusNextMealOnly = Boolean(merged.fuelFocusNextMealOnly);
       merged.showRestDayOptionalActivities = false;
       const resolvedTs = (typeof merged.last_updated === 'string' && merged.last_updated)
         || (typeof merged.updatedAt === 'string' && merged.updatedAt)
@@ -15537,27 +15602,27 @@
 
       panelEl.innerHTML = `
         <details id="warmup-part1-accordion" ${keepPart1Open ? 'open' : ''} class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
-          <summary class="cursor-pointer select-none flex items-center justify-between gap-2 text-xs font-extrabold text-emerald-400">
+          <summary class="min-h-[44px] cursor-pointer select-none flex items-center justify-between gap-2 text-xs font-extrabold text-emerald-400">
             <span>Part 1: Dynamic Mobility Drills (${doneDrillsCount}/${drills.length} Done)</span>
-            <span class="text-[0.6875rem] text-slate-400">▼</span>
+            <span class="text-xs text-slate-200">▼</span>
           </summary>
           <div class="pt-2 space-y-2">
             <div class="flex justify-end">
-              <a href="${WARMUP_DATA.videoUrl}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-slate-300 bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg hover:text-white transition">
+              <a href="${WARMUP_DATA.videoUrl}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] inline-flex items-center text-xs font-bold text-slate-200 bg-slate-900 border border-slate-700 px-3 py-1.5 rounded-lg hover:text-white transition">
                 Full Overview
               </a>
             </div>
-            <div class="space-y-1.5">
+            <div class="space-y-2">
               ${drills.map((d, idx) => {
                 const wKey = `w${week}_d${dayIdx}_warmup_${d.id || idx}`;
                 const isDrillDone = Boolean(state.warmupLogs[wKey]);
                 return `
-                <div class="rounded-xl p-2.5 flex items-start justify-between gap-2.5 border transition ${
+                <div class="min-h-[48px] rounded-xl p-2.5 flex items-center justify-between gap-2.5 border transition ${
                   isDrillDone
                     ? 'bg-emerald-950/25 border-emerald-500/40'
                     : 'bg-slate-950/70 border-slate-800/80'
                 }">
-                  <label class="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0 select-none">
+                  <label class="min-h-[48px] flex items-center gap-3 cursor-pointer flex-1 min-w-0 select-none">
                     <input
                       type="checkbox"
                       data-warmup-key="${wKey}"
@@ -15565,21 +15630,21 @@
                       data-warmup-name="${d.name}"
                       aria-label="Mark ${d.name} complete"
                       ${isDrillDone ? 'checked' : ''}
-                      class="warmup-drill-checkbox mt-0.5 w-4 h-4 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-400 shrink-0 cursor-pointer"
+                      class="warmup-drill-checkbox w-6 h-6 rounded border-slate-500 bg-slate-900 text-emerald-500 focus:ring-emerald-400 shrink-0 cursor-pointer"
                     />
                     <div class="min-w-0">
                       <div class="text-xs font-bold ${isDrillDone ? 'text-emerald-300 line-through' : 'text-white'}">${d.name}</div>
-                      <div class="text-[0.6875rem] text-slate-400">${d.notes}</div>
+                      <div class="text-xs text-slate-200">${d.notes}</div>
                     </div>
                   </label>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <span class="text-[0.6875rem] font-mono font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-md">${d.reps}</span>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-xs font-mono font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-md">${d.reps}</span>
                     <a
                       href="${d.videoUrl}"
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label="Watch ${d.name} demonstration video"
-                      class="inline-flex items-center gap-1 text-[0.6875rem] font-extrabold text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 px-2 py-0.5 rounded-lg transition whitespace-nowrap"
+                      class="min-h-[44px] px-3 py-1.5 inline-flex items-center gap-1 text-xs font-extrabold text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 rounded-lg transition whitespace-nowrap"
                     >
                       Video
                     </a>
@@ -15590,23 +15655,23 @@
             </div>
           </div>
         </details>
-        <details id="warmup-part2-accordion" ${keepPart2Open ? 'open' : ''} class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 text-[0.6875rem] text-slate-300 space-y-2">
-          <summary class="cursor-pointer select-none flex items-center justify-between gap-2 text-xs font-extrabold text-white">
+        <details id="warmup-part2-accordion" ${keepPart2Open ? 'open' : ''} class="bg-slate-950/90 border border-amber-500/40 rounded-xl p-2.5 text-xs text-slate-200 space-y-2">
+          <summary class="min-h-[44px] cursor-pointer select-none flex items-center justify-between gap-2 text-xs font-extrabold text-amber-200">
             <span>Part 2: Warm-Up Sets (50% / 70% / 90%) (${donePart2Count}/${part2Sets.length} Done)</span>
-            <span class="text-[0.6875rem] text-slate-400">▼</span>
+            <span class="text-xs text-slate-200">▼</span>
           </summary>
-          <div class="pt-2 space-y-1.5">
-            <p class="leading-relaxed text-slate-300 text-[0.6875rem]">${WARMUP_DATA.warmupSetsNote}</p>
+          <div class="pt-2 space-y-2">
+            <p class="leading-relaxed text-slate-200 text-xs">${WARMUP_DATA.warmupSetsNote}</p>
             ${part2Sets.map(ps => {
               const p2Key = `w${week}_d${dayIdx}_warmup_${ps.id}`;
               const isP2Done = Boolean(state.warmupLogs[p2Key]);
               return `
-                <label class="rounded-xl p-2 flex items-center justify-between gap-2 border cursor-pointer select-none transition ${
+                <label class="warmup-ramp-row min-h-[48px] rounded-xl p-2.5 flex items-center justify-between gap-2.5 border border-amber-500/40 border-l-4 border-l-amber-400 cursor-pointer select-none transition ${
                   isP2Done
-                    ? 'bg-emerald-950/25 border-emerald-500/40'
-                    : 'bg-slate-950/70 border-slate-800/80'
+                    ? 'bg-emerald-950/30 border-emerald-400/50'
+                    : 'bg-amber-950/20'
                 }">
-                  <span class="flex items-center gap-2 min-w-0">
+                  <span class="flex items-center gap-3 min-w-0">
                     <input
                       type="checkbox"
                       data-warmup-key="${p2Key}"
@@ -15614,14 +15679,17 @@
                       data-warmup-name="${ps.name}"
                       aria-label="Mark ${ps.name} complete"
                       ${isP2Done ? 'checked' : ''}
-                      class="warmup-drill-checkbox w-4 h-4 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-400 shrink-0 cursor-pointer"
+                      class="warmup-drill-checkbox w-6 h-6 rounded border-amber-400/70 bg-slate-900 text-emerald-500 focus:ring-amber-300 shrink-0 cursor-pointer"
                     />
-                    <span class="min-w-0">
-                      <span class="block text-xs font-bold ${isP2Done ? 'text-emerald-300 line-through' : 'text-white'}">${ps.name}</span>
-                      <span class="block text-[0.625rem] text-slate-400">${ps.notes}</span>
+                    <span class="min-w-0 space-y-0.5">
+                      <span class="flex flex-wrap items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-xs font-extrabold uppercase">WARM-UP</span>
+                        <span class="text-xs font-bold ${isP2Done ? 'text-emerald-300 line-through' : 'text-white'}">${ps.name}</span>
+                      </span>
+                      <span class="block text-xs text-slate-200">${ps.notes}</span>
                     </span>
                   </span>
-                  <span class="text-[0.6875rem] font-mono font-bold text-sky-300 bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 rounded-md shrink-0">${ps.reps}</span>
+                  <span class="text-xs font-mono font-bold text-amber-200 bg-amber-500/15 border border-amber-400/40 px-2.5 py-1 rounded-md shrink-0">${ps.reps}</span>
                 </label>
               `;
             }).join('')}
@@ -15975,10 +16043,34 @@
             </div>
           </div>
 
-          <div class="text-[0.625rem] text-slate-300 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 leading-snug">
+          <div class="text-xs text-slate-200 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 leading-snug">
             <strong class="text-sky-300">${statusText}:</strong> ${spec.biomechanicsNote}
           </div>
+          ${state.showShoeOfflineFallback ? `
+            <div id="shoe-offline-fallback-picker" data-testid="shoe-offline-fallback-picker" class="rounded-xl border border-amber-400/60 bg-amber-950/35 p-3 space-y-2">
+              <div class="text-xs font-extrabold text-amber-200">Offline? Pick your shoe type in 1 tap:</div>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-shoe-offline-cat="cross_trainer" class="shoe-offline-cat-btn min-h-[48px] px-3 py-2 rounded-xl border text-xs font-extrabold transition ${shoe.category === 'cross_trainer' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-900 text-slate-100 border-slate-600 hover:bg-slate-800'}">Cross-Trainer</button>
+                <button type="button" data-shoe-offline-cat="flat_lifter" class="shoe-offline-cat-btn min-h-[48px] px-3 py-2 rounded-xl border text-xs font-extrabold transition ${shoe.category === 'flat_lifter' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-900 text-slate-100 border-slate-600 hover:bg-slate-800'}">Flat Lifter</button>
+                <button type="button" data-shoe-offline-cat="running_cushioned" class="shoe-offline-cat-btn min-h-[48px] px-3 py-2 rounded-xl border text-xs font-extrabold transition ${shoe.category === 'running_cushioned' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-900 text-slate-100 border-slate-600 hover:bg-slate-800'}">Running Shoe</button>
+                <button type="button" data-shoe-offline-cat="weightlifting_heel" class="shoe-offline-cat-btn min-h-[48px] px-3 py-2 rounded-xl border text-xs font-extrabold transition ${shoe.category === 'weightlifting_heel' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-900 text-slate-100 border-slate-600 hover:bg-slate-800'}">Lifting Heel</button>
+              </div>
+            </div>
+          ` : ''}
         `;
+        dashEl.querySelectorAll('.shoe-offline-cat-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const pickedCat = btn.getAttribute('data-shoe-offline-cat');
+            if (pickedCat && SHOE_CATEGORY_SPECS[pickedCat]) {
+              shoe.category = pickedCat;
+              state.showShoeOfflineFallback = false;
+              shoe.aiNote = `✓ Shoe type set to ${SHOE_CATEGORY_SPECS[pickedCat].label}.`;
+              saveState();
+              renderShoeTrackerUI();
+              showToast(`Shoe type set to ${SHOE_CATEGORY_SPECS[pickedCat].label}!`);
+            }
+          });
+        });
       }
     }
 
@@ -16072,11 +16164,12 @@
               showToast(' Shoe photo saved & Purchase Date set to Today!');
             })
             .catch(() => {
-              if (badgeEl) badgeEl.textContent = '✓ Photo Saved • Date Set to Today (Adjust Brand/Date Below)';
-              shoe.aiNote = `✓ Shoe photo saved (${shoe.brand} ${shoe.model}). You can adjust the Purchase Date or Brand/Model below.`;
+              state.showShoeOfflineFallback = true;
+              if (badgeEl) badgeEl.textContent = '✓ Photo Saved • Offline? Pick Shoe Type Below in 1 Tap';
+              shoe.aiNote = '✓ Shoe photo saved offline. Tap one of the 4 shoe type buttons below to finish.';
               saveState();
               renderShoeTrackerUI();
-              showToast(' Shoe photo saved & Purchase Date set to Today!');
+              showToast('Photo saved! Pick your shoe type in 1 tap below.');
             });
         };
         img.src = ev.target.result;
@@ -18326,7 +18419,7 @@
                         : (isSkippedSet
                             ? 'bg-neutral-700 hover:bg-neutral-600 text-neutral-100 border border-neutral-500'
                             : (isCurrentTargetSet
-                                ? 'bg-amber-600/20 hover:bg-amber-600/30 text-amber-100 border border-amber-500/70 shadow-sm'
+                                ? 'bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold shadow-sm'
                                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'))
                     }">
                       ${isDone ? '✓ Done' : (isSkippedSet ? 'Skipped' : '✓ Log')}
@@ -18356,19 +18449,19 @@
                 ${isBarbellEx && barMath && isCustomSetOpen ? `
                 <div class="grid grid-cols-2 gap-2 pt-1.5 mt-1.5 border-t border-slate-800/80">
                   <div class="bg-slate-900 border border-slate-700 rounded-lg p-1.5 space-y-1">
-                    <span class="block text-[0.625rem] font-bold uppercase text-slate-300">Set ${s} • 1 Side (${exUnit})</span>
+                    <span class="block text-xs font-bold uppercase text-slate-200">Set ${s} • 1 Side (${exUnit})</span>
                     <div class="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-md p-0.5 w-full">
-                      <button type="button" data-bar3-step="perSide" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-delta="-${topSideStep}" aria-label="Decrease Set ${s} one-side plate weight by ${topSideStep} ${exUnit}" class="bar3-step-btn px-2 py-1 text-xs font-extrabold text-slate-300 hover:text-white">−</button>
+                      <button type="button" data-bar3-step="perSide" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-delta="-${topSideStep}" aria-label="Decrease Set ${s} one-side plate weight by ${topSideStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2 py-1 text-xs font-extrabold text-slate-200 hover:text-white">−</button>
                       <input type="number" step="0.5" min="0" inputmode="decimal" value="${barMath.perSide}" data-bar3-inp="perSide" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" aria-label="Set ${s} one-side plate weight in ${exUnit}" class="bar3-input w-full min-w-0 bg-transparent py-1 text-center text-xs font-extrabold text-white focus:outline-none" />
-                      <button type="button" data-bar3-step="perSide" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-delta="${topSideStep}" aria-label="Increase Set ${s} one-side plate weight by ${topSideStep} ${exUnit}" class="bar3-step-btn px-2 py-1 text-xs font-extrabold text-sky-400">+</button>
+                      <button type="button" data-bar3-step="perSide" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-delta="${topSideStep}" aria-label="Increase Set ${s} one-side plate weight by ${topSideStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2 py-1 text-xs font-extrabold text-sky-400">+</button>
                     </div>
                   </div>
                   <div class="bg-slate-900 border border-slate-700 rounded-lg p-1.5 space-y-1">
-                    <span class="block text-[0.625rem] font-bold uppercase text-slate-300">Set ${s} • Both Sides (${exUnit})</span>
+                    <span class="block text-xs font-bold uppercase text-slate-200">Set ${s} • Both Sides (${exUnit})</span>
                     <div class="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-md p-0.5 w-full">
-                      <button type="button" data-bar3-step="bothSides" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-delta="-${topBothStep}" aria-label="Decrease Set ${s} both-sides plate weight by ${topBothStep} ${exUnit}" class="bar3-step-btn px-2 py-1 text-xs font-extrabold text-slate-300 hover:text-white">−</button>
+                      <button type="button" data-bar3-step="bothSides" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-delta="-${topBothStep}" aria-label="Decrease Set ${s} both-sides plate weight by ${topBothStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2 py-1 text-xs font-extrabold text-slate-200 hover:text-white">−</button>
                       <input type="number" step="0.5" min="0" inputmode="decimal" value="${barMath.bothSides}" data-bar3-inp="bothSides" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" aria-label="Set ${s} both-sides plate weight in ${exUnit}" class="bar3-input w-full min-w-0 bg-transparent py-1 text-center text-xs font-extrabold text-white focus:outline-none" />
-                      <button type="button" data-bar3-step="bothSides" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-delta="${topBothStep}" aria-label="Increase Set ${s} both-sides plate weight by ${topBothStep} ${exUnit}" class="bar3-step-btn px-2 py-1 text-xs font-extrabold text-sky-400">+</button>
+                      <button type="button" data-bar3-step="bothSides" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-delta="${topBothStep}" aria-label="Increase Set ${s} both-sides plate weight by ${topBothStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2 py-1 text-xs font-extrabold text-sky-400">+</button>
                     </div>
                   </div>
                 </div>
@@ -18402,9 +18495,43 @@
         const activeBikingEnv = ((state.cardioEnvByEx && state.cardioEnvByEx[cardioLogKey]) || (savedCardioLog && savedCardioLog.bikingEnv) || (/indoor/i.test(String(ex.name || '')) ? 'indoor' : 'outdoor')) === 'indoor' ? 'indoor' : 'outdoor';
         const cardioDoneNow = Boolean(savedCardioLog && savedCardioLog.done);
         const activeCardioMode = (state.cardioUiModeByEx && state.cardioUiModeByEx[cardioLogKey]) || 'idle';
-        const isLiveCardioThisEx = Boolean(activeCardioLiveState.exId === cardioLogKey && activeCardioLiveState.running);
-        const liveCardioClockStr = activeCardioLiveState.exId === cardioLogKey
-          ? formatCardioDurationClockInline(activeCardioLiveState.elapsedSec)
+        const persistedLiveCardio = (state.activeLiveCardioTimers && state.activeLiveCardioTimers[cardioLogKey]) || null;
+        if (persistedLiveCardio && persistedLiveCardio.running && activeCardioLiveState.exId !== cardioLogKey) {
+          const bonusSec = persistedLiveCardio.startedAtMs
+            ? Math.max(0, Math.floor((Date.now() - Number(persistedLiveCardio.startedAtMs)) / 1000))
+            : 0;
+          const restoredSec = (Number(persistedLiveCardio.accumulatedSec) || 0) + bonusSec;
+          activeCardioLiveState = {
+            exId: cardioLogKey,
+            rawExId: ex.id,
+            week,
+            dayIdx,
+            elapsedSec: restoredSec,
+            running: true,
+            startedAtMs: persistedLiveCardio.startedAtMs || Date.now()
+          };
+          if (activeCardioLiveInterval) clearInterval(activeCardioLiveInterval);
+          activeCardioLiveInterval = setInterval(() => {
+            if (!activeCardioLiveState.running) return;
+            const liveRec = state.activeLiveCardioTimers && state.activeLiveCardioTimers[activeCardioLiveState.exId];
+            if (liveRec && liveRec.running && liveRec.startedAtMs) {
+              activeCardioLiveState.elapsedSec = (Number(liveRec.accumulatedSec) || 0) + Math.max(0, Math.floor((Date.now() - Number(liveRec.startedAtMs)) / 1000));
+            } else {
+              activeCardioLiveState.elapsedSec += 1;
+            }
+            const clockEl = document.getElementById(`cardio-live-clock-${activeCardioLiveState.rawExId}`);
+            if (clockEl) clockEl.textContent = formatCardioDurationClockInline(activeCardioLiveState.elapsedSec);
+          }, 1000);
+        }
+        const isLiveCardioThisEx = Boolean(
+          (activeCardioLiveState.exId === cardioLogKey && activeCardioLiveState.running) ||
+          (persistedLiveCardio && persistedLiveCardio.running)
+        );
+        const computedCardioSec = activeCardioLiveState.exId === cardioLogKey
+          ? activeCardioLiveState.elapsedSec
+          : (persistedLiveCardio ? (Number(persistedLiveCardio.accumulatedSec) || 0) : 0);
+        const liveCardioClockStr = computedCardioSec > 0 || activeCardioLiveState.exId === cardioLogKey
+          ? formatCardioDurationClockInline(computedCardioSec)
           : '00:00';
         const effectiveExComplete = isCardioEx ? cardioDoneNow : isExComplete;
         const isHighlightedActive = !effectiveExComplete && (isActiveCard || isExInProgress);
@@ -18743,9 +18870,9 @@
                     <div class="flex flex-wrap items-center gap-2">
                       <span class="text-[0.6875rem] font-extrabold text-amber-300"> Barbell:</span>
                       <div class="inline-flex items-center gap-2 bg-slate-900 border border-amber-500/40 rounded-lg p-0.5">
-                        <button type="button" data-bar3-step="barWeight" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-delta="-${exUnit === 'kg' ? 2.5 : 5}" aria-label="Decrease ${String(displayExName || ex.name).replace(/"/g, '&quot;')} barbell weight" class="bar3-step-btn px-2 py-0.5 text-xs font-extrabold text-slate-300 hover:text-white hover:bg-slate-800 transition" title="Decrease barbell weight">−</button>
+                        <button type="button" data-bar3-step="barWeight" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-delta="-${exUnit === 'kg' ? 2.5 : 5}" aria-label="Decrease ${String(displayExName || ex.name).replace(/"/g, '&quot;')} barbell weight" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2 py-0.5 text-xs font-extrabold text-slate-200 hover:text-white hover:bg-slate-800 transition" title="Decrease barbell weight">−</button>
                         <input type="number" step="0.5" min="0" inputmode="decimal" value="${activeCalcBarMath.bar}" data-bar3-inp="barWeight" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" aria-label="${ex.name} Barbell Weight" class="bar3-input w-14 bg-transparent py-0.5 text-center text-xs font-extrabold text-amber-300 focus:outline-none" />
-                        <button type="button" data-bar3-step="barWeight" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-delta="${exUnit === 'kg' ? 2.5 : 5}" aria-label="Increase ${String(displayExName || ex.name).replace(/"/g, '&quot;')} barbell weight" class="bar3-step-btn px-2 py-0.5 text-xs font-extrabold text-amber-400 hover:bg-slate-800 transition" title="Increase barbell weight">+</button>
+                        <button type="button" data-bar3-step="barWeight" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-delta="${exUnit === 'kg' ? 2.5 : 5}" aria-label="Increase ${String(displayExName || ex.name).replace(/"/g, '&quot;')} barbell weight" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2 py-0.5 text-xs font-extrabold text-amber-400 hover:bg-slate-800 transition" title="Increase barbell weight">+</button>
                       </div>
                       <div class="flex flex-wrap items-center gap-2">
                         ${barPresets.map(p => `
@@ -18805,13 +18932,13 @@
                 <!-- Single Pin / Cable Stack Weight Box -->
                 <div class="bg-slate-900/95 border border-emerald-500/35 rounded-xl p-2 space-y-1">
                   <div class="flex items-center justify-between">
-                    <span class="text-[0.625rem] font-extrabold uppercase tracking-wider text-emerald-300">Set ${calcTargetSet} • Machine Pin / Stack Weight (${exUnit})</span>
-                    <span class="text-[0.625rem] text-slate-400 font-semibold">Total Stack Weight (No Bar)</span>
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-300">Set ${calcTargetSet} • Machine Pin / Stack Weight (${exUnit})</span>
+                    <span class="text-xs text-slate-200 font-semibold">Total Stack Weight (No Bar)</span>
                   </div>
                   <div class="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-lg p-0.5 w-full">
-                    <button type="button" data-bar3-step="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="-${topBothStep}" aria-label="Decrease Set ${calcTargetSet} pin stack weight by ${topBothStep} ${exUnit}" class="bar3-step-btn px-3 py-1.5 text-sm font-extrabold text-slate-300 hover:text-white hover:bg-slate-800 transition" title="Decrease Set ${calcTargetSet} pin weight by ${topBothStep}">−</button>
+                    <button type="button" data-bar3-step="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="-${topBothStep}" aria-label="Decrease Set ${calcTargetSet} pin stack weight by ${topBothStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-3 py-1.5 text-sm font-extrabold text-slate-200 hover:text-white hover:bg-slate-800 transition" title="Decrease Set ${calcTargetSet} pin weight by ${topBothStep}">−</button>
                     <input type="number" step="0.5" min="0" inputmode="decimal" value="${activeCalcBarMath.total}" data-bar3-inp="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" aria-label="${ex.name} Set ${calcTargetSet} Pin Stack Weight" class="bar3-input w-full min-w-0 bg-transparent py-1.5 text-center text-sm font-extrabold text-emerald-300 focus:outline-none" />
-                    <button type="button" data-bar3-step="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="${topBothStep}" aria-label="Increase Set ${calcTargetSet} pin stack weight by ${topBothStep} ${exUnit}" class="bar3-step-btn px-3 py-1.5 text-sm font-extrabold text-emerald-400 hover:bg-slate-800 transition" title="Increase Set ${calcTargetSet} pin weight by ${topBothStep}">+</button>
+                    <button type="button" data-bar3-step="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="${topBothStep}" aria-label="Increase Set ${calcTargetSet} pin stack weight by ${topBothStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-3 py-1.5 text-sm font-extrabold text-emerald-400 hover:bg-slate-800 transition" title="Increase Set ${calcTargetSet} pin weight by ${topBothStep}">+</button>
                   </div>
                 </div>
                 ` : `
@@ -18819,25 +18946,25 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div class="bg-slate-900/95 border border-emerald-500/35 rounded-xl p-2 space-y-1">
                     <div class="flex items-center justify-between">
-                      <span class="text-[0.625rem] font-extrabold uppercase tracking-wider text-emerald-300">Set ${calcTargetSet} • 1 Side (${exUnit})</span>
-                      <span class="text-[0.625rem] text-slate-300 font-semibold">→ 2× Sides</span>
+                      <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-300">Set ${calcTargetSet} • 1 Side (${exUnit})</span>
+                      <span class="text-xs text-slate-200 font-semibold">→ 2× Sides</span>
                     </div>
                     <div class="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-lg p-0.5 w-full">
-                      <button type="button" data-bar3-step="perSide" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="-${topSideStep}" aria-label="Decrease Set ${calcTargetSet} one-side plate weight by ${topSideStep} ${exUnit}" class="bar3-step-btn px-2.5 py-1.5 text-sm font-extrabold text-slate-300 hover:text-white hover:bg-slate-800 transition" title="Decrease Set ${calcTargetSet} 1 side by ${topSideStep}">−</button>
+                      <button type="button" data-bar3-step="perSide" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="-${topSideStep}" aria-label="Decrease Set ${calcTargetSet} one-side plate weight by ${topSideStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-sm font-extrabold text-slate-200 hover:text-white hover:bg-slate-800 transition" title="Decrease Set ${calcTargetSet} 1 side by ${topSideStep}">−</button>
                       <input type="number" step="0.5" min="0" inputmode="decimal" value="${activeCalcBarMath.perSide}" data-bar3-inp="perSide" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" aria-label="${ex.name} Set ${calcTargetSet} Weight on 1 Side" class="bar3-input w-full min-w-0 bg-transparent py-1.5 text-center text-sm font-extrabold text-emerald-300 focus:outline-none" />
-                      <button type="button" data-bar3-step="perSide" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="${topSideStep}" aria-label="Increase Set ${calcTargetSet} one-side plate weight by ${topSideStep} ${exUnit}" class="bar3-step-btn px-2.5 py-1.5 text-sm font-extrabold text-emerald-400 hover:bg-slate-800 transition" title="Increase Set ${calcTargetSet} 1 side by ${topSideStep}">+</button>
+                      <button type="button" data-bar3-step="perSide" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="${topSideStep}" aria-label="Increase Set ${calcTargetSet} one-side plate weight by ${topSideStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-sm font-extrabold text-emerald-400 hover:bg-slate-800 transition" title="Increase Set ${calcTargetSet} 1 side by ${topSideStep}">+</button>
                     </div>
                   </div>
 
                   <div class="bg-slate-900/95 border border-sky-500/35 rounded-xl p-2 space-y-1">
                     <div class="flex items-center justify-between">
-                      <span class="text-[0.625rem] font-extrabold uppercase tracking-wider text-sky-300">Set ${calcTargetSet} • Both Sides (${exUnit})</span>
-                      <span class="text-[0.625rem] text-slate-300 font-semibold">→ ÷2 Side</span>
+                      <span class="text-xs font-extrabold uppercase tracking-wider text-sky-300">Set ${calcTargetSet} • Both Sides (${exUnit})</span>
+                      <span class="text-xs text-slate-200 font-semibold">→ ÷2 Side</span>
                     </div>
                     <div class="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-lg p-0.5 w-full">
-                      <button type="button" data-bar3-step="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="-${topBothStep}" aria-label="Decrease Set ${calcTargetSet} both-sides plate weight by ${topBothStep} ${exUnit}" class="bar3-step-btn px-2.5 py-1.5 text-sm font-extrabold text-slate-300 hover:text-white hover:bg-slate-800 transition" title="Decrease Set ${calcTargetSet} both sides by ${topBothStep}">−</button>
+                      <button type="button" data-bar3-step="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="-${topBothStep}" aria-label="Decrease Set ${calcTargetSet} both-sides plate weight by ${topBothStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-sm font-extrabold text-slate-200 hover:text-white hover:bg-slate-800 transition" title="Decrease Set ${calcTargetSet} both sides by ${topBothStep}">−</button>
                       <input type="number" step="0.5" min="0" inputmode="decimal" value="${activeCalcBarMath.bothSides}" data-bar3-inp="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" aria-label="${ex.name} Set ${calcTargetSet} Total of Both Sides" class="bar3-step-btn-inp bar3-input w-full min-w-0 bg-transparent py-1.5 text-center text-sm font-extrabold text-sky-300 focus:outline-none" />
-                      <button type="button" data-bar3-step="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="${topBothStep}" aria-label="Increase Set ${calcTargetSet} both-sides plate weight by ${topBothStep} ${exUnit}" class="bar3-step-btn px-2.5 py-1.5 text-sm font-extrabold text-sky-400 hover:bg-slate-800 transition" title="Increase Set ${calcTargetSet} both sides by ${topBothStep}">+</button>
+                      <button type="button" data-bar3-step="bothSides" data-log-key="${calcTargetLogKey}" data-ex-id="${ex.id}" data-set-idx="${calcTargetSet}" data-sync-all="0" data-delta="${topBothStep}" aria-label="Increase Set ${calcTargetSet} both-sides plate weight by ${topBothStep} ${exUnit}" class="bar3-step-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-sm font-extrabold text-sky-400 hover:bg-slate-800 transition" title="Increase Set ${calcTargetSet} both sides by ${topBothStep}">+</button>
                     </div>
                   </div>
                 </div>
@@ -20020,19 +20147,35 @@
           if (!state.cardioUiModeByEx || typeof state.cardioUiModeByEx !== 'object') state.cardioUiModeByEx = {};
           state.cardioUiModeByEx[cKey] = mode;
           if (mode === 'live') {
+            if (!state.activeLiveCardioTimers || typeof state.activeLiveCardioTimers !== 'object') {
+              state.activeLiveCardioTimers = {};
+            }
+            const existingTimer = state.activeLiveCardioTimers[cKey] || { accumulatedSec: 0, running: false, startedAtMs: null };
+            const baseAcc = Number(existingTimer.accumulatedSec) || (activeCardioLiveState.exId === cKey ? activeCardioLiveState.elapsedSec : 0);
+            const nowStart = Date.now();
+            state.activeLiveCardioTimers[cKey] = {
+              startedAtMs: nowStart,
+              accumulatedSec: baseAcc,
+              running: true
+            };
             if (activeCardioLiveInterval) clearInterval(activeCardioLiveInterval);
             activeCardioLiveState = {
               exId: cKey,
               rawExId: exId,
               week,
               dayIdx,
-              elapsedSec: activeCardioLiveState.exId === cKey ? activeCardioLiveState.elapsedSec : 0,
+              elapsedSec: baseAcc,
               running: true,
-              startedAtMs: Date.now()
+              startedAtMs: nowStart
             };
             activeCardioLiveInterval = setInterval(() => {
               if (!activeCardioLiveState.running) return;
-              activeCardioLiveState.elapsedSec += 1;
+              const liveRec = state.activeLiveCardioTimers && state.activeLiveCardioTimers[activeCardioLiveState.exId];
+              if (liveRec && liveRec.running && liveRec.startedAtMs) {
+                activeCardioLiveState.elapsedSec = (Number(liveRec.accumulatedSec) || 0) + Math.max(0, Math.floor((Date.now() - Number(liveRec.startedAtMs)) / 1000));
+              } else {
+                activeCardioLiveState.elapsedSec += 1;
+              }
               const clockEl = document.getElementById(`cardio-live-clock-${activeCardioLiveState.rawExId}`);
               if (clockEl) clockEl.textContent = formatCardioDurationClockInline(activeCardioLiveState.elapsedSec);
             }, 1000);
@@ -20046,28 +20189,57 @@
         btn.addEventListener('click', () => {
           const cKey = btn.getAttribute('data-cardio-live-toggle');
           const exId = btn.getAttribute('data-cardio-ex-id');
-          if (activeCardioLiveState.exId === cKey && activeCardioLiveState.running) {
+          if (!state.activeLiveCardioTimers || typeof state.activeLiveCardioTimers !== 'object') {
+            state.activeLiveCardioTimers = {};
+          }
+          const curTimer = state.activeLiveCardioTimers[cKey] || { startedAtMs: null, accumulatedSec: 0, running: false };
+          if ((activeCardioLiveState.exId === cKey && activeCardioLiveState.running) || curTimer.running) {
+            const addSec = curTimer.startedAtMs
+              ? Math.max(0, Math.floor((Date.now() - Number(curTimer.startedAtMs)) / 1000))
+              : 0;
+            const totalAcc = curTimer.startedAtMs
+              ? (Number(curTimer.accumulatedSec) || 0) + addSec
+              : (activeCardioLiveState.exId === cKey ? activeCardioLiveState.elapsedSec : 0);
+            state.activeLiveCardioTimers[cKey] = {
+              startedAtMs: null,
+              accumulatedSec: totalAcc,
+              running: false
+            };
             activeCardioLiveState.running = false;
+            activeCardioLiveState.elapsedSec = totalAcc;
             if (activeCardioLiveInterval) clearInterval(activeCardioLiveInterval);
             activeCardioLiveInterval = null;
           } else {
+            const baseAcc = Number(curTimer.accumulatedSec) || (activeCardioLiveState.exId === cKey ? activeCardioLiveState.elapsedSec : 0);
+            const nowStart = Date.now();
+            state.activeLiveCardioTimers[cKey] = {
+              startedAtMs: nowStart,
+              accumulatedSec: baseAcc,
+              running: true
+            };
             if (activeCardioLiveInterval) clearInterval(activeCardioLiveInterval);
             activeCardioLiveState = {
               exId: cKey,
               rawExId: exId,
               week,
               dayIdx,
-              elapsedSec: activeCardioLiveState.exId === cKey ? activeCardioLiveState.elapsedSec : 0,
+              elapsedSec: baseAcc,
               running: true,
-              startedAtMs: Date.now()
+              startedAtMs: nowStart
             };
             activeCardioLiveInterval = setInterval(() => {
               if (!activeCardioLiveState.running) return;
-              activeCardioLiveState.elapsedSec += 1;
+              const liveRec = state.activeLiveCardioTimers && state.activeLiveCardioTimers[activeCardioLiveState.exId];
+              if (liveRec && liveRec.running && liveRec.startedAtMs) {
+                activeCardioLiveState.elapsedSec = (Number(liveRec.accumulatedSec) || 0) + Math.max(0, Math.floor((Date.now() - Number(liveRec.startedAtMs)) / 1000));
+              } else {
+                activeCardioLiveState.elapsedSec += 1;
+              }
               const clockEl = document.getElementById(`cardio-live-clock-${activeCardioLiveState.rawExId}`);
               if (clockEl) clockEl.textContent = formatCardioDurationClockInline(activeCardioLiveState.elapsedSec);
             }, 1000);
           }
+          saveState(true);
           renderWorkoutView();
         });
       });
@@ -20078,7 +20250,20 @@
           if (!cKey) return;
           if (activeCardioLiveInterval) clearInterval(activeCardioLiveInterval);
           activeCardioLiveInterval = null;
-          const elapsed = activeCardioLiveState.exId === cKey ? activeCardioLiveState.elapsedSec : 60;
+          const persistedRec = state.activeLiveCardioTimers && state.activeLiveCardioTimers[cKey];
+          const persistedTotal = persistedRec
+            ? (Number(persistedRec.accumulatedSec) || 0) +
+              (persistedRec.running && persistedRec.startedAtMs
+                ? Math.max(0, Math.floor((Date.now() - Number(persistedRec.startedAtMs)) / 1000))
+                : 0)
+            : 0;
+          const elapsed = Math.max(
+            persistedTotal,
+            activeCardioLiveState.exId === cKey ? activeCardioLiveState.elapsedSec : 0
+          ) || 60;
+          if (state.activeLiveCardioTimers) {
+            delete state.activeLiveCardioTimers[cKey];
+          }
           activeCardioLiveState.running = false;
           activeCardioLiveState.elapsedSec = 0;
           const mins = Math.max(1, Math.round(elapsed / 60));
@@ -21614,6 +21799,55 @@
                 question: missedCheck.question
               });
               return;
+            }
+          }
+
+          // Weight Jump Sanity Guard (> 2.5x above suggested or historical max weight — e.g. catching 1350 vs 135 typos)
+          const rawEnteredWeightStr = weightInput && weightInput.value.trim() !== ''
+            ? weightInput.value.trim()
+            : '';
+          const suggestedBaselineStr = (weightInput && weightInput.placeholder && /^[0-9.]+/.test(weightInput.placeholder))
+            ? weightInput.placeholder
+            : String((EXERCISE_META[exId] && EXERCISE_META[exId].defaultWeightLbs) || '');
+          if (!wasAlreadyDone && !isTimedHoldSet && !PULLUP_EX_ID_TO_DAY[exId] && rawEnteredWeightStr !== '') {
+            const rawNumericWeight = parseFloat(rawEnteredWeightStr.replace(/[^0-9.]/g, ''));
+            if (Number.isFinite(rawNumericWeight) && rawNumericWeight > 0) {
+              const jumpSanity = typeof window.evaluateWeightJumpSanityCheck === 'function'
+                ? window.evaluateWeightJumpSanityCheck({
+                    exerciseId: exId,
+                    canonicalExerciseId: exObjForSet ? exObjForSet.exerciseID : null,
+                    setKey: key,
+                    enteredWeight: rawNumericWeight,
+                    suggestedWeight: suggestedBaselineStr,
+                    unit: exUnit,
+                    workoutLogs: state.workoutLogs,
+                    exerciseHistory: state.exerciseHistory,
+                    pendingConfirmationKey: window.__pendingHeavyWeightConfirmKey || null
+                  })
+                : (() => {
+                    const sugW = parseFloat(String(suggestedBaselineStr || '').replace(/[^0-9.]/g, '')) || 0;
+                    const confirmKey = `${key}::${rawNumericWeight}`;
+                    if (sugW > 0 && rawNumericWeight > sugW * 2.5 && window.__pendingHeavyWeightConfirmKey !== confirmKey) {
+                      return {
+                        allowed: false,
+                        requiresSecondTap: true,
+                        warningMessage: `That looks heavy! Did you mean to log ${rawNumericWeight} ${exUnit}? Tap again to confirm.`,
+                        confirmationKey: confirmKey
+                      };
+                    }
+                    return { allowed: true, confirmationKey: null };
+                  })();
+              if (jumpSanity && !jumpSanity.allowed) {
+                window.__pendingHeavyWeightConfirmKey = jumpSanity.confirmationKey;
+                btn.setAttribute('data-heavy-confirm-armed', 'true');
+                btn.classList.remove('bg-slate-800', 'bg-slate-900', 'text-slate-300', 'text-slate-400', 'border-slate-700', 'hover:bg-slate-700');
+                btn.classList.add('ring-2', 'ring-amber-300', 'border-amber-300', 'font-black');
+                btn.style.backgroundColor = '#fbbf24';
+                btn.style.color = '#0f172a';
+                btn.textContent = 'Tap Again';
+                showToast(jumpSanity.warningMessage || `That looks heavy! Did you mean to log ${rawNumericWeight} ${exUnit}?`);
+                return;
+              }
             }
           }
 
@@ -23708,8 +23942,13 @@
     function renderVeganView() {
       const target = VEGAN_MODES[state.mealMode] || VEGAN_MODES.recomp_6pack;
 
-      // Update Overnight Oats Batch Calculator UI (Default 4-day batch = 264g jar)
-      const days = state.oatsBatchDays || 4;
+      // Update Overnight Oats Batch Calculator UI (Flexible 1–10 Jars with Safe Math Clamping; Default 4)
+      const days = Math.max(1, Math.min(10, Math.round(Number(state.oatsBatchDays) || 4)));
+      state.oatsBatchDays = days;
+      const oatsReadoutEl = document.getElementById('oats-batch-days-readout');
+      if (oatsReadoutEl) {
+        oatsReadoutEl.textContent = `${days} ${days === 1 ? 'Jar' : 'Jars'}`;
+      }
       const boost = state.oatsProteinBoost !== false;
       const baseKcal = Math.round(1320 / days);
       const baseProt = Math.round(68 / days);
@@ -25297,6 +25536,28 @@
           .replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;');
 
+        const nextUnloggedMealObj = orderedMealSlots.find(sObj => {
+          const flx = dayFlexOverrides[sObj.slotId] || null;
+          const flxDone = Boolean(flx && flx.isFlexMeal);
+          return !(flxDone || isMealCheckedForDay(week, dayIdx, sObj.slotId));
+        });
+        const nextUnloggedMealSlotId = nextUnloggedMealObj ? nextUnloggedMealObj.slotId : null;
+        const focusNextMealBtnEl = document.getElementById('toggle-fuel-next-meal-focus-btn');
+        const focusNextMealHelperEl = document.getElementById('fuel-next-meal-focus-helper');
+        if (focusNextMealBtnEl) {
+          const focusOn = Boolean(state.fuelFocusNextMealOnly);
+          focusNextMealBtnEl.setAttribute('aria-pressed', focusOn ? 'true' : 'false');
+          focusNextMealBtnEl.textContent = focusOn ? 'Show All 4 Meals' : 'Show Next Meal Only';
+          focusNextMealBtnEl.className = focusOn
+            ? 'min-h-[48px] px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-500 text-slate-950 text-xs font-extrabold transition whitespace-nowrap shadow-sm'
+            : 'min-h-[48px] px-3.5 py-2 rounded-xl border border-emerald-400/60 bg-slate-950 hover:bg-slate-800 text-emerald-200 text-xs font-extrabold transition whitespace-nowrap';
+        }
+        if (focusNextMealHelperEl) {
+          focusNextMealHelperEl.textContent = state.fuelFocusNextMealOnly
+            ? (nextUnloggedMealSlotId ? 'Showing your next unlogged meal first. Logged meals stay tucked away.' : 'All 4 meals are logged for today!')
+            : 'Logged meals auto-collapse so you can focus on what is left today.';
+        }
+
         mealsEl.innerHTML = orderedMealSlots.map((slot, mealIdx) => {
           const mealObj = (dayPlan && dayPlan.meals && dayPlan.meals[slot.slotId]) || slot.options[0];
           const flexOverride = dayFlexOverrides[slot.slotId] || null;
@@ -25484,14 +25745,55 @@
                 ? `<span class="px-2 py-0.5 rounded-md ${batchInvForCards.riceBowlsRemaining <= 1 ? 'bg-amber-500/20 border border-amber-400/50 text-amber-200' : 'bg-emerald-950/70 border border-emerald-500/40 text-emerald-300'} font-bold whitespace-nowrap">${batchInvForCards.riceBowlsRemaining}/4 Bowls</span>`
                 : '');
 
+          const dayMealCollapseKey = `w${week}_d${dayIdx}_${slot.slotId}`;
+          const isLoggedMealManuallyExpanded = Boolean(state.expandedCompletedFuelCards && state.expandedCompletedFuelCards[dayMealCollapseKey]);
+          const isMealCollapsedDone = Boolean(isDone && !isLoggedMealManuallyExpanded);
+          const hideForNextMealFocus = Boolean(
+            state.fuelFocusNextMealOnly &&
+            nextUnloggedMealSlotId &&
+            !isDone &&
+            slot.slotId !== nextUnloggedMealSlotId
+          );
+
           const cardThemeStyle = isFlexMeal
             ? 'background-color: rgba(67, 56, 202, 0.22); border-color: #6366f1;'
-            : (isDone ? 'border-color: #059669;' : 'border-color: #334155;');
+            : (isDone ? 'background-color: rgba(6, 78, 59, 0.35); border: 2px solid rgba(52, 211, 153, 0.7);' : 'border-color: #334155;');
 
           return `
-            <article data-fuel-card-slot="${slot.slotId}" data-flex-logged="${isFlexMeal ? 'true' : 'false'}" style="${cardThemeStyle}" class="bg-slate-900 border rounded-2xl p-3.5 space-y-2.5 transition-all">
+            <article data-fuel-card-slot="${slot.slotId}" data-flex-logged="${isFlexMeal ? 'true' : 'false'}" data-meal-collapsed-done="${isMealCollapsedDone ? 'true' : 'false'}" style="${cardThemeStyle}" class="${hideForNextMealFocus ? 'hidden ' : ''}${isMealCollapsedDone ? 'meal-card-completed-collapsed ' : 'bg-slate-900 border rounded-2xl p-3.5 '}space-y-2.5 transition-all">
+              ${isMealCollapsedDone ? `
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="min-w-0 flex-1 space-y-0.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-xs font-extrabold uppercase">✓ Logged</span>
+                      <span class="text-xs font-bold text-emerald-200">${topFuelBadgeText}</span>
+                    </div>
+                    <h4 class="text-sm font-extrabold text-white leading-snug">${eli12Title}</h4>
+                    <p class="text-xs font-semibold text-emerald-200">${eli12StatsText}</p>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      data-edit-logged-meal="${slot.slotId}"
+                      class="edit-logged-meal-btn min-h-[48px] px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-emerald-300/70 text-emerald-100 text-xs font-extrabold transition whitespace-nowrap"
+                    >
+                      Edit Logged Meal
+                    </button>
+                  </div>
+                </div>
+              ` : (isDone ? `
+                <div class="flex justify-end">
+                  <button
+                    type="button"
+                    data-edit-logged-meal="${slot.slotId}"
+                    class="edit-logged-meal-btn min-h-[44px] px-3 py-1.5 rounded-xl bg-emerald-950/80 hover:bg-emerald-900/80 border border-emerald-400/60 text-emerald-200 text-xs font-extrabold transition"
+                  >
+                    Collapse Logged Meal ▲
+                  </button>
+                </div>
+              ` : '')}
               <!-- Visible ELI12 Layer: Time Badge + Title + Stats + Symmetrical Action Grid -->
-              <div class="space-y-2">
+              <div class="${isMealCollapsedDone ? 'hidden' : 'space-y-2'}">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[0.6875rem] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md ${
                     isFlexMeal
@@ -25745,6 +26047,21 @@
             const slotId = btn.getAttribute('data-toggle-fuel-card');
             if (!slotId) return;
             state.openFuelCards[slotId] = !state.openFuelCards[slotId];
+            saveState();
+            renderVeganView();
+          });
+        });
+
+        mealsEl.querySelectorAll('.edit-logged-meal-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const slotId = btn.getAttribute('data-edit-logged-meal');
+            if (!slotId) return;
+            if (!state.expandedCompletedFuelCards || typeof state.expandedCompletedFuelCards !== 'object') {
+              state.expandedCompletedFuelCards = {};
+            }
+            const dmKey = `w${week}_d${dayIdx}_${slotId}`;
+            state.expandedCompletedFuelCards[dmKey] = !Boolean(state.expandedCompletedFuelCards[dmKey]);
             saveState();
             renderVeganView();
           });
@@ -26542,20 +26859,40 @@
 
       const weeklyItemsHtml = weeklyAisleCategories.map((cat, aisleIdx) => {
         const aisleKey = `aisle_${aisleIdx + 1}`;
-        const isAisleCollapsed = Boolean(state.collapsedShopAisles[aisleKey]);
         const visibleItems = cat.items.filter(it => !hideCheckedGroceries || !state.checkedGroceries[it.id]);
         const checkedInAisle = cat.items.filter(it => Boolean(state.checkedGroceries[it.id])).length;
+        const isAisleAllDone = cat.items.length > 0 && checkedInAisle === cat.items.length;
+        const isReopenedAfterDone = Boolean(state.reopenedCompletedShopAisles && state.reopenedCompletedShopAisles[aisleKey]);
+        const isAutoCollapsedComplete = isAisleAllDone && !isReopenedAfterDone;
+        const isAisleCollapsed = Boolean(state.collapsedShopAisles[aisleKey]) || isAutoCollapsedComplete;
+        if (isAutoCollapsedComplete) {
+          return `
+            <div data-shop-aisle-complete="${aisleKey}" class="shop-aisle-completed-collapsed bg-emerald-950/40 border-2 border-emerald-400/70 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-xs font-extrabold uppercase mr-1.5">✓ Aisle Complete</span>
+                <span class="text-xs sm:text-sm font-extrabold text-white">${cat.category} (${checkedInAisle}/${cat.items.length})</span>
+              </div>
+              <button
+                type="button"
+                data-reopen-completed-aisle="${aisleKey}"
+                class="reopen-completed-aisle-btn min-h-[48px] px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-emerald-300/70 text-xs font-extrabold text-emerald-100 whitespace-nowrap transition"
+              >
+                Reopen Aisle ▼
+              </button>
+            </div>
+          `;
+        }
         return `
-          <div class="bg-slate-950/80 border border-emerald-500/30 rounded-2xl p-3.5 space-y-2.5">
+          <div class="bg-slate-950/80 border ${isAisleAllDone ? 'border-emerald-400/70' : 'border-emerald-500/30'} rounded-2xl p-3.5 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
-              <h4 class="text-xs sm:text-sm font-extrabold text-emerald-200 leading-snug">${cat.category}</h4>
-              <button type="button" data-toggle-shop-aisle="${aisleKey}" class="shrink-0 shop-aisle-toggle-btn px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[0.6875rem] font-extrabold text-emerald-300 whitespace-nowrap transition">
-                ${isAisleCollapsed ? `Show (${checkedInAisle}/${cat.items.length}) ▼` : `Hide ▲`}
+              <h4 class="text-xs sm:text-sm font-extrabold text-emerald-200 leading-snug">${isAisleAllDone ? `✓ Aisle Complete · ${cat.category}` : cat.category}</h4>
+              <button type="button" ${isAisleAllDone ? `data-reopen-completed-aisle="${aisleKey}"` : `data-toggle-shop-aisle="${aisleKey}"`} class="shrink-0 ${isAisleAllDone ? 'reopen-completed-aisle-btn' : 'shop-aisle-toggle-btn'} min-h-[44px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-extrabold text-emerald-300 whitespace-nowrap transition">
+                ${isAisleAllDone ? 'Collapse Aisle ▲' : (isAisleCollapsed ? `Show (${checkedInAisle}/${cat.items.length}) ▼` : `Hide ▲`)}
               </button>
             </div>
             <div class="${isAisleCollapsed ? 'hidden' : 'space-y-2'}">
               ${visibleItems.length === 0 ? `
-                <div class="text-[0.6875rem] text-emerald-300/80 italic py-1.5 px-2">All items in this aisle are checked off.</div>
+                <div class="text-xs text-emerald-200 italic py-1.5 px-2">All items in this aisle are checked off.</div>
               ` : visibleItems.map(it => renderFullWidthShopItemCard(it, false, '')).join('')}
             </div>
           </div>
@@ -26749,6 +27086,19 @@
           if (!aisleKey) return;
           if (!state.collapsedShopAisles) state.collapsedShopAisles = {};
           state.collapsedShopAisles[aisleKey] = !state.collapsedShopAisles[aisleKey];
+          saveState();
+          renderShoppingView();
+        });
+      });
+
+      container.querySelectorAll('.reopen-completed-aisle-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const aisleKey = btn.getAttribute('data-reopen-completed-aisle');
+          if (!aisleKey) return;
+          if (!state.reopenedCompletedShopAisles || typeof state.reopenedCompletedShopAisles !== 'object') {
+            state.reopenedCompletedShopAisles = {};
+          }
+          state.reopenedCompletedShopAisles[aisleKey] = !Boolean(state.reopenedCompletedShopAisles[aisleKey]);
           saveState();
           renderShoppingView();
         });
@@ -28345,6 +28695,26 @@
 
       if (gymLockerCloseBtn) {
         gymLockerCloseBtn.addEventListener('click', closeGymLockerModal);
+      }
+      const gymLockerStepMinusBtn = document.getElementById('gym-locker-step-minus');
+      const gymLockerStepPlusBtn = document.getElementById('gym-locker-step-plus');
+      function stepGymLockerNumber(delta) {
+        if (!gymLockerPinInput) return;
+        const raw = String(gymLockerPinInput.value || '').trim();
+        const numMatch = raw.match(/(\d+)$/);
+        if (numMatch) {
+          const prefix = raw.slice(0, raw.length - numMatch[1].length);
+          const nextNum = Math.max(1, parseInt(numMatch[1], 10) + delta);
+          gymLockerPinInput.value = `${prefix}${nextNum}`;
+        } else if (!raw) {
+          gymLockerPinInput.value = String(Math.max(1, 100 + delta));
+        }
+      }
+      if (gymLockerStepMinusBtn) {
+        gymLockerStepMinusBtn.addEventListener('click', () => stepGymLockerNumber(-1));
+      }
+      if (gymLockerStepPlusBtn) {
+        gymLockerStepPlusBtn.addEventListener('click', () => stepGymLockerNumber(1));
       }
       if (gymLockerModal) {
         gymLockerModal.addEventListener('click', (e) => {
@@ -30294,15 +30664,44 @@
         });
       }
 
-      // Oats Batch Days & Boost Buttons
+      // Oats Batch Days & Boost Buttons (Supports 1 to 10 Jars Stepper + Quick Presets)
       document.querySelectorAll('.oats-days-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          state.oatsBatchDays = parseInt(btn.getAttribute('data-oats-days'), 10) || 3;
+          state.oatsBatchDays = Math.max(1, Math.min(10, parseInt(btn.getAttribute('data-oats-days'), 10) || 4));
           saveState();
           renderVeganView();
           showToast(`Overnight oats split set to ${state.oatsBatchDays} days`);
         });
       });
+      const oatsMinusBtn = document.getElementById('oats-batch-days-minus');
+      const oatsPlusBtn = document.getElementById('oats-batch-days-plus');
+      if (oatsMinusBtn) {
+        oatsMinusBtn.addEventListener('click', () => {
+          const cur = Math.max(1, Math.min(10, Math.round(Number(state.oatsBatchDays) || 4)));
+          state.oatsBatchDays = Math.max(1, cur - 1);
+          saveState();
+          renderVeganView();
+          showToast(`Overnight oats batch set to ${state.oatsBatchDays} ${state.oatsBatchDays === 1 ? 'jar' : 'jars'}`);
+        });
+      }
+      if (oatsPlusBtn) {
+        oatsPlusBtn.addEventListener('click', () => {
+          const cur = Math.max(1, Math.min(10, Math.round(Number(state.oatsBatchDays) || 4)));
+          state.oatsBatchDays = Math.min(10, cur + 1);
+          saveState();
+          renderVeganView();
+          showToast(`Overnight oats batch set to ${state.oatsBatchDays} jars`);
+        });
+      }
+      const toggleFuelNextMealFocusBtn = document.getElementById('toggle-fuel-next-meal-focus-btn');
+      if (toggleFuelNextMealFocusBtn) {
+        toggleFuelNextMealFocusBtn.addEventListener('click', () => {
+          state.fuelFocusNextMealOnly = !Boolean(state.fuelFocusNextMealOnly);
+          saveState();
+          renderVeganView();
+          showToast(state.fuelFocusNextMealOnly ? 'Next Meal Focus enabled.' : 'Showing all 4 daily meals.');
+        });
+      }
       const oatsBoostBtn = document.getElementById('toggle-oats-boost-btn');
       if (oatsBoostBtn) {
         oatsBoostBtn.addEventListener('click', () => {
@@ -32730,36 +33129,52 @@
                 </div>
               </div>
 
-              <div class="grid grid-cols-3 gap-1.5">
-                <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
-                  <label for="bio-start-weight-inp" class="block text-[0.625rem] font-bold uppercase text-slate-400">Start (${unitPref})</label>
-                  <input id="bio-start-weight-inp" type="number" step="0.1" value="${startW}" class="w-full bg-transparent text-xs font-black text-white focus:outline-none mt-0.5" />
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2 space-y-1">
+                  <label for="bio-start-weight-inp" class="block text-xs font-bold uppercase text-slate-200">Start (${unitPref})</label>
+                  <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
+                    <button type="button" data-bio-step-target="bio-start-weight-inp" data-bio-delta="-0.5" aria-label="Decrease start weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
+                    <input id="bio-start-weight-inp" type="number" step="0.1" value="${startW}" class="w-full min-w-0 bg-transparent text-center text-sm font-black text-white focus:outline-none" />
+                    <button type="button" data-bio-step-target="bio-start-weight-inp" data-bio-delta="0.5" aria-label="Increase start weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-sm font-extrabold">+</button>
+                  </div>
                 </div>
-                <div class="bg-slate-900/90 border border-emerald-500/35 rounded-lg p-2">
-                  <label for="bio-current-weight-inp" class="block text-[0.625rem] font-bold uppercase text-emerald-300">Current (${unitPref})</label>
-                  <input id="bio-current-weight-inp" type="number" step="0.1" value="${currentScale}" class="w-full bg-transparent text-xs font-black text-emerald-300 focus:outline-none mt-0.5" />
+                <div class="bg-slate-900/90 border border-emerald-500/35 rounded-xl p-2 space-y-1">
+                  <label for="bio-current-weight-inp" class="block text-xs font-bold uppercase text-emerald-300">Current (${unitPref})</label>
+                  <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-emerald-500/45 rounded-xl p-1">
+                    <button type="button" data-bio-step-target="bio-current-weight-inp" data-bio-delta="-0.5" aria-label="Decrease current weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
+                    <input id="bio-current-weight-inp" type="number" step="0.1" value="${currentScale}" class="w-full min-w-0 bg-transparent text-center text-sm font-black text-emerald-300 focus:outline-none" />
+                    <button type="button" data-bio-step-target="bio-current-weight-inp" data-bio-delta="0.5" aria-label="Increase current weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-sm font-extrabold">+</button>
+                  </div>
                 </div>
-                <div class="bg-slate-900/90 border border-sky-500/35 rounded-lg p-2">
-                  <label for="bio-target-weight-inp" class="block text-[0.625rem] font-bold uppercase text-sky-300">Target (${unitPref})</label>
-                  <input id="bio-target-weight-inp" type="number" step="0.1" value="${targetW}" class="w-full bg-transparent text-xs font-black text-sky-300 focus:outline-none mt-0.5" />
+                <div class="bg-slate-900/90 border border-sky-500/35 rounded-xl p-2 space-y-1">
+                  <label for="bio-target-weight-inp" class="block text-xs font-bold uppercase text-sky-300">Target (${unitPref})</label>
+                  <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-sky-500/45 rounded-xl p-1">
+                    <button type="button" data-bio-step-target="bio-target-weight-inp" data-bio-delta="-0.5" aria-label="Decrease target weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
+                    <input id="bio-target-weight-inp" type="number" step="0.1" value="${targetW}" class="w-full min-w-0 bg-transparent text-center text-sm font-black text-sky-300 focus:outline-none" />
+                    <button type="button" data-bio-step-target="bio-target-weight-inp" data-bio-delta="0.5" aria-label="Increase target weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-sm font-extrabold">+</button>
+                  </div>
                 </div>
               </div>
 
-              <div class="grid grid-cols-2 gap-1.5">
-                <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
-                  <label for="bio-height-cm-inp" class="block text-[0.625rem] font-bold uppercase text-slate-400">Height (CM)</label>
-                  <input id="bio-height-cm-inp" type="number" step="1" min="120" max="230" value="${heightCm}" class="w-full bg-transparent text-xs font-extrabold text-white focus:outline-none mt-0.5" />
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2 space-y-1">
+                  <label for="bio-height-cm-inp" class="block text-xs font-bold uppercase text-slate-200">Height (CM)</label>
+                  <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
+                    <button type="button" data-bio-step-target="bio-height-cm-inp" data-bio-delta="-1" data-bio-min="120" data-bio-max="230" aria-label="Decrease height in centimeters" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
+                    <input id="bio-height-cm-inp" type="number" step="1" min="120" max="230" value="${heightCm}" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white focus:outline-none" />
+                    <button type="button" data-bio-step-target="bio-height-cm-inp" data-bio-delta="1" data-bio-min="120" data-bio-max="230" aria-label="Increase height in centimeters" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-sm font-extrabold">+</button>
+                  </div>
                 </div>
-                <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
-                  <label for="bio-goal-type-select" class="block text-[0.625rem] font-bold uppercase text-slate-400">Goal Phase</label>
-                  <select id="bio-goal-type-select" class="w-full bg-slate-900 text-xs font-extrabold text-white focus:outline-none mt-0.5">
+                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2 space-y-1">
+                  <label for="bio-goal-type-select" class="block text-xs font-bold uppercase text-slate-200">Goal Phase</label>
+                  <select id="bio-goal-type-select" class="min-h-[48px] w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 text-xs font-extrabold text-white focus:outline-none">
                     <option value="Recomp / Lean Mass" ${goalType === 'Recomp / Lean Mass' ? 'selected' : ''}>Recomp / Lean Mass</option>
                     <option value="Cut / Fat Loss" ${goalType === 'Cut / Fat Loss' ? 'selected' : ''}>Cut / Fat Loss</option>
                     <option value="Lean Bulk" ${goalType === 'Lean Bulk' ? 'selected' : ''}>Lean Bulk</option>
                   </select>
                 </div>
               </div>
-              <button type="button" id="bio-save-profile-btn" class="w-full py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-extrabold text-[0.6875rem] transition">
+              <button type="button" id="bio-save-profile-btn" class="min-h-[48px] w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-extrabold text-xs transition">
                 ✓ Save Biometric Targets
               </button>
             </div>
@@ -32768,28 +33183,32 @@
             <div class="bg-slate-950 border border-emerald-500/35 rounded-xl p-3 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
                 <div>
-                  <span class="text-[0.625rem] font-extrabold uppercase tracking-wider text-emerald-400">Scale Weight vs. 7-Day Trend Weight</span>
+                  <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">Scale Weight vs. 7-Day Trend Weight</span>
                   <div class="text-xs font-extrabold text-white mt-0.5">MacroFactor Exponential Moving Average</div>
                 </div>
                 <div class="text-right">
-                  <div class="text-[0.6875rem] font-black text-sky-300">● Scale: ${currentScale} ${unitPref}</div>
-                  <div class="text-[0.6875rem] font-black text-emerald-300">━ 7d Trend: ${currentTrend} ${unitPref}</div>
+                  <div class="text-xs font-black text-sky-300">● Scale: ${currentScale} ${unitPref}</div>
+                  <div class="text-xs font-black text-emerald-300">━ 7d Trend: ${currentTrend} ${unitPref}</div>
                 </div>
               </div>
 
               ${svgChartHtml}
 
-              <div class="grid grid-cols-12 gap-1.5 items-end pt-1">
-                <div class="col-span-4">
-                  <label for="weight-log-date-inp" class="block text-[0.625rem] font-bold uppercase text-slate-400 mb-0.5">Date</label>
-                  <input id="weight-log-date-inp" type="date" value="${todayIso}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[0.6875rem] font-bold text-white" />
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end pt-1">
+                <div class="sm:col-span-4 space-y-1">
+                  <label for="weight-log-date-inp" class="block text-xs font-bold uppercase text-slate-200">Date</label>
+                  <input id="weight-log-date-inp" type="date" value="${todayIso}" class="min-h-[48px] w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white" />
                 </div>
-                <div class="col-span-3">
-                  <label for="weight-log-val-inp" class="block text-[0.625rem] font-bold uppercase text-slate-400 mb-0.5">Weight (${unitPref})</label>
-                  <input id="weight-log-val-inp" type="number" step="0.1" value="${currentScale}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[0.6875rem] font-extrabold text-white" />
+                <div class="sm:col-span-5 space-y-1">
+                  <label for="weight-log-val-inp" class="block text-xs font-bold uppercase text-slate-200">Weight (${unitPref})</label>
+                  <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-900 border border-slate-700 rounded-xl p-1">
+                    <button type="button" data-bio-step-target="weight-log-val-inp" data-bio-delta="-0.5" aria-label="Decrease weigh-in weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
+                    <input id="weight-log-val-inp" type="number" step="0.1" value="${currentScale}" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white focus:outline-none" />
+                    <button type="button" data-bio-step-target="weight-log-val-inp" data-bio-delta="0.5" aria-label="Increase weigh-in weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-sm font-extrabold">+</button>
+                  </div>
                 </div>
-                <div class="col-span-5">
-                  <button type="button" id="weight-log-add-btn" class="w-full py-1.5 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[0.6875rem] transition">
+                <div class="sm:col-span-3">
+                  <button type="button" id="weight-log-add-btn" class="min-h-[48px] w-full py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition">
                     + Log Weigh-In
                   </button>
                 </div>
@@ -32873,6 +33292,20 @@
         `;
 
         // Bind events inside Body & Photos tab
+        profBodyPhotosWrap.querySelectorAll('.bio-num-step-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const targetId = btn.getAttribute('data-bio-step-target');
+            const delta = parseFloat(btn.getAttribute('data-bio-delta') || '0');
+            const minBound = parseFloat(btn.getAttribute('data-bio-min') || '1');
+            const maxBound = parseFloat(btn.getAttribute('data-bio-max') || '999');
+            const inp = targetId ? document.getElementById(targetId) : null;
+            if (!inp || !Number.isFinite(delta)) return;
+            const cur = parseFloat(inp.value) || 0;
+            const rawNext = cur + delta;
+            const clamped = Math.max(minBound, Math.min(maxBound, Math.round(rawNext * 10) / 10));
+            inp.value = String(clamped);
+          });
+        });
         const heightToggleBtn = document.getElementById('bio-height-unit-toggle-btn');
         if (heightToggleBtn) {
           heightToggleBtn.addEventListener('click', () => {
@@ -34867,24 +35300,38 @@
     <div class="rounded-2xl max-w-sm w-full p-4 space-y-4 shadow-2xl border border-slate-700" style="background: #0f172a; color: #f8fafc; letter-spacing: 0.02em; line-height: 1.5; font-family: system-ui, sans-serif;">
       <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
         <h3 id="gym-locker-modal-title" class="text-base font-extrabold text-slate-50">🔒 Gym Locker Memory</h3>
-        <button type="button" id="gym-locker-close-btn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0" aria-label="Close locker modal">✕</button>
+        <button type="button" id="gym-locker-close-btn" class="min-h-[48px] min-w-[48px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-extrabold shrink-0" aria-label="Close locker modal">✕</button>
       </div>
 
       <div class="space-y-3">
         <div>
           <label for="gym-locker-pin-input" class="block text-xs font-extrabold text-slate-200 mb-1.5">Locker Number:</label>
-          <input
-            type="text"
-            id="gym-locker-pin-input"
-            inputmode="text"
-            maxlength="16"
-            placeholder="e.g., 159"
-            class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2.5 text-sm font-bold text-slate-50 placeholder-slate-300 focus:outline-none focus:border-cyan-400"
-          />
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              id="gym-locker-step-minus"
+              aria-label="Decrease locker number by 1"
+              class="min-h-[48px] min-w-[48px] shrink-0 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-base font-extrabold transition"
+            >−</button>
+            <input
+              type="text"
+              id="gym-locker-pin-input"
+              inputmode="numeric"
+              maxlength="16"
+              placeholder="e.g., 159"
+              class="min-h-[48px] flex-1 rounded-xl bg-slate-900 border border-slate-600 px-3 py-2.5 text-center text-base font-extrabold text-slate-50 placeholder-slate-300 focus:outline-none focus:border-cyan-400"
+            />
+            <button
+              type="button"
+              id="gym-locker-step-plus"
+              aria-label="Increase locker number by 1"
+              class="min-h-[48px] min-w-[48px] shrink-0 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-200 text-base font-extrabold transition"
+            >+</button>
+          </div>
         </div>
 
         <div class="space-y-2">
-          <label class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition">
+          <label class="min-h-[48px] w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition">
             <span>📷 Snap Photo</span>
             <input type="file" id="gym-locker-photo-input" accept="image/*" capture="environment" class="hidden" />
           </label>
@@ -34893,26 +35340,26 @@
             <img id="gym-locker-photo-preview-img" alt="Gym locker photo preview" class="w-14 h-14 rounded-lg object-cover border border-slate-700 shrink-0" />
             <div class="min-w-0 flex-1">
               <div class="text-xs font-bold text-emerald-300">Locker Photo Saved</div>
-              <button type="button" id="gym-locker-remove-photo-btn" class="mt-1 text-[0.6875rem] font-bold text-rose-300 hover:text-rose-200 underline">Remove Photo</button>
+              <button type="button" id="gym-locker-remove-photo-btn" class="mt-1 min-h-[44px] px-2 text-xs font-bold text-rose-300 hover:text-rose-200 underline">Remove Photo</button>
             </div>
           </div>
         </div>
 
-        <p class="text-[0.6875rem] text-slate-400">Auto-clears silently when you finish your workout or finish the week.</p>
+        <p class="text-xs text-slate-200">Auto-clears silently when you finish your workout or finish the week.</p>
       </div>
 
       <div class="grid grid-cols-2 gap-2.5" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;">
         <button
           type="button"
           id="gym-locker-clear-btn"
-          class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition"
+          class="min-h-[48px] w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition"
         >
           Clear Locker
         </button>
         <button
           type="button"
           id="gym-locker-save-btn"
-          class="w-full py-2.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold shadow-md transition"
+          class="min-h-[48px] w-full py-2.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold shadow-md transition"
         >
           Save Locker
         </button>
@@ -35104,7 +35551,7 @@
               <input id="lead-phone-input" type="hidden" value="" />
             </div>
 
-            <button type="button" id="submit-smart-login-btn" class="w-full min-h-[44px] py-2 px-4 rounded-xl border border-green-500 bg-green-700 hover:bg-green-800 text-white font-extrabold text-xs shadow transition">
+            <button type="button" id="submit-smart-login-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl border border-green-500 bg-green-700 hover:bg-green-800 text-white font-extrabold text-xs shadow transition">
               Log In →
             </button>
 

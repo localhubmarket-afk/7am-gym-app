@@ -120,7 +120,7 @@ export const SwapIngredientModal: React.FC<SwapIngredientModalProps> = ({
               className="w-12 h-12 rounded-xl border border-slate-700 object-cover shrink-0 bg-slate-900"
             />
             <div className="min-w-0 flex-1">
-              <div className="text-[0.6875rem] font-extrabold uppercase tracking-wider text-slate-400">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
                 Right Now
               </div>
               <div className="text-sm font-bold text-white leading-snug break-words">

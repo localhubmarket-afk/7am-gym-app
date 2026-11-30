@@ -191,7 +191,7 @@ export const VoiceToLogPanel: React.FC<VoiceToLogPanelProps> = ({
           aria-live="polite"
           className="mt-2.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
         >
-          <span className="font-bold text-slate-400">Heard: </span>
+          <span className="font-bold text-slate-200">Heard: </span>
           <span className="font-semibold text-white">&ldquo;{liveTranscript}&rdquo;</span>
         </div>
       )}
