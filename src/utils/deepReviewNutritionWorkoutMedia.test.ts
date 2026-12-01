@@ -119,7 +119,7 @@ test('Action 1: computeGoalAlignedMacroState recalculates targets & remaining ma
 test('Action 1: 2026 sports science protein timing copy passes ELI12 readability and avoids 30-min anabolic urgency myth', () => {
   assert.equal(validateProteinTiming2026Copy(), true);
   assert.match(PROTEIN_TIMING_2026_GUIDANCE.shortSummary, /1\.6 to 2\.2g/i);
-  assert.match(PROTEIN_TIMING_2026_GUIDANCE.bullets.join(' '), /4 to 6 hours/i);
+  assert.match(PROTEIN_TIMING_2026_GUIDANCE.bullets.join(' '), /4 to 6 hours?/i);
   assert.match(PROTEIN_TIMING_2026_GUIDANCE.bullets.join(' '), /casein/i);
 });
 
@@ -304,12 +304,13 @@ test('Integration wiring & Zero Feature Deletion checks in index.html, accessibi
 
   // Action 4 hooks
   assert.match(html, /evaluateFinalDayWeekMomentum/);
-  assert.match(html, /start-next-week-eow-btn/);
+  assert.match(html, /id="unlock-start-next-week-btn"/);
+  assert.match(html, /id="congrats-banner-start-next-week-btn"/);
 
   // Zero Feature Deletion checks (existing tools intact)
   assert.match(html, /id="pinned-pullups-gym-hub"/);
-  assert.match(html, /id="day-management-interception-bar"/);
-  assert.match(html, /id="warmup-routine-card"/);
+  assert.match(html, /id="day-management-interception-panel"/);
+  assert.match(html, /STEP 1 · Warm-Up/);
   assert.match(html, /id="batch-recipe-cards-container"/);
 
   // CSS & SW checks

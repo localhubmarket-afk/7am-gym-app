@@ -24401,12 +24401,12 @@
       container.querySelectorAll('.open-custom-video-form-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
-          const exId = btn.getAttribute('data-custom-video-toggle');
-          if (!exId) return;
+          const baseExKey = btn.getAttribute('data-open-custom-video-ex');
+          if (!baseExKey) return;
           if (!state.openCustomVideoFormByEx || typeof state.openCustomVideoFormByEx !== 'object') {
             state.openCustomVideoFormByEx = {};
           }
-          state.openCustomVideoFormByEx[exId] = !state.openCustomVideoFormByEx[exId];
+          state.openCustomVideoFormByEx[baseExKey] = !Boolean(state.openCustomVideoFormByEx[baseExKey]);
           saveState();
           renderPullupView();
           renderWorkoutView();
@@ -24416,9 +24416,9 @@
       container.querySelectorAll('.save-custom-video-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
-          const exId = btn.getAttribute('data-save-custom-video');
-          if (!exId) return;
-          const inp = container.querySelector(`.custom-video-url-input[data-custom-video-ex="${exId}"]`);
+          const baseExKey = btn.getAttribute('data-save-custom-video-ex');
+          if (!baseExKey) return;
+          const inp = container.querySelector(`input[data-custom-video-input="${baseExKey}"]`);
           const rawUrl = inp ? String(inp.value || '').trim() : '';
           if (!rawUrl) {
             showToast('Paste a YouTube link first, or tap Use Default Loop.');
@@ -24432,8 +24432,8 @@
           }
           if (!state.customVideoUrlByEx || typeof state.customVideoUrlByEx !== 'object') state.customVideoUrlByEx = {};
           if (!state.openCustomVideoFormByEx || typeof state.openCustomVideoFormByEx !== 'object') state.openCustomVideoFormByEx = {};
-          state.customVideoUrlByEx[exId] = rawUrl;
-          state.openCustomVideoFormByEx[exId] = false;
+          state.customVideoUrlByEx[baseExKey] = rawUrl;
+          state.openCustomVideoFormByEx[baseExKey] = false;
           saveState();
           renderPullupView();
           renderWorkoutView();
@@ -24444,13 +24444,13 @@
       container.querySelectorAll('.clear-custom-video-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
-          const exId = btn.getAttribute('data-clear-custom-video');
-          if (!exId) return;
+          const baseExKey = btn.getAttribute('data-clear-custom-video-ex');
+          if (!baseExKey) return;
           if (state.customVideoUrlByEx && typeof state.customVideoUrlByEx === 'object') {
-            delete state.customVideoUrlByEx[exId];
+            delete state.customVideoUrlByEx[baseExKey];
           }
           if (state.openCustomVideoFormByEx && typeof state.openCustomVideoFormByEx === 'object') {
-            state.openCustomVideoFormByEx[exId] = false;
+            state.openCustomVideoFormByEx[baseExKey] = false;
           }
           saveState();
           renderPullupView();
@@ -34780,7 +34780,7 @@
         modalOpenPostMealBtn.addEventListener('click', () => {
           if (workoutCompleteModal) workoutCompleteModal.classList.add('hidden');
           switchTab('vegan');
-          showToast(' Opened Post-Workout Fuel & Anabolic Window!');
+          showToast('Opened Post-Workout Fuel (4–6 Hour Protein Window)!');
         });
       }
 

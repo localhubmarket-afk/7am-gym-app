@@ -260,8 +260,8 @@ export const PROTEIN_TIMING_2026_GUIDANCE = {
   shortSummary:
     'Hitting your total daily protein goal (1.6 to 2.2g per kg across 3 to 5 meals) drives muscle growth. There is no 30-minute rush.',
   bullets: [
-    'Daily total comes first: aim for 1.6 to 2.2g of protein per kg of body weight spread across 3 to 5 meals.',
-    'Wide 4 to 6 hour window: your muscles stay ready to use protein for 4 to 6 hours around your workout, not just 30 minutes.',
+    'Daily total comes first: aim for 1.6 to 2.2g of protein per kg of body weight across 3 to 5 meals.',
+    'Wide 4 to 6 hour window: your muscles stay ready for protein for hours around your workout. There is no 30-minute rush.',
     'Steady fuel helps: pre-workout protein and bedtime slow protein (like casein or an evening shake with peanut butter) support overnight repair.'
   ],
   postWorkoutTip:
@@ -550,7 +550,7 @@ export function inferMovementLoopKey(
   if (/\b(squat|deadlift|rdl|lunge|leg\s*press|hip\s*thrust|calf|hamstring|leg\s*curl)\b/i.test(txt)) {
     return 'squat';
   }
-  if (/\b(pull[- ]?up|chin[- ]?up|pulldown|row|face\s*pull)\b/i.test(txt)) {
+  if (/\b(pull[- ]?ups?|chin[- ]?ups?|pulldowns?|rows?|face\s*pulls?)\b/i.test(txt)) {
     return 'pull';
   }
   if (/\b(bench|ohp|overhead\s*press|shoulder\s*press|chest\s*press|dip|push[- ]?up|incline)\b/i.test(txt)) {
