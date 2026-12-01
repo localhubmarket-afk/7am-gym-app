@@ -536,6 +536,28 @@ import {
   transitionStateToNextWeekDayOne,
   verifyEndOfWeekTransitionAccessibilityAndCopy
 } from './utils/endOfWeekTransitionUx';
+import {
+  FRESH_SIDE_SALAD_CATALOG,
+  GYM_LOCATION_PRESETS,
+  PROTEIN_TIMING_2026_GUIDANCE,
+  STANDARDIZED_LOCAL_LOOP_DEMOS,
+  buildLocationScopedExerciseId,
+  computeExerciseCompletionVolumeSummary,
+  computeGoalAlignedMacroState,
+  convertWeightSmartWholeKg,
+  createLocationTaggedExerciseDuplicate,
+  evaluateFinalDayWeekMomentum,
+  extractYouTubeVideoId,
+  formatExerciseNameWithLocation,
+  getFourDayBatchPrepCycleStatus,
+  getSideSaladsForCategory,
+  inferMovementLoopKey,
+  isStackBasedExercise,
+  normalizeGymLocationSlug,
+  resolveDefaultSaladCategoryForDiet,
+  resolveExerciseMediaPresentation,
+  validateProteinTiming2026Copy
+} from './utils/deepReviewNutritionWorkoutMedia';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -1755,6 +1777,26 @@ declare global {
     evaluateEndOfWeekCompletion?: typeof evaluateEndOfWeekCompletion;
     transitionStateToNextWeekDayOne?: typeof transitionStateToNextWeekDayOne;
     verifyEndOfWeekTransitionAccessibilityAndCopy?: typeof verifyEndOfWeekTransitionAccessibilityAndCopy;
+    FRESH_SIDE_SALAD_CATALOG?: typeof FRESH_SIDE_SALAD_CATALOG;
+    GYM_LOCATION_PRESETS?: typeof GYM_LOCATION_PRESETS;
+    PROTEIN_TIMING_2026_GUIDANCE?: typeof PROTEIN_TIMING_2026_GUIDANCE;
+    STANDARDIZED_LOCAL_LOOP_DEMOS?: typeof STANDARDIZED_LOCAL_LOOP_DEMOS;
+    buildLocationScopedExerciseId?: typeof buildLocationScopedExerciseId;
+    computeExerciseCompletionVolumeSummary?: typeof computeExerciseCompletionVolumeSummary;
+    computeGoalAlignedMacroState?: typeof computeGoalAlignedMacroState;
+    convertWeightSmartWholeKg?: typeof convertWeightSmartWholeKg;
+    createLocationTaggedExerciseDuplicate?: typeof createLocationTaggedExerciseDuplicate;
+    evaluateFinalDayWeekMomentum?: typeof evaluateFinalDayWeekMomentum;
+    extractYouTubeVideoId?: typeof extractYouTubeVideoId;
+    formatExerciseNameWithLocation?: typeof formatExerciseNameWithLocation;
+    getFourDayBatchPrepCycleStatus?: typeof getFourDayBatchPrepCycleStatus;
+    getSideSaladsForCategory?: typeof getSideSaladsForCategory;
+    inferMovementLoopKey?: typeof inferMovementLoopKey;
+    isStackBasedExercise?: typeof isStackBasedExercise;
+    normalizeGymLocationSlug?: typeof normalizeGymLocationSlug;
+    resolveDefaultSaladCategoryForDiet?: typeof resolveDefaultSaladCategoryForDiet;
+    resolveExerciseMediaPresentation?: typeof resolveExerciseMediaPresentation;
+    validateProteinTiming2026Copy?: typeof validateProteinTiming2026Copy;
   }
 }
 
@@ -2188,5 +2230,25 @@ if (typeof window !== 'undefined') {
   window.evaluateEndOfWeekCompletion = evaluateEndOfWeekCompletion;
   window.transitionStateToNextWeekDayOne = transitionStateToNextWeekDayOne;
   window.verifyEndOfWeekTransitionAccessibilityAndCopy = verifyEndOfWeekTransitionAccessibilityAndCopy;
+  window.FRESH_SIDE_SALAD_CATALOG = FRESH_SIDE_SALAD_CATALOG;
+  window.GYM_LOCATION_PRESETS = GYM_LOCATION_PRESETS;
+  window.PROTEIN_TIMING_2026_GUIDANCE = PROTEIN_TIMING_2026_GUIDANCE;
+  window.STANDARDIZED_LOCAL_LOOP_DEMOS = STANDARDIZED_LOCAL_LOOP_DEMOS;
+  window.buildLocationScopedExerciseId = buildLocationScopedExerciseId;
+  window.computeExerciseCompletionVolumeSummary = computeExerciseCompletionVolumeSummary;
+  window.computeGoalAlignedMacroState = computeGoalAlignedMacroState;
+  window.convertWeightSmartWholeKg = convertWeightSmartWholeKg;
+  window.createLocationTaggedExerciseDuplicate = createLocationTaggedExerciseDuplicate;
+  window.evaluateFinalDayWeekMomentum = evaluateFinalDayWeekMomentum;
+  window.extractYouTubeVideoId = extractYouTubeVideoId;
+  window.formatExerciseNameWithLocation = formatExerciseNameWithLocation;
+  window.getFourDayBatchPrepCycleStatus = getFourDayBatchPrepCycleStatus;
+  window.getSideSaladsForCategory = getSideSaladsForCategory;
+  window.inferMovementLoopKey = inferMovementLoopKey;
+  window.isStackBasedExercise = isStackBasedExercise;
+  window.normalizeGymLocationSlug = normalizeGymLocationSlug;
+  window.resolveDefaultSaladCategoryForDiet = resolveDefaultSaladCategoryForDiet;
+  window.resolveExerciseMediaPresentation = resolveExerciseMediaPresentation;
+  window.validateProteinTiming2026Copy = validateProteinTiming2026Copy;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

@@ -19,7 +19,12 @@ const APP_SHELL_ASSETS = [
   '/assets/machines/seated-leg-press-curl.jpg',
   '/assets/machines/chest-shoulder-press.jpg',
   '/assets/machines/pullup-bar-station.jpg',
-  '/assets/machines/resistance-bands.jpg'
+  '/assets/machines/resistance-bands.jpg',
+  '/assets/demos/push-press-loop.gif',
+  '/assets/demos/pull-row-loop.gif',
+  '/assets/demos/squat-hinge-loop.gif',
+  '/assets/demos/isolation-core-loop.gif',
+  '/assets/demos/cardio-stride-loop.gif'
 ];
 
 function openOutboxDatabase() {
