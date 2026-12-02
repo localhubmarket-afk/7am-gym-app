@@ -597,6 +597,14 @@ import {
   skipUnilateralHoldSwitchPhase,
   validatePostSetAndHoldEli12Copy
 } from './utils/postSetProgressionAndUnilateralHold';
+import {
+  MOVEMENT_FAMILY_PALETTES,
+  buildWeeklyWrapUpSummary,
+  getMovementFamilyIconSvg,
+  resolveExerciseVisualProfile,
+  validateCardAndWrapUpEli12Copy,
+  verifyMovementFamilyWcagContrast
+} from './utils/cardDifferentiationAndWeekWrapUp';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -1871,6 +1879,12 @@ declare global {
     revertPostSetWeightAdjustment?: typeof revertPostSetWeightAdjustment;
     skipUnilateralHoldSwitchPhase?: typeof skipUnilateralHoldSwitchPhase;
     validatePostSetAndHoldEli12Copy?: typeof validatePostSetAndHoldEli12Copy;
+    MOVEMENT_FAMILY_PALETTES?: typeof MOVEMENT_FAMILY_PALETTES;
+    buildWeeklyWrapUpSummary?: typeof buildWeeklyWrapUpSummary;
+    getMovementFamilyIconSvg?: typeof getMovementFamilyIconSvg;
+    resolveExerciseVisualProfile?: typeof resolveExerciseVisualProfile;
+    validateCardAndWrapUpEli12Copy?: typeof validateCardAndWrapUpEli12Copy;
+    verifyMovementFamilyWcagContrast?: typeof verifyMovementFamilyWcagContrast;
   }
 }
 
@@ -2359,5 +2373,11 @@ if (typeof window !== 'undefined') {
   window.revertPostSetWeightAdjustment = revertPostSetWeightAdjustment;
   window.skipUnilateralHoldSwitchPhase = skipUnilateralHoldSwitchPhase;
   window.validatePostSetAndHoldEli12Copy = validatePostSetAndHoldEli12Copy;
+  window.MOVEMENT_FAMILY_PALETTES = MOVEMENT_FAMILY_PALETTES;
+  window.buildWeeklyWrapUpSummary = buildWeeklyWrapUpSummary;
+  window.getMovementFamilyIconSvg = getMovementFamilyIconSvg;
+  window.resolveExerciseVisualProfile = resolveExerciseVisualProfile;
+  window.validateCardAndWrapUpEli12Copy = validateCardAndWrapUpEli12Copy;
+  window.verifyMovementFamilyWcagContrast = verifyMovementFamilyWcagContrast;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

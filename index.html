@@ -2638,6 +2638,7 @@
       manualOverrideRepNudgeByKey: {},
       personalRecords1RM: [],
       unilateralLeftDoneByKey: {},
+      weekWrapUpShownByWeek: {},
       defaultAllHidden: true,
       smartLoginPromptShown: true,
       francoisWeek1RestoredV2: true,
@@ -3006,6 +3007,9 @@
       }
       if (!merged.unilateralLeftDoneByKey || typeof merged.unilateralLeftDoneByKey !== 'object') {
         merged.unilateralLeftDoneByKey = {};
+      }
+      if (!merged.weekWrapUpShownByWeek || typeof merged.weekWrapUpShownByWeek !== 'object') {
+        merged.weekWrapUpShownByWeek = {};
       }
       if (merged.restDayCarbMode !== 'reduce_20' && merged.restDayCarbMode !== 'match') {
         merged.restDayCarbMode = 'match';
@@ -14283,6 +14287,9 @@
       renderPullupView();
       renderVeganView();
 
+      if (typeof closeWeeklyWrapUpModal === 'function') {
+        closeWeeklyWrapUpModal();
+      }
       if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
@@ -14294,6 +14301,252 @@
       return nextW;
     }
     window.startNextWeekSeamlessMomentumTransition = startNextWeekSeamlessMomentumTransition;
+
+    function escapeHtml(rawVal) {
+      return String(rawVal == null ? '' : rawVal)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function buildExerciseNamesLookupForWrapUp() {
+      const lookup = {};
+      if (typeof DAYS_SCHEDULE !== 'undefined' && Array.isArray(DAYS_SCHEDULE)) {
+        DAYS_SCHEDULE.forEach(d => {
+          (d && Array.isArray(d.exercises) ? d.exercises : []).forEach(ex => {
+            if (ex && ex.id && ex.name) lookup[ex.id] = ex.name;
+          });
+        });
+      }
+      return lookup;
+    }
+
+    function computeActiveWeekWrapUpSummary(week, sevenDayStatuses) {
+      const safeWeek = Math.max(1, Math.floor(Number(week) || 1));
+      const nextW = safeWeek + 1;
+      const statuses = Array.isArray(sevenDayStatuses)
+        ? sevenDayStatuses
+        : [0, 1, 2, 3, 4, 5, 6].map(dIdx => {
+            const dProg = getDayCompletionStatus(safeWeek, dIdx);
+            const dAssign = getDayAssignment(safeWeek, dIdx);
+            return { dayIdx: dIdx, isRestDay: Boolean(dAssign && dAssign.isRestDay), status: dProg.status };
+          });
+      let nextWeekDay1Title = 'Upper Body 1 • Push & Pull';
+      try {
+        const nextDay1Assign = getDayAssignment(nextW, 0);
+        if (nextDay1Assign && !nextDay1Assign.isRestDay && typeof nextDay1Assign.templateSlot === 'number' && typeof DAYS_SCHEDULE !== 'undefined' && DAYS_SCHEDULE[nextDay1Assign.templateSlot]) {
+          nextWeekDay1Title = DAYS_SCHEDULE[nextDay1Assign.templateSlot].title || nextWeekDay1Title;
+        }
+      } catch (_err) {}
+
+      if (typeof window.buildWeeklyWrapUpSummary === 'function') {
+        return window.buildWeeklyWrapUpSummary({
+          activeWeek: safeWeek,
+          workoutLogs: state.workoutLogs || {},
+          rirFeedbackBySession: state.rirFeedbackBySession || {},
+          personalRecords1RM: state.personalRecords1RM || [],
+          dayStatuses: statuses,
+          preferredUnit: state.weightUnit === 'kg' ? 'kg' : 'lbs',
+          nextWeekDay1Title,
+          exerciseNamesById: buildExerciseNamesLookupForWrapUp(),
+          cableLogModeByEx: state.cableLogModeByEx || {}
+        });
+      }
+
+      const doneDays = statuses.filter(d => d && d.status === 'complete').length;
+      return {
+        activeWeek: safeWeek,
+        nextWeek: nextW,
+        completedDaysCount: doneDays,
+        allSevenDaysComplete: doneDays === 7,
+        totalCompletedSets: 0,
+        totalVolume: 0,
+        formattedVolume: '0 sets',
+        previousWeekVolume: 0,
+        volumeDeltaPct: null,
+        volumeDeltaLabel: 'Baseline week locked in',
+        unitLabel: state.weightUnit === 'kg' ? 'kg' : 'lbs',
+        newPrsCount: 0,
+        topPrLabel: 'Ready for next week',
+        topLiftHighlight: 'Great consistency',
+        nextWeekRirBumps: [],
+        rirBumpsCount: 0,
+        nextWeekDay1Preview: `Next up: Week ${nextW} · Day 1 — ${nextWeekDay1Title}`,
+        headline: `Congrats! You Finished Week ${safeWeek}!`,
+        subheadline: `Week ${nextW} is lined up and ready for Day 1.`,
+        inlineProofLine: `Week ${nextW} Day 1 ready`,
+        primaryCtaLabel: `Start Week ${nextW} (Day 1) →`,
+        secondaryCtaLabel: `Stay in Week ${safeWeek}`
+      };
+    }
+
+    function closeWeeklyWrapUpModal() {
+      const existing = document.getElementById('weekly-wrapup-celebration-modal');
+      if (existing) existing.remove();
+      if (window.__weekWrapUpEscHandler) {
+        document.removeEventListener('keydown', window.__weekWrapUpEscHandler);
+        window.__weekWrapUpEscHandler = null;
+      }
+    }
+    window.closeWeeklyWrapUpModal = closeWeeklyWrapUpModal;
+
+    function openWeeklyWrapUpModal(summaryOrWeek) {
+      const summary = (summaryOrWeek && typeof summaryOrWeek === 'object' && summaryOrWeek.activeWeek)
+        ? summaryOrWeek
+        : computeActiveWeekWrapUpSummary(Number(summaryOrWeek) || state.selectedWeek || 1);
+
+      closeWeeklyWrapUpModal();
+
+      const backdrop = document.createElement('div');
+      backdrop.id = 'weekly-wrapup-celebration-modal';
+      backdrop.className = 'week-wrapup-modal-backdrop';
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+      backdrop.setAttribute('aria-labelledby', 'weekly-wrapup-modal-title');
+      backdrop.setAttribute('data-testid', 'weekly-wrapup-modal');
+
+      const bumpsHtml = Array.isArray(summary.nextWeekRirBumps) && summary.nextWeekRirBumps.length > 0
+        ? `<ul class="space-y-1.5 mt-2">
+            ${summary.nextWeekRirBumps.map(b => `
+              <li class="flex items-start gap-2 text-xs sm:text-sm font-bold leading-snug">
+                <span aria-hidden="true" class="${b.direction === 'up' ? 'text-emerald-400' : 'text-amber-300'} font-black">${b.direction === 'up' ? '↑' : '↓'}</span>
+                <span class="font-mono tabular-nums">${escapeHtml(b.displayLine)}</span>
+              </li>
+            `).join('')}
+          </ul>`
+        : `<p class="text-xs sm:text-sm font-semibold mt-1.5 opacity-95">Your weights from Week ${summary.activeWeek} carry over cleanly into Week ${summary.nextWeek}. Tap how hard each set feels next week to auto-bump your loads.</p>`;
+
+      backdrop.innerHTML = `
+        <div class="week-wrapup-modal-card space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="space-y-1">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold uppercase tracking-wide">
+                ★ Week ${summary.activeWeek} Complete · ${summary.completedDaysCount}/7 Days
+              </span>
+              <h2 id="weekly-wrapup-modal-title" class="text-lg sm:text-2xl font-extrabold leading-tight pt-0.5">
+                ${escapeHtml(summary.headline)}
+              </h2>
+            </div>
+            <button
+              type="button"
+              id="weekly-wrapup-close-x-btn"
+              aria-label="Close Week ${summary.activeWeek} wrap-up"
+              class="week-wrapup-secondary-btn px-3 py-2 text-sm leading-none shrink-0"
+            >✕</button>
+          </div>
+
+          <p class="text-xs sm:text-sm font-medium leading-relaxed opacity-95">
+            ${escapeHtml(summary.subheadline)}
+          </p>
+
+          <!-- 3-Tile Proof Grid (Volume, 1RM PRs / Sets Done, Next Week) -->
+          <div class="grid grid-cols-3 gap-2">
+            <div class="week-wrapup-proof-tile space-y-0.5">
+              <div class="text-[0.6875rem] font-extrabold uppercase tracking-wide opacity-80">Volume</div>
+              <div class="text-sm sm:text-base font-extrabold font-mono tabular-nums leading-tight" data-testid="wrapup-total-volume">${escapeHtml(summary.formattedVolume)}</div>
+              <div class="text-[0.6875rem] font-bold opacity-85 leading-snug">${escapeHtml(summary.volumeDeltaLabel)}</div>
+            </div>
+            <div class="week-wrapup-proof-tile space-y-0.5">
+              <div class="text-[0.6875rem] font-extrabold uppercase tracking-wide opacity-80">${summary.newPrsCount > 0 ? 'New PRs' : 'Sets Done'}</div>
+              <div class="text-sm sm:text-base font-extrabold font-mono tabular-nums leading-tight" data-testid="wrapup-prs-or-sets">${summary.newPrsCount > 0 ? `${summary.newPrsCount} 1RM` : `${summary.totalCompletedSets} Sets`}</div>
+              <div class="text-[0.6875rem] font-bold opacity-85 leading-snug">${summary.newPrsCount > 0 ? 'Logged this week' : `${summary.completedDaysCount} of 7 days`}</div>
+            </div>
+            <div class="week-wrapup-proof-tile space-y-0.5">
+              <div class="text-[0.6875rem] font-extrabold uppercase tracking-wide opacity-80">Next Week</div>
+              <div class="text-sm sm:text-base font-extrabold font-mono tabular-nums leading-tight" data-testid="wrapup-rir-bumps">${summary.rirBumpsCount > 0 ? `${summary.rirBumpsCount} ${summary.rirBumpsCount === 1 ? 'Bump' : 'Bumps'}` : 'Ready'}</div>
+              <div class="text-[0.6875rem] font-bold opacity-85 leading-snug">${summary.rirBumpsCount > 0 ? 'Auto-adjusted' : 'Day 1 preloaded'}</div>
+            </div>
+          </div>
+
+          <!-- Smart Next-Week Handoff Preview -->
+          <div class="week-wrapup-handoff-box space-y-1.5">
+            <div class="text-xs font-extrabold uppercase tracking-wide">
+              Smart Week ${summary.nextWeek} Handoff
+            </div>
+            <p class="text-xs sm:text-sm font-bold leading-snug">
+              ${summary.newPrsCount > 0 ? 'Top PR: ' : 'Top lift: '}<span class="font-mono tabular-nums">${escapeHtml(summary.topPrLabel)}</span>
+            </p>
+            ${bumpsHtml}
+            <p class="text-xs sm:text-sm font-extrabold pt-1.5 border-t border-sky-400/30">
+              ${escapeHtml(summary.nextWeekDay1Preview)}
+            </p>
+          </div>
+
+          <!-- Primary Hero CTA + Calm Secondary Dismiss -->
+          <div class="space-y-2 pt-0.5">
+            <button
+              type="button"
+              id="weekly-wrapup-start-next-week-btn"
+              data-testid="weekly-wrapup-start-next-week-btn"
+              class="end-of-week-momentum-cta-btn min-h-[52px] w-full px-5 py-3.5 flex items-center justify-center gap-2 transition"
+            >
+              <span>${escapeHtml(summary.primaryCtaLabel)}</span>
+            </button>
+            <button
+              type="button"
+              id="weekly-wrapup-stay-btn"
+              data-testid="weekly-wrapup-stay-btn"
+              class="week-wrapup-secondary-btn w-full px-4 py-2.5 text-sm flex items-center justify-center"
+            >
+              ${escapeHtml(summary.secondaryCtaLabel)}
+            </button>
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(backdrop);
+
+      const startBtn = document.getElementById('weekly-wrapup-start-next-week-btn');
+      const stayBtn = document.getElementById('weekly-wrapup-stay-btn');
+      const closeXBtn = document.getElementById('weekly-wrapup-close-x-btn');
+
+      if (startBtn) {
+        startBtn.addEventListener('click', () => {
+          closeWeeklyWrapUpModal();
+          startNextWeekSeamlessMomentumTransition(summary.activeWeek);
+        });
+        if (typeof startBtn.focus === 'function') startBtn.focus({ preventScroll: true });
+      }
+      if (stayBtn) stayBtn.addEventListener('click', closeWeeklyWrapUpModal);
+      if (closeXBtn) closeXBtn.addEventListener('click', closeWeeklyWrapUpModal);
+      backdrop.addEventListener('click', (ev) => {
+        if (ev.target === backdrop) closeWeeklyWrapUpModal();
+      });
+
+      window.__weekWrapUpEscHandler = (ev) => {
+        if (ev.key === 'Escape') closeWeeklyWrapUpModal();
+      };
+      document.addEventListener('keydown', window.__weekWrapUpEscHandler);
+    }
+    window.openWeeklyWrapUpModal = openWeeklyWrapUpModal;
+
+    function maybeAutoOpenWeeklyWrapUpModal(week, dayIdx) {
+      const safeWeek = Math.max(1, Math.floor(Number(week) || 1));
+      const weekKey = String(safeWeek);
+      if (!state.weekWrapUpShownByWeek || typeof state.weekWrapUpShownByWeek !== 'object') {
+        state.weekWrapUpShownByWeek = {};
+      }
+      if (state.weekWrapUpShownByWeek[weekKey]) return false;
+
+      const sevenDayStatuses = [0, 1, 2, 3, 4, 5, 6].map(dIdx => {
+        const dProg = getDayCompletionStatus(safeWeek, dIdx);
+        const dAssign = getDayAssignment(safeWeek, dIdx);
+        return { dayIdx: dIdx, isRestDay: Boolean(dAssign && dAssign.isRestDay), status: dProg.status };
+      });
+      const completedCount = sevenDayStatuses.filter(d => d.status === 'complete').length;
+      const curDayDone = Boolean(sevenDayStatuses[dayIdx] && sevenDayStatuses[dayIdx].status === 'complete');
+      const shouldCelebrate = completedCount === 7 || (dayIdx === 6 && curDayDone);
+      if (!shouldCelebrate) return false;
+
+      state.weekWrapUpShownByWeek[weekKey] = true;
+      saveState();
+      const wrapSummary = computeActiveWeekWrapUpSummary(safeWeek, sevenDayStatuses);
+      openWeeklyWrapUpModal(wrapSummary);
+      return true;
+    }
+    window.maybeAutoOpenWeeklyWrapUpModal = maybeAutoOpenWeeklyWrapUpModal;
 
     function buildDayWorkoutPickerHtml(week, dayIdx) {
       const safeWeek = Math.max(1, Math.floor(Number(week) || 1));
@@ -19508,8 +19761,25 @@
           Math.round(Number(activeCalcEffectiveTotal || meta.defaultWeightLbs || (exUnit === 'kg' ? 60 : 135)))
         );
 
+        const visualProfile = typeof window.resolveExerciseVisualProfile === 'function'
+          ? window.resolveExerciseVisualProfile({
+              id: ex.id,
+              name: displayExName,
+              equipType: meta.equipType,
+              equipLabel: meta.equipLabel,
+              isCardio: isCardioEx,
+              isTimedHold,
+              isBodyweight: isBodyweightRepsOnly,
+              isSwappedMachine: Boolean(ex.isSwappedMachine),
+              isBarbell: isBarbellEx
+            })
+          : null;
+        const familyIconSvg = visualProfile && typeof window.getMovementFamilyIconSvg === 'function'
+          ? window.getMovementFamilyIconSvg(visualProfile.iconKey)
+          : getEquipmentSvg(meta.equipType);
+
         const cardHtml = `
-          <article id="ex-card-${ex.id}" data-exercise-index="${exOrder}" data-exercise-category="${exDisplayCategory}" data-canonical-ex-id="${canonicalExId}" data-ex-progress-state="${effectiveExComplete ? 'completed' : (isHighlightedActive ? 'active' : 'not_started')}" class="exercise-card-distinct-shell ${
+          <article id="ex-card-${ex.id}" data-exercise-index="${exOrder}" data-exercise-category="${exDisplayCategory}" data-movement-family="${visualProfile ? visualProfile.family : 'strength'}" data-canonical-ex-id="${canonicalExId}" data-ex-progress-state="${effectiveExComplete ? 'completed' : (isHighlightedActive ? 'active' : 'not_started')}" class="exercise-card-distinct-shell ${visualProfile ? visualProfile.cardFamilyClass : ''} ${
             effectiveExComplete
               ? 'exercise-card-completed neuro-card-completed bg-neutral-800 border-2 border-emerald-400'
               : (isHighlightedActive
@@ -19544,9 +19814,9 @@
               </div>
             ` : ''}
 
-            <!-- Clean Exercise Header with Exposed Form Notes & Video Buttons Directly Right of Title -->
+            <!-- Clean Exercise Header with Always-Visible Movement-Family Emblem, Unboxed Kicker & Action Controls -->
             <div class="flex items-start justify-between gap-2">
-              <div class="flex items-start gap-2 flex-1 min-w-0">
+              <div class="flex items-start gap-2.5 flex-1 min-w-0">
                 <div id="hdr-img-${panelKey}" class="${isImgOpen ? 'flex' : 'hidden'} w-11 h-11 rounded-xl bg-slate-950 border border-slate-800 items-center justify-center shrink-0 shadow-inner" style="display: ${isImgOpen ? 'flex' : 'none'};" title="${meta.equipLabel}">
                   ${getEquipmentSvg(meta.equipType)}
                 </div>
@@ -19568,15 +19838,28 @@
                     ${effectiveExComplete ? `<span class="text-[0.625rem] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full whitespace-nowrap">✓ Done</span>` : ''}
                   </div>
 
-                  <!-- Exercise Title Row with Visible Machine Photo & Video Buttons on the Right -->
-                  <div class="flex flex-wrap items-start justify-between gap-2 mt-1">
-                    <h3 class="flex-1 min-w-[10rem] m-0">
-                      <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" aria-expanded="${isCollapsedDone ? 'false' : 'true'}" class="expand-done-btn w-full min-h-[48px] text-left bg-transparent border-0 p-0 cursor-pointer flex items-center ${
-                        isActiveCard || isExInProgress
-                          ? 'text-base sm:text-lg font-extrabold text-[#f8fafc] leading-snug tracking-tight break-words'
-                          : 'text-base font-bold text-[#f8fafc] hover:text-white leading-snug break-words'
-                      } transition-colors">${displayExName}</button>
-                    </h3>
+                  <!-- Exercise Title Row with Always-Visible Movement-Family Emblem, Unboxed Kicker & Form Buttons -->
+                  <div class="flex flex-wrap items-start justify-between gap-2 mt-2">
+                    <div class="flex items-start gap-2.5 flex-1 min-w-[11rem]">
+                      <div
+                        class="ex-family-icon-box mt-0.5"
+                        data-testid="ex-family-icon-${ex.id}"
+                        aria-hidden="true"
+                        title="${visualProfile ? visualProfile.ariaTypeSummary : meta.equipLabel}"
+                      >
+                        ${familyIconSvg}
+                      </div>
+                      <div class="flex-1 min-w-0">
+                        ${visualProfile ? `<div class="ex-family-kicker" data-testid="ex-family-kicker-${ex.id}">${visualProfile.unboxedKickerText}</div>` : ''}
+                        <h3 class="m-0">
+                          <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" aria-expanded="${isCollapsedDone ? 'false' : 'true'}" class="expand-done-btn w-full min-h-[44px] text-left bg-transparent border-0 p-0 cursor-pointer flex items-center ${
+                            isActiveCard || isExInProgress
+                              ? 'text-base sm:text-lg font-extrabold text-[#f8fafc] leading-snug tracking-tight break-words'
+                              : 'text-base font-bold text-[#f8fafc] hover:text-white leading-snug break-words'
+                          } transition-colors">${displayExName}</button>
+                        </h3>
+                      </div>
+                    </div>
                     <div class="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
@@ -20958,11 +21241,15 @@
         }
       }
 
+      const activeWeekWrapUpSummary = endOfWeekEval.shouldShowMomentumTransitionCta
+        ? computeActiveWeekWrapUpSummary(week, sevenDayStatuses)
+        : null;
+
       const congratsSlotEl = document.getElementById('weightlifting-complete-congrats-slot');
       if (congratsSlotEl) {
         if (weightliftingEval.allWeightliftingCompleted) {
           congratsSlotEl.classList.remove('hidden');
-          const liftDayEndOfWeekCtaHtml = endOfWeekEval.shouldShowMomentumTransitionCta
+          const liftDayEndOfWeekCtaHtml = endOfWeekEval.shouldShowMomentumTransitionCta && activeWeekWrapUpSummary
             ? `
               <div id="end-of-week-lift-momentum-card" class="end-of-week-momentum-card p-3.5 space-y-2.5 shadow-md mt-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -20971,16 +21258,29 @@
                   </span>
                   <span class="text-xs font-extrabold opacity-95">Unlock Next Week</span>
                 </div>
-                <p class="text-xs sm:text-sm font-bold leading-relaxed">${endOfWeekEval.celebrationMessage}</p>
-                <button
-                  type="button"
-                  id="congrats-banner-start-next-week-btn"
-                  data-testid="congrats-banner-start-next-week-btn"
-                  aria-label="${endOfWeekEval.buttonAriaLabel}"
-                  class="end-of-week-momentum-cta-btn px-4 py-3.5 flex items-center justify-center gap-2 transition"
-                >
-                  <span>${endOfWeekEval.primaryButtonLabel}</span>
-                </button>
+                <p class="text-xs sm:text-sm font-bold leading-relaxed">${escapeHtml(activeWeekWrapUpSummary.subheadline)}</p>
+                <div class="week-wrapup-inline-proof font-mono tabular-nums" data-testid="lift-inline-week-proof">
+                  ${escapeHtml(activeWeekWrapUpSummary.inlineProofLine)}
+                </div>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    id="congrats-banner-start-next-week-btn"
+                    data-testid="congrats-banner-start-next-week-btn"
+                    aria-label="${endOfWeekEval.buttonAriaLabel}"
+                    class="end-of-week-momentum-cta-btn flex-1 px-4 py-3.5 flex items-center justify-center gap-2 transition"
+                  >
+                    <span>${escapeHtml(activeWeekWrapUpSummary.primaryCtaLabel)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="open-lift-week-wrapup-btn"
+                    data-testid="open-week-wrapup-btn"
+                    class="week-wrapup-secondary-btn px-4 py-3 text-xs sm:text-sm whitespace-nowrap flex items-center justify-center"
+                  >
+                    View Week ${week} Wrap-Up
+                  </button>
+                </div>
               </div>
             `
             : '';
@@ -21009,6 +21309,12 @@
           if (cNextWeekBtn) {
             cNextWeekBtn.addEventListener('click', () => {
               startNextWeekSeamlessMomentumTransition(week);
+            });
+          }
+          const cWrapUpBtn = document.getElementById('open-lift-week-wrapup-btn');
+          if (cWrapUpBtn && activeWeekWrapUpSummary) {
+            cWrapUpBtn.addEventListener('click', () => {
+              openWeeklyWrapUpModal(activeWeekWrapUpSummary);
             });
           }
           const cWaterBtn = document.getElementById('congrats-banner-water-btn');
@@ -23376,7 +23682,12 @@
             if (shouldStopTimerOnFinalSet) {
               resetTimer();
               if (allSetsDoneToday) {
-                openWorkoutCompletionModal(week, dayIdx, todayTotalSets, exercisesToday);
+                const openedWeekWrapUp = typeof maybeAutoOpenWeeklyWrapUpModal === 'function'
+                  ? maybeAutoOpenWeeklyWrapUpModal(week, dayIdx)
+                  : false;
+                if (!openedWeekWrapUp) {
+                  openWorkoutCompletionModal(week, dayIdx, todayTotalSets, exercisesToday);
+                }
                 const nextMealTime = syncedMealSched ? syncedMealSched.nextPostWorkoutTime12 : '8:15 AM';
                 showToast(`Workout Complete! Hydrate +500 ml & review your ${nextMealTime} Post-Workout Meal.`);
               } else {
@@ -24343,7 +24654,10 @@
                 'Drink water, eat your meals, and get good sleep tonight.'
               ];
           const undoLabel = window.REST_DAY_UNDO_LABEL || 'Undo or Show Optional Activities';
-          const endOfWeekMomentumHtml = endOfWeekEval.shouldShowMomentumTransitionCta
+          const restWrapUpSummary = endOfWeekEval.shouldShowMomentumTransitionCta
+            ? computeActiveWeekWrapUpSummary(week, sevenDayStatuses)
+            : null;
+          const endOfWeekMomentumHtml = endOfWeekEval.shouldShowMomentumTransitionCta && restWrapUpSummary
             ? `
               <div
                 id="end-of-week-momentum-card"
@@ -24357,18 +24671,31 @@
                   <span class="text-xs font-extrabold opacity-95">Unlock Next Week</span>
                 </div>
                 <div class="space-y-1">
-                  <h3 class="text-base sm:text-lg font-extrabold leading-snug">${endOfWeekEval.celebrationHeadline}</h3>
-                  <p class="text-sm font-medium leading-relaxed opacity-95">${endOfWeekEval.celebrationMessage}</p>
+                  <h3 class="text-base sm:text-lg font-extrabold leading-snug">${escapeHtml(restWrapUpSummary.headline)}</h3>
+                  <p class="text-sm font-medium leading-relaxed opacity-95">${escapeHtml(restWrapUpSummary.subheadline)}</p>
                 </div>
-                <button
-                  type="button"
-                  id="unlock-start-next-week-btn"
-                  data-testid="unlock-start-next-week-btn"
-                  aria-label="${endOfWeekEval.buttonAriaLabel}"
-                  class="end-of-week-momentum-cta-btn px-5 py-4 flex items-center justify-center gap-2 transition"
-                >
-                  <span>${endOfWeekEval.primaryButtonLabel}</span>
-                </button>
+                <div class="week-wrapup-inline-proof font-mono tabular-nums" data-testid="rest-inline-week-proof">
+                  ${escapeHtml(restWrapUpSummary.inlineProofLine)}
+                </div>
+                <div class="space-y-2">
+                  <button
+                    type="button"
+                    id="unlock-start-next-week-btn"
+                    data-testid="unlock-start-next-week-btn"
+                    aria-label="${endOfWeekEval.buttonAriaLabel}"
+                    class="end-of-week-momentum-cta-btn min-h-[52px] px-5 py-3.5 flex items-center justify-center gap-2 transition"
+                  >
+                    <span>${escapeHtml(restWrapUpSummary.primaryCtaLabel)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="open-rest-week-wrapup-btn"
+                    data-testid="open-week-wrapup-btn"
+                    class="week-wrapup-secondary-btn w-full px-4 py-2.5 text-sm flex items-center justify-center gap-2"
+                  >
+                    <span>View Week ${week} Wrap-Up</span>
+                  </button>
+                </div>
                 <ul class="list-disc pl-5 space-y-1 text-xs sm:text-sm font-semibold leading-relaxed opacity-95">
                   ${endOfWeekEval.celebrationBullets.map(b => `<li>${b}</li>`).join('')}
                 </ul>
@@ -24413,6 +24740,12 @@
           if (unlockStartNextWeekBtn) {
             unlockStartNextWeekBtn.addEventListener('click', () => {
               startNextWeekSeamlessMomentumTransition(week);
+            });
+          }
+          const openRestWrapUpBtn = document.getElementById('open-rest-week-wrapup-btn');
+          if (openRestWrapUpBtn && restWrapUpSummary) {
+            openRestWrapUpBtn.addEventListener('click', () => {
+              openWeeklyWrapUpModal(restWrapUpSummary);
             });
           }
           const undoRestBtn = document.getElementById('undo-rest-day-complete-btn');
@@ -24517,6 +24850,9 @@
               renderWorkoutView();
               renderPullupView();
               renderVeganView();
+              if (typeof maybeAutoOpenWeeklyWrapUpModal === 'function') {
+                maybeAutoOpenWeeklyWrapUpModal(week, dayIdx);
+              }
               showToast('Rest day complete! Enjoy a relaxing day off.');
             });
           }
