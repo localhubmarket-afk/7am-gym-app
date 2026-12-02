@@ -558,6 +558,32 @@ import {
   resolveExerciseMediaPresentation,
   validateProteinTiming2026Copy
 } from './utils/deepReviewNutritionWorkoutMedia';
+import {
+  MAX_EXPIRED_TIMER_ALERT_WINDOW_MS,
+  ONE_RM_PR_DEFAULT_LIFTS,
+  RIR_FEEDBACK_OPTIONS,
+  UNILATERAL_SWITCH_SECONDS,
+  WALL_CLOCK_TIMER_STORAGE_KEY,
+  calculateRirNextSessionWeight,
+  computeTotalDailyMealWeightGrams,
+  computeWallClockRemainingSeconds,
+  createTimestampedOneRmRecord,
+  createUnilateralSwitchTimerState,
+  formatOneRmTimestampDisplay,
+  getBestOneRmForExercise,
+  inferExerciseEquipmentModality,
+  isCompoundOrLowerExercise,
+  isUnilateralExercise,
+  parseItemWeightGrams,
+  reconcileTimerOnWakeOrReload,
+  resolveDualMediaExercisePresentation,
+  resolveMostRecentChronologicalSession,
+  resolveMultiFrequencyFamilyKey,
+  resolveWarmupExpandedAfterItemToggle,
+  sortOneRmRecordsNewestFirst,
+  syncUnilateralSwitchTimer,
+  validateAdvancedTrackingEli12Copy
+} from './utils/advancedWorkoutTrackingAndNutrition';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -1797,6 +1823,30 @@ declare global {
     resolveDefaultSaladCategoryForDiet?: typeof resolveDefaultSaladCategoryForDiet;
     resolveExerciseMediaPresentation?: typeof resolveExerciseMediaPresentation;
     validateProteinTiming2026Copy?: typeof validateProteinTiming2026Copy;
+    MAX_EXPIRED_TIMER_ALERT_WINDOW_MS?: typeof MAX_EXPIRED_TIMER_ALERT_WINDOW_MS;
+    ONE_RM_PR_DEFAULT_LIFTS?: typeof ONE_RM_PR_DEFAULT_LIFTS;
+    RIR_FEEDBACK_OPTIONS?: typeof RIR_FEEDBACK_OPTIONS;
+    UNILATERAL_SWITCH_SECONDS?: typeof UNILATERAL_SWITCH_SECONDS;
+    WALL_CLOCK_TIMER_STORAGE_KEY?: typeof WALL_CLOCK_TIMER_STORAGE_KEY;
+    calculateRirNextSessionWeight?: typeof calculateRirNextSessionWeight;
+    computeTotalDailyMealWeightGrams?: typeof computeTotalDailyMealWeightGrams;
+    computeWallClockRemainingSeconds?: typeof computeWallClockRemainingSeconds;
+    createTimestampedOneRmRecord?: typeof createTimestampedOneRmRecord;
+    createUnilateralSwitchTimerState?: typeof createUnilateralSwitchTimerState;
+    formatOneRmTimestampDisplay?: typeof formatOneRmTimestampDisplay;
+    getBestOneRmForExercise?: typeof getBestOneRmForExercise;
+    inferExerciseEquipmentModality?: typeof inferExerciseEquipmentModality;
+    isCompoundOrLowerExercise?: typeof isCompoundOrLowerExercise;
+    isUnilateralExercise?: typeof isUnilateralExercise;
+    parseItemWeightGrams?: typeof parseItemWeightGrams;
+    reconcileTimerOnWakeOrReload?: typeof reconcileTimerOnWakeOrReload;
+    resolveDualMediaExercisePresentation?: typeof resolveDualMediaExercisePresentation;
+    resolveMostRecentChronologicalSession?: typeof resolveMostRecentChronologicalSession;
+    resolveMultiFrequencyFamilyKey?: typeof resolveMultiFrequencyFamilyKey;
+    resolveWarmupExpandedAfterItemToggle?: typeof resolveWarmupExpandedAfterItemToggle;
+    sortOneRmRecordsNewestFirst?: typeof sortOneRmRecordsNewestFirst;
+    syncUnilateralSwitchTimer?: typeof syncUnilateralSwitchTimer;
+    validateAdvancedTrackingEli12Copy?: typeof validateAdvancedTrackingEli12Copy;
   }
 }
 
@@ -2250,5 +2300,29 @@ if (typeof window !== 'undefined') {
   window.resolveDefaultSaladCategoryForDiet = resolveDefaultSaladCategoryForDiet;
   window.resolveExerciseMediaPresentation = resolveExerciseMediaPresentation;
   window.validateProteinTiming2026Copy = validateProteinTiming2026Copy;
+  window.MAX_EXPIRED_TIMER_ALERT_WINDOW_MS = MAX_EXPIRED_TIMER_ALERT_WINDOW_MS;
+  window.ONE_RM_PR_DEFAULT_LIFTS = ONE_RM_PR_DEFAULT_LIFTS;
+  window.RIR_FEEDBACK_OPTIONS = RIR_FEEDBACK_OPTIONS;
+  window.UNILATERAL_SWITCH_SECONDS = UNILATERAL_SWITCH_SECONDS;
+  window.WALL_CLOCK_TIMER_STORAGE_KEY = WALL_CLOCK_TIMER_STORAGE_KEY;
+  window.calculateRirNextSessionWeight = calculateRirNextSessionWeight;
+  window.computeTotalDailyMealWeightGrams = computeTotalDailyMealWeightGrams;
+  window.computeWallClockRemainingSeconds = computeWallClockRemainingSeconds;
+  window.createTimestampedOneRmRecord = createTimestampedOneRmRecord;
+  window.createUnilateralSwitchTimerState = createUnilateralSwitchTimerState;
+  window.formatOneRmTimestampDisplay = formatOneRmTimestampDisplay;
+  window.getBestOneRmForExercise = getBestOneRmForExercise;
+  window.inferExerciseEquipmentModality = inferExerciseEquipmentModality;
+  window.isCompoundOrLowerExercise = isCompoundOrLowerExercise;
+  window.isUnilateralExercise = isUnilateralExercise;
+  window.parseItemWeightGrams = parseItemWeightGrams;
+  window.reconcileTimerOnWakeOrReload = reconcileTimerOnWakeOrReload;
+  window.resolveDualMediaExercisePresentation = resolveDualMediaExercisePresentation;
+  window.resolveMostRecentChronologicalSession = resolveMostRecentChronologicalSession;
+  window.resolveMultiFrequencyFamilyKey = resolveMultiFrequencyFamilyKey;
+  window.resolveWarmupExpandedAfterItemToggle = resolveWarmupExpandedAfterItemToggle;
+  window.sortOneRmRecordsNewestFirst = sortOneRmRecordsNewestFirst;
+  window.syncUnilateralSwitchTimer = syncUnilateralSwitchTimer;
+  window.validateAdvancedTrackingEli12Copy = validateAdvancedTrackingEli12Copy;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

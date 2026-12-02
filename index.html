@@ -1983,8 +1983,11 @@
               <div id="macro-protein-bar" class="bg-emerald-500 h-full transition-all duration-300" style="width: 0%"></div>
             </div>
           </div>
-          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-1">
-            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-200">DAILY CALORIES</div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-200">DAILY CALORIES</div>
+              <span id="macro-total-meal-weight-text" data-testid="fuel-total-meal-weight" aria-live="polite" class="fuel-meal-weight-readout text-xs font-extrabold whitespace-nowrap tabular-nums">⚖️ 0 g total</span>
+            </div>
             <div id="macro-kcal-text" class="text-base sm:text-lg font-extrabold text-amber-400 whitespace-nowrap tabular-nums">0 / 1,325 kcal</div>
             <div id="macro-remaining-kcal-text" data-testid="daily-remaining-kcal" role="status" aria-live="polite" class="text-xs font-extrabold text-emerald-300 whitespace-nowrap tabular-nums">1,325 kcal remaining</div>
             <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden pt-0.5">
@@ -2628,6 +2631,10 @@
       gymLocationByEx: {},
       customVideoUrlByEx: {},
       openCustomVideoFormByEx: {},
+      openVideoTutorialByEx: {},
+      rirFeedbackBySession: {},
+      personalRecords1RM: [],
+      unilateralLeftDoneByKey: {},
       defaultAllHidden: true,
       smartLoginPromptShown: true,
       francoisWeek1RestoredV2: true,
@@ -2975,6 +2982,18 @@
       }
       if (!merged.openCustomVideoFormByEx || typeof merged.openCustomVideoFormByEx !== 'object') {
         merged.openCustomVideoFormByEx = {};
+      }
+      if (!merged.openVideoTutorialByEx || typeof merged.openVideoTutorialByEx !== 'object') {
+        merged.openVideoTutorialByEx = {};
+      }
+      if (!merged.rirFeedbackBySession || typeof merged.rirFeedbackBySession !== 'object') {
+        merged.rirFeedbackBySession = {};
+      }
+      if (!Array.isArray(merged.personalRecords1RM)) {
+        merged.personalRecords1RM = [];
+      }
+      if (!merged.unilateralLeftDoneByKey || typeof merged.unilateralLeftDoneByKey !== 'object') {
+        merged.unilateralLeftDoneByKey = {};
       }
       if (merged.restDayCarbMode !== 'reduce_20' && merged.restDayCarbMode !== 'match') {
         merged.restDayCarbMode = 'match';
@@ -8719,23 +8738,185 @@
         if (!raw) return false;
         const snap = JSON.parse(raw);
         if (!snap || !snap.timerRunning || !snap.timerEndTime) return false;
-        const remMs = Number(snap.timerEndTime) - Date.now();
-        if (remMs <= 0) return false;
-        state.timerEndTime = Number(snap.timerEndTime);
-        state.timerTotalSeconds = Math.max(5, Number(snap.timerTotalSeconds) || 90);
-        state.lastUsedTimerSeconds = Math.max(5, Number(snap.lastUsedTimerSeconds) || state.timerTotalSeconds);
-        state.timerContextLabel = String(snap.timerContextLabel || state.timerContextLabel || 'Rest Timer');
-        state.timerStartTime = snap.timerStartTime || Date.now();
-        state.timerSeconds = Math.ceil(remMs / 1000);
-        state.timerRunning = true;
-        timerRunning = true;
-        if (timerInterval) clearInterval(timerInterval);
-        timerInterval = setInterval(syncWallClockTimer, 250);
-        updateTimerUI();
-        return true;
+        const reconciled = typeof window.reconcileTimerOnWakeOrReload === 'function'
+          ? window.reconcileTimerOnWakeOrReload(snap, Date.now())
+          : (() => {
+              const remMs = Number(snap.timerEndTime) - Date.now();
+              if (remMs > 0) {
+                return {
+                  status: 'running',
+                  remainingSeconds: Math.ceil(remMs / 1000),
+                  overtimeSeconds: 0,
+                  timerEndTime: Number(snap.timerEndTime),
+                  timerTotalSeconds: Math.max(5, Number(snap.timerTotalSeconds) || 90),
+                  contextLabel: String(snap.timerContextLabel || 'Rest Timer'),
+                  toastMessage: null
+                };
+              }
+              if (Math.abs(remMs) <= 15 * 60 * 1000) {
+                return {
+                  status: 'completed_while_away',
+                  remainingSeconds: 0,
+                  overtimeSeconds: Math.floor(Math.abs(remMs) / 1000),
+                  timerEndTime: null,
+                  timerTotalSeconds: Math.max(5, Number(snap.timerTotalSeconds) || 90),
+                  contextLabel: String(snap.timerContextLabel || 'Rest Timer'),
+                  toastMessage: 'Rest Complete — You are ready for your next set.'
+                };
+              }
+              return { status: 'idle', remainingSeconds: 90, overtimeSeconds: 0, timerEndTime: null, timerTotalSeconds: 90, contextLabel: 'Rest Timer', toastMessage: null };
+            })();
+
+        if (reconciled.status === 'running' && reconciled.timerEndTime) {
+          state.timerEndTime = reconciled.timerEndTime;
+          state.timerTotalSeconds = reconciled.timerTotalSeconds;
+          state.lastUsedTimerSeconds = Math.max(5, Number(snap.lastUsedTimerSeconds) || reconciled.timerTotalSeconds);
+          state.timerContextLabel = reconciled.contextLabel;
+          state.timerStartTime = snap.timerStartTime || Date.now();
+          state.timerSeconds = reconciled.remainingSeconds;
+          state.timerRunning = true;
+          state.timerZeroChimeFired = false;
+          state.timerInOvertime = false;
+          timerRunning = true;
+          if (timerInterval) clearInterval(timerInterval);
+          timerInterval = setInterval(syncWallClockTimer, 250);
+          updateTimerUI();
+          return true;
+        }
+        if (reconciled.status === 'completed_while_away') {
+          state.timerEndTime = null;
+          state.timerRunning = false;
+          state.timerSeconds = 0;
+          state.timerZeroChimeFired = true;
+          state.timerInOvertime = false;
+          timerRunning = false;
+          persistIndependentRestTimerSnapshot();
+          updateTimerUI();
+          if (!isSensoryCalmModeActive()) {
+            try { playTimerChime(); } catch (_err) {}
+          }
+          if (reconciled.toastMessage) showToast(reconciled.toastMessage);
+          return true;
+        }
+        return false;
       } catch (_e) {
         return false;
       }
+    }
+
+    // Pillar 1: Automatic 10-Second Unilateral Transition Buffer (Wall-Clock Timestamp Synced)
+    let unilateralSwitchInterval = null;
+    window.__unilateralSwitchTimerState = null;
+
+    function renderUnilateralSwitchBannerUI() {
+      let host = document.getElementById('unilateral-switch-floating-host');
+      const st = window.__unilateralSwitchTimerState;
+      if (!st || !st.active) {
+        if (host) host.remove();
+        return;
+      }
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'unilateral-switch-floating-host';
+        host.className = 'fixed left-1/2 -translate-x-1/2 bottom-24 z-50 w-[min(94vw,30rem)] px-2 pointer-events-auto';
+        document.body.appendChild(host);
+      }
+      const safeName = String(st.exName || 'Unilateral Lift').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      host.innerHTML = `
+        <div class="unilateral-switch-banner shadow-2xl flex items-center justify-between gap-3" data-testid="unilateral-switch-banner" role="status" aria-live="polite">
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-extrabold uppercase tracking-wider">Switch Sides Now · Set ${st.setIdx}</div>
+            <div class="text-sm font-black truncate">${safeName}</div>
+            <div class="text-xs font-bold opacity-90">Left side logged! Get set for Right side.</div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span id="unilateral-switch-countdown-val" data-testid="unilateral-switch-seconds" class="font-mono text-2xl font-black tabular-nums px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950">${st.remainingSeconds}s</span>
+            <button type="button" id="skip-unilateral-switch-btn" data-testid="skip-unilateral-switch-btn" class="min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-300/70 text-amber-100 text-xs font-extrabold transition">
+              Skip
+            </button>
+          </div>
+        </div>
+      `;
+      const skipBtn = document.getElementById('skip-unilateral-switch-btn');
+      if (skipBtn) {
+        skipBtn.onclick = () => {
+          skipUnilateralSwitchTimer();
+        };
+      }
+    }
+
+    function syncUnilateralSwitchTimerWallClock() {
+      const cur = window.__unilateralSwitchTimerState;
+      if (!cur || !cur.active) {
+        if (unilateralSwitchInterval) {
+          clearInterval(unilateralSwitchInterval);
+          unilateralSwitchInterval = null;
+        }
+        renderUnilateralSwitchBannerUI();
+        return;
+      }
+      const next = typeof window.syncUnilateralSwitchTimer === 'function'
+        ? window.syncUnilateralSwitchTimer(cur, Date.now())
+        : (() => {
+            const remMs = cur.endTimeMs - Date.now();
+            return {
+              ...cur,
+              remainingSeconds: remMs > 0 ? Math.ceil(remMs / 1000) : 0,
+              isComplete: remMs <= 0,
+              active: remMs > 0
+            };
+          })();
+      window.__unilateralSwitchTimerState = next;
+      if (!next || next.isComplete || !next.active) {
+        if (unilateralSwitchInterval) {
+          clearInterval(unilateralSwitchInterval);
+          unilateralSwitchInterval = null;
+        }
+        window.__unilateralSwitchTimerState = null;
+        renderUnilateralSwitchBannerUI();
+        if (!isSensoryCalmModeActive()) {
+          try { playTimerChime(); } catch (_err) {}
+        }
+        showToast(`Switch complete! Start Right side for ${cur.exName} (Set ${cur.setIdx}).`);
+        return;
+      }
+      const valEl = document.getElementById('unilateral-switch-countdown-val');
+      if (valEl) {
+        valEl.textContent = `${next.remainingSeconds}s`;
+      } else {
+        renderUnilateralSwitchBannerUI();
+      }
+    }
+
+    function startUnilateralSwitchTimer(exId, exName, setIdx) {
+      const nextState = typeof window.createUnilateralSwitchTimerState === 'function'
+        ? window.createUnilateralSwitchTimerState({ exId, exName, setIdx, nowMs: Date.now(), durationSec: 10 })
+        : {
+            active: true,
+            exId,
+            exName,
+            setIdx,
+            startTimeMs: Date.now(),
+            endTimeMs: Date.now() + 10000,
+            durationSec: 10,
+            remainingSeconds: 10,
+            isComplete: false
+          };
+      window.__unilateralSwitchTimerState = nextState;
+      if (unilateralSwitchInterval) clearInterval(unilateralSwitchInterval);
+      renderUnilateralSwitchBannerUI();
+      unilateralSwitchInterval = setInterval(syncUnilateralSwitchTimerWallClock, 200);
+      showToast(`Left side logged! 10s Switch Sides timer started for ${exName}.`);
+    }
+
+    function skipUnilateralSwitchTimer() {
+      if (unilateralSwitchInterval) {
+        clearInterval(unilateralSwitchInterval);
+        unilateralSwitchInterval = null;
+      }
+      window.__unilateralSwitchTimerState = null;
+      renderUnilateralSwitchBannerUI();
+      showToast('Switch timer skipped. Ready for your Right side!');
     }
 
     function guardAccidentalTimerStopOrReset(actionType, isDblClick) {
@@ -9080,15 +9261,20 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         syncWallClockTimer();
+        syncUnilateralSwitchTimerWallClock();
         checkAndRenderForgottenSetReminder(true);
         if (timerRunning) requestWakeLock();
       }
     });
     window.addEventListener('focus', () => {
       syncWallClockTimer();
+      syncUnilateralSwitchTimerWallClock();
       checkAndRenderForgottenSetReminder(true);
     });
-    window.addEventListener('pageshow', syncWallClockTimer);
+    window.addEventListener('pageshow', () => {
+      syncWallClockTimer();
+      syncUnilateralSwitchTimerWallClock();
+    });
 
     // =========================================================================
     // 5A. 3-TIER SMARTWATCH & LIVE HEART RATE ENGINE (BLE 0x180D + WRIST ALERTS + HEALTHKIT / HEALTH CONNECT)
@@ -10288,35 +10474,54 @@
       const safeFallbackAttr = String(resolvedPhoto.offlineSvgFallback || '').replace(/"/g, '&quot;');
 
       const baseExMediaKey = String((ex && (ex.originalId || ex.id)) || 'exercise').replace(/__[a-z0-9_]+$/i, '');
-      const mediaResolved = typeof window.resolveExerciseMediaPresentation === 'function'
-        ? window.resolveExerciseMediaPresentation(
-            {
+      const canonicalForMedia = (ex && ex.exerciseID) || (typeof resolveCanonicalExerciseIdInline === 'function' ? resolveCanonicalExerciseIdInline(baseExMediaKey, (ex && ex.name) || '') : baseExMediaKey);
+      const defaultVerifiedVidUrl = typeof getVerifiedVideoUrlByExerciseIdInline === 'function'
+        ? getVerifiedVideoUrlByExerciseIdInline(canonicalForMedia, (ex && ex.name) || '', (ex && ex.videoUrl) || '')
+        : ((ex && ex.videoUrl) || '');
+      const dualMedia = typeof window.resolveDualMediaExercisePresentation === 'function'
+        ? window.resolveDualMediaExercisePresentation({
+            exercise: {
               id: baseExMediaKey,
               exerciseID: ex && ex.exerciseID,
               name: (ex && ex.name) || 'Exercise',
               equipType: meta && meta.equipType,
-              custom_video_url: (ex && ex.custom_video_url) || (state.customVideoUrlByEx && (state.customVideoUrlByEx[baseExMediaKey] || state.customVideoUrlByEx[ex.id])) || ''
+              isSwappedMachine: isMachineActive,
+              custom_video_url: (ex && ex.custom_video_url) || (state.customVideoUrlByEx && (state.customVideoUrlByEx[baseExMediaKey] || state.customVideoUrlByEx[ex.id])) || '',
+              videoUrl: defaultVerifiedVidUrl
             },
-            state.customVideoUrlByEx || {}
-          )
+            customVideosByEx: state.customVideoUrlByEx || {},
+            defaultVideoUrl: defaultVerifiedVidUrl
+          })
         : {
-            mode: 'standardized_local_loop',
-            hasCustomOverride: false,
-            customVideoUrl: '',
-            embedUrl: null,
-            localLoopGifUrl: '/assets/demos/push-press-loop.gif',
-            patternLabel: 'Controlled Movement Loop',
-            focusCue: 'Smooth 2-second lower, steady pause, clean lift.'
+            topLoopDemo: {
+              gifUrl: '/assets/demos/push-press-loop.gif',
+              equipmentModality: 'barbell',
+              equipmentBadge: (meta && meta.equipLabel) || 'Equipment',
+              patternLabel: 'Controlled Movement Loop',
+              movementCue: 'Smooth 2-second lower, steady pause, clean lift.',
+              setupHint: 'Control your setup and keep steady form.',
+              isMuted: true
+            },
+            expandableVideoTutorial: {
+              hasCustomOverride: false,
+              sourceLabel: 'Step-by-Step Video Tutorial',
+              videoUrl: defaultVerifiedVidUrl,
+              embedUrl: null,
+              isDirectVideo: false,
+              toggleButtonLabel: 'Watch Step-by-Step Video Tutorial'
+            }
           };
       const isCustomVideoFormOpen = Boolean(state.openCustomVideoFormByEx && state.openCustomVideoFormByEx[baseExMediaKey]);
-      const safeCustomUrlAttr = String(mediaResolved.customVideoUrl || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      const isVideoTutorialDrawerOpen = Boolean(state.openVideoTutorialByEx && state.openVideoTutorialByEx[baseExMediaKey]);
+      const customRawSavedUrl = String((state.customVideoUrlByEx && (state.customVideoUrlByEx[baseExMediaKey] || state.customVideoUrlByEx[ex.id])) || (ex && ex.custom_video_url) || '');
+      const safeCustomUrlAttr = customRawSavedUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
       const safeExNameAttr = String((ex && ex.name) || 'Exercise').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
       return `
         <div class="bg-slate-950 border border-emerald-500/30 rounded-xl p-3 space-y-2.5" data-exercise-detail-panel="${ex.id}">
           <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
             <div class="flex items-center gap-2 min-w-0">
-              <span class="text-[0.625rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">${mediaResolved.hasCustomOverride ? 'Custom Tutorial Active' : (isBandPhotoCard ? 'Resistance Bands &amp; Demo' : (isMachineActive ? 'Machine Demo &amp; Setup' : 'Movement Demo &amp; Setup'))}</span>
+              <span data-equipment-modality-badge="${dualMedia.topLoopDemo.equipmentModality}" class="text-[0.6875rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">${dualMedia.topLoopDemo.equipmentBadge}</span>
               <span class="text-xs font-bold text-white truncate">${isMachineActive ? ex.name : (meta && meta.equipLabel ? meta.equipLabel : 'Equipment')}</span>
             </div>
             <button type="button" data-hide-img="${ex.id}" data-day-idx="${dayIdx}" data-panel-key="${panelKey}" class="hide-img-btn min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-extrabold transition shrink-0">
@@ -10324,62 +10529,91 @@
             </button>
           </div>
 
-          <!-- Action 3: Standardized Neurodivergent-Friendly Local Loop OR Priority Custom YouTube Embed Override -->
-          <div class="standardized-loop-demo-box space-y-2" data-exercise-media-box="${ex.id}" data-media-mode="${mediaResolved.mode}">
+          <!-- Pillar 3 Dual-Media TOP: Always-Visible Silent Equipment-Accurate Looping Animation -->
+          <div class="standardized-loop-demo-box space-y-2" data-exercise-media-box="${ex.id}" data-media-mode="dual_media" data-equipment-modality="${dualMedia.topLoopDemo.equipmentModality}">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="min-w-0">
-                <div class="text-xs font-extrabold text-sky-300">${mediaResolved.patternLabel}</div>
-                <p class="text-xs text-slate-200 leading-relaxed">${mediaResolved.hasCustomOverride ? 'Playing your custom linked tutorial instead of the default loop.' : mediaResolved.focusCue}</p>
+                <div class="text-xs font-extrabold text-sky-300">${dualMedia.topLoopDemo.patternLabel}</div>
+                <p class="text-xs text-slate-200 leading-relaxed">${dualMedia.topLoopDemo.movementCue}</p>
               </div>
+              <span class="text-[0.6875rem] font-extrabold px-2 py-1 rounded-lg bg-slate-900 border border-sky-400/50 text-sky-200 whitespace-nowrap">Silent Loop</span>
+            </div>
+
+            <div class="rounded-xl overflow-hidden border border-sky-500/40 bg-[#0B132B] p-2">
+              <img
+                src="${dualMedia.topLoopDemo.gifUrl}"
+                alt="${dualMedia.topLoopDemo.patternLabel} demonstration for ${safeExNameAttr}"
+                data-standardized-loop-img="${ex.id}"
+                referrerpolicy="no-referrer"
+                class="w-full max-h-52 object-contain mx-auto block rounded-lg"
+              />
+              <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1">
+                <span>${dualMedia.topLoopDemo.setupHint}</span>
+                <span class="font-bold text-emerald-300">Muted · Offline Ready</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pillar 3 Dual-Media BOTTOM: Expandable Step-by-Step Video Tutorial (Honors Global custom_video_url Override) -->
+          <div class="dual-media-tutorial-drawer space-y-2.5" data-dual-media-tutorial-box="${baseExMediaKey}">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                data-toggle-video-tutorial-ex="${baseExMediaKey}"
+                data-testid="toggle-video-tutorial-${baseExMediaKey}"
+                aria-expanded="${isVideoTutorialDrawerOpen ? 'true' : 'false'}"
+                class="toggle-video-tutorial-btn flex-1 min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-100 text-xs font-extrabold text-left flex items-center justify-between gap-2 transition"
+              >
+                <span>▶ ${dualMedia.expandableVideoTutorial.toggleButtonLabel}</span>
+                <span class="text-xs font-black shrink-0">${isVideoTutorialDrawerOpen ? '▲ Hide' : '▼ Open'}</span>
+              </button>
               <button
                 type="button"
                 data-open-custom-video-ex="${baseExMediaKey}"
                 data-custom-video-card-ex="${ex.id}"
                 aria-expanded="${isCustomVideoFormOpen ? 'true' : 'false'}"
-                class="open-custom-video-form-btn min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/70 text-sky-100 text-xs font-extrabold whitespace-nowrap transition"
+                class="open-custom-video-form-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-sky-400/70 text-sky-100 text-xs font-extrabold whitespace-nowrap transition"
               >
-                ${mediaResolved.hasCustomOverride ? 'Edit Custom Tutorial' : '+ Link Custom Tutorial'}
+                ${dualMedia.expandableVideoTutorial.hasCustomOverride ? 'Edit Custom Link' : '+ Link Custom Tutorial'}
               </button>
             </div>
 
-            ${mediaResolved.mode === 'custom_youtube_embed' && mediaResolved.embedUrl ? `
-              <div class="rounded-xl overflow-hidden border-2 border-sky-400/70 bg-black aspect-video w-full">
-                <iframe
-                  src="${mediaResolved.embedUrl}"
-                  title="Custom tutorial video for ${safeExNameAttr}"
-                  class="w-full h-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowfullscreen
-                  loading="lazy"
-                  referrerpolicy="strict-origin-when-cross-origin"
-                ></iframe>
-              </div>
-            ` : (mediaResolved.mode === 'custom_direct_video' && mediaResolved.embedUrl ? `
-              <div class="rounded-xl overflow-hidden border-2 border-sky-400/70 bg-black">
-                ${/\.gif(\?.*)?$/i.test(mediaResolved.embedUrl)
-                  ? `<img src="${mediaResolved.embedUrl}" alt="Custom movement demo for ${safeExNameAttr}" referrerpolicy="no-referrer" class="w-full max-h-60 object-contain mx-auto block" />`
-                  : `<video src="${mediaResolved.embedUrl}" controls loop muted playsinline class="w-full max-h-60 object-contain mx-auto block"></video>`}
-              </div>
-            ` : `
-              <div class="rounded-xl overflow-hidden border border-sky-500/40 bg-[#0B132B] p-2">
-                <img
-                  src="${mediaResolved.localLoopGifUrl}"
-                  alt="${mediaResolved.patternLabel} demonstration for ${safeExNameAttr}"
-                  data-standardized-loop-img="${ex.id}"
-                  referrerpolicy="no-referrer"
-                  class="w-full max-h-52 object-contain mx-auto block rounded-lg"
-                />
-                <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1">
-                  <span>High-contrast calm loop · Muted · Offline ready</span>
-                  <span class="font-bold text-emerald-300">Zero Ads or Noise</span>
+            ${isVideoTutorialDrawerOpen ? `
+              <div class="space-y-2 pt-1" data-testid="video-tutorial-expanded-${baseExMediaKey}">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span class="font-extrabold ${dualMedia.expandableVideoTutorial.hasCustomOverride ? 'text-emerald-300' : 'text-sky-200'}">${dualMedia.expandableVideoTutorial.sourceLabel}</span>
+                  ${dualMedia.expandableVideoTutorial.videoUrl ? `<a href="${dualMedia.expandableVideoTutorial.videoUrl}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-sky-300 font-bold hover:text-white transition">Open on YouTube ↗</a>` : ''}
                 </div>
+                ${dualMedia.expandableVideoTutorial.embedUrl ? (
+                  dualMedia.expandableVideoTutorial.isDirectVideo ? `
+                    <div class="rounded-xl overflow-hidden border-2 border-sky-400/70 bg-black">
+                      ${/\.gif(\?.*)?$/i.test(dualMedia.expandableVideoTutorial.embedUrl)
+                        ? `<img src="${dualMedia.expandableVideoTutorial.embedUrl}" alt="Custom movement demo for ${safeExNameAttr}" referrerpolicy="no-referrer" class="w-full max-h-60 object-contain mx-auto block" />`
+                        : `<video src="${dualMedia.expandableVideoTutorial.embedUrl}" controls loop muted playsinline class="w-full max-h-60 object-contain mx-auto block"></video>`}
+                    </div>
+                  ` : `
+                    <div class="rounded-xl overflow-hidden border-2 border-sky-400/70 bg-black aspect-video w-full">
+                      <iframe
+                        src="${dualMedia.expandableVideoTutorial.embedUrl}"
+                        title="Step-by-step video tutorial for ${safeExNameAttr}"
+                        class="w-full h-full border-0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowfullscreen
+                        loading="lazy"
+                        referrerpolicy="strict-origin-when-cross-origin"
+                      ></iframe>
+                    </div>
+                  `
+                ) : `
+                  <p class="text-xs text-slate-300">No default video link found. Tap "+ Link Custom Tutorial" above to save your favorite YouTube video.</p>
+                `}
               </div>
-            `)}
+            ` : ''}
 
             ${isCustomVideoFormOpen ? `
               <div class="rounded-xl border border-sky-400/60 bg-slate-950/95 p-3 space-y-2" data-custom-video-form="${baseExMediaKey}">
                 <label for="custom-video-url-inp-${baseExMediaKey}" class="block text-xs font-extrabold text-sky-200">
-                  Paste your preferred YouTube link (saved across all weeks):
+                  Paste your preferred YouTube link (replaces default tutorial across all weeks):
                 </label>
                 <div class="flex flex-col sm:flex-row gap-2">
                   <input
@@ -10401,13 +10635,13 @@
                   >
                     Save Link
                   </button>
-                  ${mediaResolved.hasCustomOverride ? `
+                  ${dualMedia.expandableVideoTutorial.hasCustomOverride ? `
                     <button
                       type="button"
                       data-clear-custom-video-ex="${baseExMediaKey}"
                       class="clear-custom-video-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-xs font-extrabold whitespace-nowrap transition"
                     >
-                      Use Default Loop
+                      Use Default Video
                     </button>
                   ` : ''}
                 </div>
@@ -14223,8 +14457,42 @@
     }
 
     function getPreviousWeekSuggestion(currentWeek, dayIdx, exId, setIdx, exName) {
-      // UPGRADE 23: Smart Progressive Overload — use the LAST set weight from the most recent completed session for Set 1, Set 2, Set 3...
+      // Pillar 2: Chronological Multi-Frequency Historical Progression + 3-Button RIR Auto-Adjustment
       const canonicalId = resolveCanonicalExerciseIdInline(exId, exName || '');
+      const activeGymTag = (state.gymLocationByEx && state.gymLocationByEx[exId]) || null;
+      const isPinMode = Boolean(state.cableLogModeByEx && state.cableLogModeByEx[exId] === 'pin_plate');
+      if (typeof window.resolveMostRecentChronologicalSession === 'function') {
+        const chrono = window.resolveMostRecentChronologicalSession({
+          exId,
+          exName: exName || '',
+          canonicalId,
+          gymLocationTag: activeGymTag,
+          currentWeek,
+          currentDayIdx: dayIdx,
+          workoutLogs: state.workoutLogs || {},
+          rirFeedbackBySession: state.rirFeedbackBySession || {},
+          targetUnit: getExerciseUnit(exId),
+          isCablePinMode: isPinMode
+        });
+        if (chrono && chrono.found && (chrono.suggestedWeight > 0 || chrono.reps !== '')) {
+          return {
+            week: chrono.sourceWeek,
+            sourceLabel: chrono.rirApplied
+              ? `${chrono.sourceLabel} • ${chrono.rirApplied} RIR`
+              : chrono.sourceLabel,
+            isDailyPrev: true,
+            exerciseID: canonicalId,
+            weight: chrono.suggestedWeight > 0 ? String(chrono.suggestedWeight) : '',
+            reps: chrono.reps,
+            unit: chrono.unit || getExerciseUnit(exId),
+            rirApplied: chrono.rirApplied,
+            rirAdjustmentDelta: chrono.rirAdjustmentDelta,
+            explanationText: chrono.explanationText
+          };
+        }
+      }
+
+      // Fallback: Existing Smart Progressive Overload — use the LAST set weight from the most recent completed session
       const lastKnownSession = getLastKnownExerciseSessionInline(canonicalId, currentWeek, dayIdx);
       const lastSet = getLastSetFromSessionInline(lastKnownSession);
       if (lastKnownSession && lastSet && (String(lastSet.weight || '').trim() !== '' || String(lastSet.reps || '').trim() !== '')) {
@@ -15754,8 +16022,9 @@
         window.syncWarmupClockTimerUI();
       }
 
-      const keepPart1Open = Boolean(state.openWarmupPart1ByDay && state.openWarmupPart1ByDay[dayKey]);
-      const keepPart2Open = Boolean(state.openWarmupPart2ByDay && state.openWarmupPart2ByDay[dayKey]);
+      // Pillar 3: Keep warm-up sub-sections visually expanded unless explicitly closed by the user
+      const keepPart1Open = !(state.openWarmupPart1ByDay && state.openWarmupPart1ByDay[dayKey] === false);
+      const keepPart2Open = !(state.openWarmupPart2ByDay && state.openWarmupPart2ByDay[dayKey] === false);
 
       panelEl.innerHTML = `
         <details id="warmup-part1-accordion" ${keepPart1Open ? 'open' : ''} class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
@@ -15852,10 +16121,15 @@
             }).join('')}
           </div>
         </details>
+        ${doneWarmupChecks === totalWarmupChecks && totalWarmupChecks > 0 ? `
+          <div data-testid="warmup-all-checked-banner" role="status" aria-live="polite" class="rounded-xl border border-emerald-400/60 bg-emerald-950/50 px-3 py-2 text-xs font-extrabold text-emerald-200">
+            ✓ All ${totalWarmupChecks} warm-up items checked! Tap below whenever you are ready to collapse.
+          </div>
+        ` : ''}
         <button
           type="button"
           id="warmup-complete-collapse-btn"
-          class="w-full py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-md transition"
+          class="w-full min-h-[48px] py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-md transition"
         >
           Warm-Up Complete — Collapse &amp; Start Lift ▲
         </button>
@@ -15883,27 +16157,34 @@
           if (!state.warmupLogs || typeof state.warmupLogs !== 'object') state.warmupLogs = {};
           state.warmupLogs[wKey] = Boolean(cb.checked);
 
-          const allPart1Done = drills.every((d, idx) => Boolean(state.warmupLogs[`w${week}_d${dayIdx}_warmup_${d.id || idx}`]));
-          const allPart2Done = part2Sets.every(ps => Boolean(state.warmupLogs[`w${week}_d${dayIdx}_warmup_${ps.id}`]));
+          // Pillar 3: NEVER auto-collapse warm-up checklist when tapping individual items!
+          state.warmupClosedByDay[dayKey] = 'forced_open';
+          if (warmupAutoCollapseTimer) {
+            clearTimeout(warmupAutoCollapseTimer);
+            warmupAutoCollapseTimer = null;
+          }
+
+          const checkedDrillsNow = drills.filter((d, idx) => Boolean(state.warmupLogs[`w${week}_d${dayIdx}_warmup_${d.id || idx}`])).length;
+          const checkedPart2Now = part2Sets.filter(ps => Boolean(state.warmupLogs[`w${week}_d${dayIdx}_warmup_${ps.id}`])).length;
+          const resolvedWarmupState = typeof window.resolveWarmupExpandedAfterItemToggle === 'function'
+            ? window.resolveWarmupExpandedAfterItemToggle({
+                wasOpen: true,
+                checkedCount: checkedDrillsNow + checkedPart2Now,
+                totalCount: drills.length + part2Sets.length
+              })
+            : {
+                keepOpen: true,
+                allChecked: (checkedDrillsNow + checkedPart2Now) >= (drills.length + part2Sets.length),
+                statusMessage: cb.checked ? `✓ Warm-up complete: ${wName}` : `↺ Unchecked ${wName}`
+              };
+
           saveState(false, 'checkbox_toggled');
           renderWarmupCard(dayObj);
 
-          if (allPart1Done && allPart2Done) {
-            if (warmupAutoCollapseTimer) clearTimeout(warmupAutoCollapseTimer);
-            showToast('Warm-up complete. Moving to Exercise #1...');
-            warmupAutoCollapseTimer = setTimeout(() => {
-              state.warmupClosedByDay[dayKey] = true;
-              if (state.openWarmupPart1ByDay) state.openWarmupPart1ByDay[dayKey] = false;
-              if (state.openWarmupPart2ByDay) state.openWarmupPart2ByDay[dayKey] = false;
-              saveState();
-              renderWarmupCard(dayObj);
-              const ex1Card = document.querySelector('[data-exercise-index="0"]');
-              if (ex1Card) {
-                ex1Card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }
-            }, 1000);
+          if (resolvedWarmupState.allChecked) {
+            showToast(resolvedWarmupState.statusMessage);
           } else {
-            showToast(cb.checked ? `✓ Warm-up complete: ${wName}` : `↺ Unchecked ${wName}`);
+            showToast(cb.checked ? `✓ Warm-up checked: ${wName}` : `↺ Unchecked ${wName}`);
           }
         });
       });
@@ -18396,6 +18677,10 @@
                         ? 'workout-set-badge workout-set-badge-2'
                         : (s === 3 ? 'workout-set-badge workout-set-badge-3' : 'workout-set-badge workout-set-badge-4plus'))));
 
+          const isUnilateralEx = typeof window.isUnilateralExercise === 'function' ? window.isUnilateralExercise(ex) : false;
+          const isLeftSideDone = Boolean(isUnilateralEx && state.unilateralLeftDoneByKey && state.unilateralLeftDoneByKey[logKey]);
+          const safeUniExName = String(ex.name || 'Unilateral Lift').replace(/"/g, '&quot;');
+
           if (isTimedHold) {
             const perSetHoldSec = parseInt((state.timedHoldSetSeconds && state.timedHoldSetSeconds[logKey]) || targetHoldSec, 10) || targetHoldSec;
             const holdActionShortLabel = perSetHoldSec === 60
@@ -18428,9 +18713,9 @@
                   </div>
                   <!-- Per-set Hold Stepper (-15s / Target / +15s) -->
                   <div class="inline-flex items-center bg-slate-900 border border-amber-500/40 rounded-lg overflow-hidden shrink-0">
-                    <button type="button" data-hold-step-key="${logKey}" data-ex-id="${ex.id}" data-delta="-15" class="timed-hold-step-btn px-2 py-1 text-xs font-extrabold text-slate-300 hover:text-white hover:bg-slate-800 transition" aria-label="Decrease Set ${s} Hold by 15 seconds">-15s</button>
+                    <button type="button" data-hold-step-key="${logKey}" data-ex-id="${ex.id}" data-delta="-15" class="timed-hold-step-btn min-h-[44px] px-2.5 py-1 text-xs font-extrabold text-slate-300 hover:text-white hover:bg-slate-800 transition" aria-label="Decrease Set ${s} Hold by 15 seconds">-15s</button>
                     <span class="px-2.5 py-1 text-xs font-extrabold text-amber-300 font-mono whitespace-nowrap">${perSetHoldSec === 60 ? '1 min (60s)' : `${perSetHoldSec}s`} / side</span>
-                    <button type="button" data-hold-step-key="${logKey}" data-ex-id="${ex.id}" data-delta="15" class="timed-hold-step-btn px-2 py-1 text-xs font-extrabold text-amber-300 hover:text-white hover:bg-slate-800 transition" aria-label="Increase Set ${s} Hold by 15 seconds">+15s</button>
+                    <button type="button" data-hold-step-key="${logKey}" data-ex-id="${ex.id}" data-delta="15" class="timed-hold-step-btn min-h-[44px] px-2.5 py-1 text-xs font-extrabold text-amber-300 hover:text-white hover:bg-slate-800 transition" aria-label="Increase Set ${s} Hold by 15 seconds">+15s</button>
                   </div>
                 </div>
 
@@ -18445,11 +18730,11 @@
                         data-set-idx="${s}"
                         data-hold-sec="${perSetHoldSec}"
                         data-hold-key="${logKey}"
-                        class="timed-hold-start-btn px-2.5 py-1.5 rounded-lg text-[0.6875rem] font-bold bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 whitespace-nowrap transition"
+                        class="timed-hold-start-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-[0.6875rem] font-bold bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 whitespace-nowrap transition"
                       >
                         Restart Timer
                       </button>
-                      <button type="button" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-rest-sec="${setRestSeconds}" data-ex-name="${ex.name} (Set ${s})" class="set-done-btn h-9 px-3.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition bg-emerald-500 text-slate-950 shadow-sm">
+                      <button type="button" data-log-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-rest-sec="${setRestSeconds}" data-ex-name="${ex.name} (Set ${s})" class="set-done-btn min-h-[44px] px-3.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition bg-emerald-500 text-slate-950 shadow-sm">
                         ✓ Done
                       </button>
                     </div>
@@ -18461,9 +18746,9 @@
                       data-set-idx="${s}"
                       data-rest-sec="${setRestSeconds}"
                       data-ex-name="${ex.name} (Set ${s})"
-                      class="set-done-btn flex-1 min-w-[200px] h-10 px-4 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-md shadow-sky-950/50 animate-pulse"
+                      class="set-done-btn flex-1 min-w-[200px] min-h-[48px] px-4 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-md shadow-sky-950/50 animate-pulse"
                     >
-                      ✓ Hold Complete — Tap to Log Set ${s}
+                      ${isLeftSideDone ? `✓ Right Side Done — Tap to Log Set ${s}` : `✓ Hold Complete — Tap to Log Set ${s}`}
                     </button>
                     <button
                       type="button"
@@ -18471,7 +18756,7 @@
                       data-set-idx="${s}"
                       data-hold-sec="${perSetHoldSec}"
                       data-hold-key="${logKey}"
-                      class="timed-hold-start-btn h-9 px-2.5 rounded-lg text-[0.6875rem] font-bold bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 whitespace-nowrap transition"
+                      class="timed-hold-start-btn min-h-[44px] px-2.5 rounded-lg text-[0.6875rem] font-bold bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 whitespace-nowrap transition"
                     >
                       Restart Timer
                     </button>
@@ -18495,7 +18780,7 @@
                       data-ex-name="${ex.name} (Set ${s})"
                       class="set-done-btn min-h-[48px] text-xs font-bold text-slate-200 hover:text-white underline px-3 py-2 transition"
                     >
-                      Finish &amp; Log Now
+                      ${isLeftSideDone ? 'Finish Right &amp; Log' : 'Finish &amp; Log Now'}
                     </button>
                   ` : `
                     <button
@@ -18518,10 +18803,29 @@
                       data-ex-name="${ex.name} (Set ${s})"
                       class="set-done-btn min-h-[48px] text-xs font-semibold text-slate-300 hover:text-white underline px-3 py-2 whitespace-nowrap transition"
                     >
-                      Skip timer &amp; log
+                      ${isLeftSideDone ? '✓ Right Done (Log Set)' : 'Skip timer &amp; log'}
                     </button>
                   `))}
                 </div>
+                ${isUnilateralEx && !isDone ? `
+                  <div class="pt-1 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                    ${isLeftSideDone ? `
+                      <span data-unilateral-left-status="${logKey}" class="text-xs font-extrabold text-emerald-300">✓ Left side done — hold Right side now, then log Set ${s}.</span>
+                    ` : `
+                      <button
+                        type="button"
+                        data-unilateral-left-key="${logKey}"
+                        data-unilateral-ex-id="${ex.id}"
+                        data-unilateral-ex-name="${safeUniExName}"
+                        data-unilateral-set-idx="${s}"
+                        class="unilateral-left-done-btn min-h-[44px] px-3 py-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100 text-xs font-extrabold transition"
+                      >
+                        ⏱ Left Side Done (10s Switch)
+                      </button>
+                      <span class="text-[0.6875rem] text-slate-400">Starts a 10s switch timer before Right side.</span>
+                    `}
+                  </div>
+                ` : ''}
               </div>
             `;
           } else if (isBodyweightRepsOnly) {
@@ -18566,13 +18870,32 @@
                                 ? 'bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-sm'
                                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'))
                     }">
-                      ${isDone ? '✓ Done' : (isSkippedSet ? 'Skipped' : `✓ Log (${setRestSeconds}s)`)}
+                      ${isDone ? '✓ Done' : (isSkippedSet ? 'Skipped' : (isLeftSideDone ? '✓ Right Done' : `✓ Log (${setRestSeconds}s)`))}
                     </button>
                     <button type="button" data-delete-set-key="${logKey}" data-ex-name="${ex.name}" data-set-idx="${s}" aria-label="Delete logged data for ${ex.name} Set ${s}" title="Clear Set ${s}" class="delete-set-btn min-h-[48px] min-w-[48px] px-2.5 py-2 rounded-lg border border-rose-500/50 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-extrabold transition inline-flex items-center justify-center">
                       <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
                     </button>
                   </div>
                 </div>
+                ${isUnilateralEx && !isDone ? `
+                  <div class="mt-2 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                    ${isLeftSideDone ? `
+                      <span data-unilateral-left-status="${logKey}" class="text-xs font-extrabold text-emerald-300">✓ Left side done — finish Right side, then tap ✓ Right Done.</span>
+                    ` : `
+                      <button
+                        type="button"
+                        data-unilateral-left-key="${logKey}"
+                        data-unilateral-ex-id="${ex.id}"
+                        data-unilateral-ex-name="${safeUniExName}"
+                        data-unilateral-set-idx="${s}"
+                        class="unilateral-left-done-btn min-h-[44px] px-3 py-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100 text-xs font-extrabold transition"
+                      >
+                        ⏱ Left Side Done (10s Switch)
+                      </button>
+                      <span class="text-[0.6875rem] text-slate-400">Starts a 10s switch timer for your Right side.</span>
+                    `}
+                  </div>
+                ` : ''}
               </div>
             `;
           } else {
@@ -18624,13 +18947,32 @@
                                 ? 'bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold shadow-sm'
                                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'))
                     }">
-                      ${isDone ? '✓ Done' : (isSkippedSet ? 'Skipped' : '✓ Log')}
+                      ${isDone ? '✓ Done' : (isSkippedSet ? 'Skipped' : (isLeftSideDone ? '✓ Right Done' : '✓ Log'))}
                     </button>
                     <button type="button" data-delete-set-key="${logKey}" data-ex-name="${ex.name}" data-set-idx="${s}" aria-label="Delete logged data for ${ex.name} Set ${s}" title="Clear Set ${s}" class="delete-set-btn min-h-[48px] min-w-[48px] px-2.5 py-2 rounded-lg border border-rose-500/50 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-extrabold transition inline-flex items-center justify-center">
                       <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
                     </button>
                   </div>
                 </div>
+                ${isUnilateralEx && !isDone ? `
+                  <div class="mt-2 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                    ${isLeftSideDone ? `
+                      <span data-unilateral-left-status="${logKey}" class="text-xs font-extrabold text-emerald-300">✓ Left side done — finish Right side, then tap ✓ Right Done.</span>
+                    ` : `
+                      <button
+                        type="button"
+                        data-unilateral-left-key="${logKey}"
+                        data-unilateral-ex-id="${ex.id}"
+                        data-unilateral-ex-name="${safeUniExName}"
+                        data-unilateral-set-idx="${s}"
+                        class="unilateral-left-done-btn min-h-[44px] px-3 py-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100 text-xs font-extrabold transition"
+                      >
+                        ⏱ Left Side Done (10s Switch)
+                      </button>
+                      <span class="text-[0.6875rem] text-slate-400">1-side move: starts 10s switch timer for Right side.</span>
+                    `}
+                  </div>
+                ` : ''}
 
                 ${isBarbellEx && barMath ? `
                 <!-- Inline Per-Set Breakdown: Machine (0 lbs bar) vs Barbell -->
@@ -18758,6 +19100,13 @@
           ex.custom_video_url ||
           (state.customVideoUrlByEx && (state.customVideoUrlByEx[baseExMediaIdForHeader] || state.customVideoUrlByEx[ex.id]))
         );
+        const bestTested1RmForEx = (!isCardioEx && !isTimedHold && typeof window.getBestOneRmForExercise === 'function')
+          ? window.getBestOneRmForExercise(state.personalRecords1RM || [], canonicalExId, displayExName)
+          : null;
+        const quick1RmInitialWeight = Math.max(
+          10,
+          Math.round(Number(activeCalcEffectiveTotal || meta.defaultWeightLbs || (exUnit === 'kg' ? 60 : 135)))
+        );
 
         const cardHtml = `
           <article id="ex-card-${ex.id}" data-exercise-index="${exOrder}" data-exercise-category="${exDisplayCategory}" data-canonical-ex-id="${canonicalExId}" data-ex-progress-state="${effectiveExComplete ? 'completed' : (isHighlightedActive ? 'active' : 'not_started')}" class="exercise-card-distinct-shell ${
@@ -18813,6 +19162,7 @@
                     ${!isCardioEx ? `<span class="text-[0.6875rem] font-semibold text-slate-300 bg-slate-800/90 px-2 py-0.5 rounded-md whitespace-nowrap">${isTimedHold ? `${ex.sets} Sets × ${targetHoldSec}s / side` : `${ex.sets} Sets × ${ex.reps}`}</span>` : ''}
                     ${!isCardioEx ? `<button type="button" data-explain-ex="${ex.id}" data-explain-name="${String(displayExName || ex.name).replace(/"/g, '&quot;')}" data-explain-sets="${ex.sets}" data-explain-reps="${String(ex.reps || '8-12').replace(/"/g, '&quot;')}" data-explain-weight="${meta.defaultWeightLbs || 0}" data-explain-bw="${isBodyweightRepsOnly ? '1' : '0'}" class="explain-math-btn min-h-[44px] px-2.5 py-1 rounded-lg border border-sky-400/55 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-extrabold text-sky-200 whitespace-nowrap transition" title="See the exact math behind this weight and rep target">ⓘ Why?</button>` : ''}
                     ${!isCardioEx && !isBodyweightRepsOnly ? `<button type="button" data-scan-pin-ex="${ex.id}" data-scan-pin-name="${String(displayExName || ex.name).replace(/"/g, '&quot;')}" data-scan-pin-slot="${slotIdx}" class="scan-pin-ocr-btn min-h-[44px] px-2.5 py-1 rounded-lg border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-extrabold text-emerald-200 whitespace-nowrap transition" title="Scan pin-loaded weight machine stack with camera">📷 Scan Pin</button>` : ''}
+                    ${!isCardioEx && !isTimedHold ? `<button type="button" data-quick-log-1rm-ex="${ex.id}" data-quick-log-1rm-canonical="${canonicalExId}" data-quick-log-1rm-name="${String(displayExName || ex.name).replace(/"/g, '&quot;')}" data-quick-log-1rm-unit="${exUnit}" data-quick-log-1rm-weight="${quick1RmInitialWeight}" class="quick-log-1rm-btn min-h-[44px] px-2.5 py-1 rounded-lg border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-xs font-extrabold text-amber-200 whitespace-nowrap transition" title="Log a timestamped One-Rep Max (1RM) personal record for this lift">🏆 ${bestTested1RmForEx ? `1RM: ${bestTested1RmForEx.weightValue} ${bestTested1RmForEx.unit}` : 'Log 1RM'}</button>` : ''}
                     ${isHighlightedActive ? `<span class="text-[0.625rem] font-extrabold px-2 py-0.5 rounded-md bg-cyan-400/20 text-cyan-200 border border-cyan-400/60 whitespace-nowrap">Active</span>` : ''}
                     ${isExInProgress ? `<span data-ex-inprogress-badge="${ex.id}" class="text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full whitespace-nowrap" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">IN PROGRESS • ${exDoneSets}/${ex.sets}</span>` : ''}
                     ${effectiveExComplete ? `<span class="text-[0.625rem] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full whitespace-nowrap">✓ Done</span>` : ''}
@@ -19510,6 +19860,64 @@
                   : getInlineExerciseSetControlBarHtml(week, dayIdx, ex.id, ex.sets, ex.baseSetsCount || ex.sets || 3, displayExName, 0)}
               </div>
               `}
+
+              <!-- 3-BUTTON RIR PROGRESSIVE OVERLOAD FEEDBACK STRIP (Zero Text Inputs • ELI12 Next-Session Target) -->
+              ${!isCardioEx && !isTimedHold ? (() => {
+                const rirSessionKey = `w${week}_d${dayIdx}_${ex.id}`;
+                const savedRirEntry = (state.rirFeedbackBySession && state.rirFeedbackBySession[rirSessionKey]) || null;
+                const activeRirBucket = savedRirEntry ? savedRirEntry.rirBucket : null;
+                const rirBaseWeight = Number(activeCalcEffectiveTotal || meta.defaultWeightLbs || 0) || 0;
+                const rirOptions = Array.isArray(window.RIR_FEEDBACK_OPTIONS) ? window.RIR_FEEDBACK_OPTIONS : [
+                  { bucket: '0', label: '0 RIR · Max', subLabel: 'No reps left', ariaLabel: '0 RIR Max effort' },
+                  { bucket: '1-2', label: '1–2 RIR · Just Right', subLabel: '1 to 2 reps left', ariaLabel: '1 to 2 RIR Just right' },
+                  { bucket: '3+', label: '3+ RIR · Too Light', subLabel: '3+ reps left', ariaLabel: '3 plus RIR Too light' }
+                ];
+                const rirPreview = activeRirBucket && typeof window.calculateRirNextSessionWeight === 'function'
+                  ? window.calculateRirNextSessionWeight({
+                      lastWeight: rirBaseWeight,
+                      unit: exUnit,
+                      rirBucket: activeRirBucket,
+                      isCablePinMode: cableLogMode === 'pin_plate',
+                      isCompoundOrLower: typeof window.isCompoundOrLowerExercise === 'function' ? window.isCompoundOrLowerExercise(`${ex.id} ${displayExName}`) : false
+                    })
+                  : null;
+                return `
+                  <div class="rir-effort-strip space-y-2" data-rir-strip-ex="${ex.id}" data-testid="rir-effort-strip-${ex.id}">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-sky-200">How Hard Were Your Sets? (1-Tap RIR)</span>
+                      <span class="text-[0.6875rem] text-slate-400">Adjusts next session weight automatically</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="group" aria-label="Reps in Reserve effort feedback for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}">
+                      ${rirOptions.map(opt => {
+                        const isSel = activeRirBucket === opt.bucket;
+                        return `
+                          <button
+                            type="button"
+                            data-rir-ex="${ex.id}"
+                            data-rir-canonical="${canonicalExId}"
+                            data-rir-name="${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
+                            data-rir-bucket="${opt.bucket}"
+                            data-rir-weight="${rirBaseWeight}"
+                            data-rir-unit="${exUnit}"
+                            data-rir-pin="${cableLogMode === 'pin_plate' ? '1' : '0'}"
+                            aria-pressed="${isSel ? 'true' : 'false'}"
+                            aria-label="${opt.ariaLabel}"
+                            class="rir-effort-btn ${isSel ? 'is-selected' : ''} px-3 py-2 text-left flex flex-col justify-center"
+                          >
+                            <span class="text-xs font-extrabold leading-tight">${opt.label}</span>
+                            <span class="text-[0.6875rem] font-semibold opacity-85 mt-0.5">${opt.subLabel}</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                    ${rirPreview ? `
+                      <div data-testid="rir-next-session-msg-${ex.id}" class="rounded-lg border border-emerald-500/40 bg-emerald-950/35 px-3 py-2 text-xs font-bold text-emerald-200 leading-snug">
+                        ✓ ${rirPreview.eli12Summary}
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              })() : ''}
 
               <!-- EXERCISE-SPECIFIC GEAR CHECKLIST (Contextual Inside This Exercise Card — Replaces Top Global Gear Bar) -->
               ${(() => {
@@ -22562,6 +22970,9 @@
             state.dismissedForgottenSetActivityAt = null;
             state.notifiedForgottenSetActivityAt = null;
           }
+          if (state.unilateralLeftDoneByKey && state.unilateralLeftDoneByKey[key]) {
+            delete state.unilateralLeftDoneByKey[key];
+          }
 
           let syncedMealSched = null;
           if (isFirstSetToday || isFinalSetToday) {
@@ -22995,6 +23406,241 @@
           if (!state.openImagePanels) state.openImagePanels = {};
           state.openImagePanels[pKey] = !Boolean(state.openImagePanels[pKey]);
           renderWorkoutView();
+        });
+      });
+
+      // Pillar 3: Dual-Media Expandable Step-by-Step Video Tutorial Toggle (Below Looping Demo)
+      listEl.querySelectorAll('.toggle-video-tutorial-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const baseExKey = btn.getAttribute('data-toggle-video-tutorial-ex');
+          if (!baseExKey) return;
+          if (!state.openVideoTutorialByEx || typeof state.openVideoTutorialByEx !== 'object') {
+            state.openVideoTutorialByEx = {};
+          }
+          state.openVideoTutorialByEx[baseExKey] = !Boolean(state.openVideoTutorialByEx[baseExKey]);
+          saveState();
+          renderWorkoutView();
+        });
+      });
+
+      // Pillar 1: Unilateral 10-Second Transition Buffer (Left Side Done -> Auto-Start 10s Switch Timer)
+      listEl.querySelectorAll('.unilateral-left-done-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const logKey = btn.getAttribute('data-unilateral-left-key');
+          const exId = btn.getAttribute('data-unilateral-ex-id') || '';
+          const exName = btn.getAttribute('data-unilateral-ex-name') || 'Unilateral Lift';
+          const setIdx = parseInt(btn.getAttribute('data-unilateral-set-idx') || '1', 10) || 1;
+          if (!logKey) return;
+          if (!state.unilateralLeftDoneByKey || typeof state.unilateralLeftDoneByKey !== 'object') {
+            state.unilateralLeftDoneByKey = {};
+          }
+          state.unilateralLeftDoneByKey[logKey] = true;
+          saveState();
+          if (typeof startUnilateralSwitchTimer === 'function') {
+            startUnilateralSwitchTimer(exId, exName, setIdx);
+          }
+          const cardAnchor = document.getElementById(`ex-card-${exId}`);
+          if (typeof window.withStableViewportScroll === 'function') {
+            window.withStableViewportScroll(cardAnchor, () => renderWorkoutView());
+          } else {
+            renderWorkoutView();
+          }
+        });
+      });
+
+      // Pillar 2: 3-Button RIR Effort Feedback (Saves RIR & Computes Next-Session Weight Adjustment)
+      listEl.querySelectorAll('.rir-effort-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const exId = btn.getAttribute('data-rir-ex');
+          const canonicalId = btn.getAttribute('data-rir-canonical') || exId;
+          const exName = btn.getAttribute('data-rir-name') || 'Exercise';
+          const rirBucket = btn.getAttribute('data-rir-bucket');
+          const baseWeight = parseFloat(btn.getAttribute('data-rir-weight') || '0') || 0;
+          const unit = btn.getAttribute('data-rir-unit') === 'kg' ? 'kg' : 'lbs';
+          const isPin = btn.getAttribute('data-rir-pin') === '1';
+          if (!exId || !['0', '1-2', '3+'].includes(String(rirBucket))) return;
+
+          if (!state.rirFeedbackBySession || typeof state.rirFeedbackBySession !== 'object') {
+            state.rirFeedbackBySession = {};
+          }
+          const rirKey = `w${week}_d${dayIdx}_${exId}`;
+          const familyKey = typeof window.resolveMultiFrequencyFamilyKey === 'function'
+            ? window.resolveMultiFrequencyFamilyKey(exId, exName, (state.gymLocationTagByEx && state.gymLocationTagByEx[exId]) || null)
+            : exId;
+          state.rirFeedbackBySession[rirKey] = {
+            rirBucket,
+            week,
+            dayIdx,
+            exId,
+            canonicalId,
+            familyKey,
+            loggedAtISO: new Date().toISOString(),
+            baseWeight,
+            unit
+          };
+          saveState();
+          const adj = typeof window.calculateRirNextSessionWeight === 'function'
+            ? window.calculateRirNextSessionWeight({
+                lastWeight: baseWeight,
+                unit,
+                rirBucket,
+                isCablePinMode: isPin,
+                isCompoundOrLower: typeof window.isCompoundOrLowerExercise === 'function' ? window.isCompoundOrLowerExercise(`${exId} ${exName}`) : false
+              })
+            : null;
+          const cardAnchor = document.getElementById(`ex-card-${exId}`);
+          if (typeof window.withStableViewportScroll === 'function') {
+            window.withStableViewportScroll(cardAnchor, () => renderWorkoutView());
+          } else {
+            renderWorkoutView();
+          }
+          showToast(adj ? adj.eli12Summary : `Saved ${rirBucket} RIR for ${exName}!`);
+        });
+      });
+
+      // Pillar 2: Quick 1RM Personal Record Modal (Tap Steppers Only — Zero Numeric Text Inputs)
+      if (typeof window.openQuickOneRmLoggerModal !== 'function') {
+        window.openQuickOneRmLoggerModal = function(opts) {
+          const canonicalExerciseId = String((opts && opts.canonicalExerciseId) || 'custom_lift');
+          const exerciseName = String((opts && opts.exerciseName) || 'Lift');
+          let activeUnit = (opts && opts.unit === 'kg') ? 'kg' : 'lbs';
+          let currentWeight = Math.max(5, Math.round(Number(opts && opts.initialWeight) || (activeUnit === 'kg' ? 60 : 135)));
+
+          let modalEl = document.getElementById('quick-1rm-logger-modal');
+          if (!modalEl) {
+            modalEl = document.createElement('div');
+            modalEl.id = 'quick-1rm-logger-modal';
+            modalEl.className = 'fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm';
+            modalEl.setAttribute('role', 'dialog');
+            modalEl.setAttribute('aria-modal', 'true');
+            modalEl.setAttribute('aria-label', 'Log Timestamped 1RM Personal Record');
+            document.body.appendChild(modalEl);
+          }
+
+          const closeModal = () => {
+            if (modalEl && modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
+          };
+
+          const renderModalContent = () => {
+            const smallStep = activeUnit === 'kg' ? 1 : 2.5;
+            const bigStep = activeUnit === 'kg' ? 5 : 10;
+            const isBarbell = /barbell|bench|squat|deadlift|ohp|hip\s*thrust/i.test(exerciseName);
+            const otherUnit = activeUnit === 'kg' ? 'lbs' : 'kg';
+            const convertedVal = typeof window.convertWeightSmartWholeKg === 'function'
+              ? (window.convertWeightSmartWholeKg(currentWeight, activeUnit, { isFixedBarbell: isBarbell })?.rounded || currentWeight)
+              : (activeUnit === 'kg' ? Math.round(currentWeight * 2.20462) : Math.max(1, Math.round(currentWeight / 2.20462)));
+            const nowLabel = typeof window.formatOneRmTimestampDisplay === 'function'
+              ? window.formatOneRmTimestampDisplay(Date.now())
+              : new Date().toLocaleDateString();
+
+            modalEl.innerHTML = `
+              <div data-testid="quick-1rm-modal-dialog" class="w-full max-w-md rounded-2xl border-2 border-amber-400/70 bg-slate-900 p-4 sm:p-5 space-y-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <span class="inline-block text-[0.6875rem] font-extrabold uppercase tracking-wider text-amber-300">🏆 Log Tested 1RM Personal Record</span>
+                    <h3 class="text-base font-black text-white mt-0.5">${exerciseName}</h3>
+                    <p class="text-xs text-slate-300 mt-0.5">Timestamp: <strong class="text-sky-200">${nowLabel}</strong></p>
+                  </div>
+                  <button type="button" id="quick-1rm-close-btn" class="min-h-[44px] min-w-[44px] rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-black transition" aria-label="Close 1RM logger">✕</button>
+                </div>
+
+                <div class="flex items-center justify-center gap-2">
+                  <button type="button" data-quick-1rm-unit="lbs" class="min-h-[44px] px-4 rounded-xl border text-xs font-extrabold transition ${activeUnit === 'lbs' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-950 text-slate-200 border-slate-700'}">LBS</button>
+                  <button type="button" data-quick-1rm-unit="kg" class="min-h-[44px] px-4 rounded-xl border text-xs font-extrabold transition ${activeUnit === 'kg' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-950 text-slate-200 border-slate-700'}">KG (Whole)</button>
+                </div>
+
+                <div class="rounded-2xl border border-slate-700 bg-slate-950 p-4 text-center space-y-3">
+                  <div>
+                    <div data-testid="quick-1rm-weight-display" class="text-3xl font-black text-white tabular-nums">${currentWeight} <span class="text-lg text-amber-300">${activeUnit}</span></div>
+                    <div class="text-xs font-bold text-slate-400 mt-0.5">≈ ${convertedVal} ${otherUnit}</div>
+                  </div>
+                  <div class="grid grid-cols-4 gap-2">
+                    <button type="button" data-quick-1rm-delta="-${bigStep}" class="min-h-[48px] rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-500/60 text-rose-100 text-sm font-black transition">−${bigStep}</button>
+                    <button type="button" data-quick-1rm-delta="-${smallStep}" class="min-h-[48px] rounded-xl bg-rose-950/60 hover:bg-rose-900 border border-rose-500/50 text-rose-100 text-sm font-black transition">−${smallStep}</button>
+                    <button type="button" data-quick-1rm-delta="${smallStep}" class="min-h-[48px] rounded-xl bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-500/50 text-emerald-100 text-sm font-black transition">+${smallStep}</button>
+                    <button type="button" data-quick-1rm-delta="${bigStep}" class="min-h-[48px] rounded-xl bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-100 text-sm font-black transition">+${bigStep}</button>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <button type="button" id="quick-1rm-cancel-btn" class="min-h-[48px] px-4 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-extrabold transition">Cancel</button>
+                  <button type="button" id="quick-1rm-save-btn" data-testid="quick-1rm-save-btn" class="flex-1 min-h-[48px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-black transition">🏆 Save 1RM PR</button>
+                </div>
+              </div>
+            `;
+
+            const closeBtn = modalEl.querySelector('#quick-1rm-close-btn');
+            const cancelBtn = modalEl.querySelector('#quick-1rm-cancel-btn');
+            if (closeBtn) closeBtn.addEventListener('click', closeModal);
+            if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+            modalEl.querySelectorAll('[data-quick-1rm-unit]').forEach(uBtn => {
+              uBtn.addEventListener('click', () => {
+                const nextU = uBtn.getAttribute('data-quick-1rm-unit') === 'kg' ? 'kg' : 'lbs';
+                if (nextU === activeUnit) return;
+                const conv = typeof window.convertWeightSmartWholeKg === 'function'
+                  ? window.convertWeightSmartWholeKg(currentWeight, activeUnit, { isFixedBarbell: isBarbell })
+                  : null;
+                currentWeight = conv ? Math.max(5, conv.rounded) : Math.max(5, Math.round(activeUnit === 'lbs' ? currentWeight / 2.20462 : currentWeight * 2.20462));
+                activeUnit = nextU;
+                renderModalContent();
+              });
+            });
+
+            modalEl.querySelectorAll('[data-quick-1rm-delta]').forEach(dBtn => {
+              dBtn.addEventListener('click', () => {
+                const delta = parseFloat(dBtn.getAttribute('data-quick-1rm-delta') || '0') || 0;
+                const nextW = Math.max(5, currentWeight + delta);
+                currentWeight = activeUnit === 'kg' ? Math.round(nextW) : Math.round(nextW * 2) / 2;
+                renderModalContent();
+              });
+            });
+
+            const saveBtn = modalEl.querySelector('#quick-1rm-save-btn');
+            if (saveBtn) {
+              saveBtn.addEventListener('click', () => {
+                const rec = typeof window.createTimestampedOneRmRecord === 'function'
+                  ? window.createTimestampedOneRmRecord({
+                      canonicalExerciseId,
+                      exerciseName,
+                      weightValue: currentWeight,
+                      unit: activeUnit
+                    })
+                  : null;
+                if (!rec) {
+                  showToast('Pick a weight above 0 to save your 1RM PR.');
+                  return;
+                }
+                if (!Array.isArray(state.personalRecords1RM)) state.personalRecords1RM = [];
+                state.personalRecords1RM.unshift(rec);
+                saveState(true);
+                closeModal();
+                renderWorkoutView();
+                if (typeof window.renderDedicatedStatsTab === 'function') window.renderDedicatedStatsTab();
+                showToast(`🏆 Saved ${rec.exerciseName} 1RM: ${rec.weightValue} ${rec.unit} (${rec.performedAtDisplay})!`);
+              });
+            }
+          };
+
+          modalEl.addEventListener('click', (ev) => {
+            if (ev.target === modalEl) closeModal();
+          });
+          renderModalContent();
+        };
+      }
+
+      listEl.querySelectorAll('.quick-log-1rm-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const canonicalExerciseId = btn.getAttribute('data-quick-log-1rm-canonical') || btn.getAttribute('data-quick-log-1rm-ex') || 'custom_lift';
+          const exerciseName = btn.getAttribute('data-quick-log-1rm-name') || 'Lift';
+          const unit = btn.getAttribute('data-quick-log-1rm-unit') === 'kg' ? 'kg' : 'lbs';
+          const initialWeight = parseFloat(btn.getAttribute('data-quick-log-1rm-weight') || '135') || 135;
+          window.openQuickOneRmLoggerModal({
+            canonicalExerciseId,
+            exerciseName,
+            unit,
+            initialWeight
+          });
         });
       });
 
@@ -24397,6 +25043,22 @@
         });
       });
 
+      // Pillar 3: Dual-Media Expandable Video Tutorial Toggle on Pull-Up cards
+      container.querySelectorAll('.toggle-video-tutorial-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          const baseExKey = btn.getAttribute('data-toggle-video-tutorial-ex');
+          if (!baseExKey) return;
+          if (!state.openVideoTutorialByEx || typeof state.openVideoTutorialByEx !== 'object') {
+            state.openVideoTutorialByEx = {};
+          }
+          state.openVideoTutorialByEx[baseExKey] = !Boolean(state.openVideoTutorialByEx[baseExKey]);
+          saveState();
+          renderPullupView();
+          renderWorkoutView();
+        });
+      });
+
       // Action 3: Global Custom Tutorial Link handlers on Pull-Up cards
       container.querySelectorAll('.open-custom-video-form-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -25770,15 +26432,18 @@
       let eatenProtein = 0;
       let eatenKcal = 0;
       let todayMealsDone = 0;
+      const mealSlotsForWeight = [];
       VEGAN_MEALS.forEach(slot => {
         const mealObj = (dayPlan && dayPlan.meals && dayPlan.meals[slot.slotId]) || slot.options[0];
         const items = (mealObj && mealObj.items) || [];
         const flexOverride = dayFlexOverrides[slot.slotId];
+        const slotIsChecked = isMealCheckedForDay(week, dayIdx, slot.slotId);
+        const checkedItemIds = [];
         if (flexOverride && flexOverride.isFlexMeal) {
           eatenProtein += Number(flexOverride.protein) || 0;
           eatenKcal += Number(flexOverride.calories) || 0;
           todayMealsDone++;
-        } else if (isMealCheckedForDay(week, dayIdx, slot.slotId)) {
+        } else if (slotIsChecked) {
           eatenProtein += mealObj.protein;
           eatenKcal += mealObj.kcal;
           todayMealsDone++;
@@ -25787,9 +26452,19 @@
             if (isIngredientChecked(week, dayIdx, slot.slotId, it.id)) {
               eatenProtein += it.protein;
               eatenKcal += it.kcal;
+              checkedItemIds.push(it.id);
             }
           });
         }
+        mealSlotsForWeight.push({
+          slotId: slot.slotId,
+          isChecked: slotIsChecked,
+          items,
+          checkedItemIds,
+          flexMealGrams: (flexOverride && flexOverride.isFlexMeal)
+            ? (Number(flexOverride.weightGrams) || 350)
+            : null
+        });
       });
       // Action 1: 4-Day Batch-Prep Fresh Side Salads + Goal-Aligned Dynamic Calorie & Macro Recalculation
       if (!state.sideSaladsByDay || typeof state.sideSaladsByDay !== 'object') state.sideSaladsByDay = {};
@@ -25921,6 +26596,20 @@
         }
       }
       if (kBar) kBar.style.width = Math.min(100, Math.round((eatenKcal / Math.max(1, fixedDailyLimit)) * 100)) + '%';
+
+      // Pillar 4: Total Combined Daily Meal Weight (g) beside Daily Calories (updates live with meals + Fresh Side Salads)
+      const mealWeightEl = document.getElementById('macro-total-meal-weight-text');
+      if (mealWeightEl && typeof window.computeTotalDailyMealWeightGrams === 'function') {
+        const weightSummary = window.computeTotalDailyMealWeightGrams({
+          mealSlots: mealSlotsForWeight,
+          addedSideSalads: addedSideSaladsToday
+        });
+        const lbSuffix = state.fuelWeightUnit === 'lb' ? ` (${weightSummary.formattedLbEquivalent})` : '';
+        const saladSuffix = weightSummary.sideSaladsGrams > 0 ? ` · +${weightSummary.sideSaladsGrams} g salad` : '';
+        mealWeightEl.textContent = `⚖️ ${weightSummary.formattedCombinedLabel} total${lbSuffix}${saladSuffix}`;
+        mealWeightEl.setAttribute('data-total-grams', String(weightSummary.totalCombinedTargetGrams));
+      }
+
       window.__prevRenderedFuelMacros = {
         dayKey: activeFuelDayKey,
         eatenProtein,
@@ -33621,6 +34310,80 @@
                   </div>
                 `).join('')}
               </div>
+
+              <!-- Pillar 2: Timestamped Tested 1RM Personal Record Tracker (Zero Text Inputs • Tap Steppers) -->
+              ${(() => {
+                const defaultOneRmLifts = Array.isArray(window.ONE_RM_PR_DEFAULT_LIFTS) ? window.ONE_RM_PR_DEFAULT_LIFTS : [];
+                const sortedPrs = typeof window.sortOneRmRecordsNewestFirst === 'function'
+                  ? window.sortOneRmRecordsNewestFirst(state.personalRecords1RM || [])
+                  : [];
+                const defaultUnit = state.weightUnit === 'kg' ? 'kg' : 'lbs';
+                const initialLift = defaultOneRmLifts[0] || { canonicalExerciseId: 'sat_deadlift', exerciseName: 'Barbell Deadlift', defaultWeightLbs: 225, defaultWeightKg: 100 };
+                const initialW = defaultUnit === 'kg' ? initialLift.defaultWeightKg : initialLift.defaultWeightLbs;
+                return `
+                  <div class="onerm-pr-tracker-card mt-2 space-y-3" data-testid="stats-1rm-pr-tracker">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-amber-300">🏆 Tested 1RM Personal Records</span>
+                        <div class="text-xs font-bold text-slate-200 mt-0.5">Log a real 1-Rep Max with exact date and time.</div>
+                      </div>
+                      <span data-stats-1rm-count class="text-[0.6875rem] font-extrabold px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-200 border border-amber-400/40">${sortedPrs.length} Saved</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label class="block">
+                        <span class="block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-300 mb-1">Choose Lift</span>
+                        <select data-stats-1rm-lift-select class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-extrabold text-white">
+                          ${defaultOneRmLifts.map(l => `<option value="${l.canonicalExerciseId}" data-lift-name="${l.exerciseName}" data-default-lbs="${l.defaultWeightLbs}" data-default-kg="${l.defaultWeightKg}">${l.exerciseName}</option>`).join('')}
+                        </select>
+                      </label>
+                      <div class="flex flex-col justify-end">
+                        <span class="block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-300 mb-1">Unit</span>
+                        <div class="grid grid-cols-2 gap-1.5">
+                          <button type="button" data-stats-1rm-unit="lbs" class="stats-1rm-unit-btn min-h-[44px] rounded-xl border text-xs font-extrabold transition ${defaultUnit === 'lbs' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-950 text-slate-200 border-slate-700'}">LBS</button>
+                          <button type="button" data-stats-1rm-unit="kg" class="stats-1rm-unit-btn min-h-[44px] rounded-xl border text-xs font-extrabold transition ${defaultUnit === 'kg' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-950 text-slate-200 border-slate-700'}">KG (Whole)</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="rounded-xl border border-slate-700 bg-slate-950 p-3 space-y-2.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-slate-300">1RM Weight (Tap + / −)</span>
+                        <span data-stats-1rm-display data-weight-val="${initialW}" data-weight-unit="${defaultUnit}" class="text-xl font-black text-amber-300 tabular-nums">${initialW} ${defaultUnit}</span>
+                      </div>
+                      <div class="grid grid-cols-4 gap-2">
+                        <button type="button" data-stats-1rm-step="big-down" class="stats-1rm-step-btn min-h-[44px] rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-500/60 text-rose-100 text-xs font-black transition">${defaultUnit === 'kg' ? '−5' : '−10'}</button>
+                        <button type="button" data-stats-1rm-step="small-down" class="stats-1rm-step-btn min-h-[44px] rounded-xl bg-rose-950/60 hover:bg-rose-900 border border-rose-500/50 text-rose-100 text-xs font-black transition">${defaultUnit === 'kg' ? '−1' : '−2.5'}</button>
+                        <button type="button" data-stats-1rm-step="small-up" class="stats-1rm-step-btn min-h-[44px] rounded-xl bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-500/50 text-emerald-100 text-xs font-black transition">${defaultUnit === 'kg' ? '+1' : '+2.5'}</button>
+                        <button type="button" data-stats-1rm-step="big-up" class="stats-1rm-step-btn min-h-[44px] rounded-xl bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-100 text-xs font-black transition">${defaultUnit === 'kg' ? '+5' : '+10'}</button>
+                      </div>
+                      <button type="button" data-stats-1rm-save-btn data-testid="stats-1rm-save-btn" class="w-full min-h-[48px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black transition">
+                        🏆 Save 1RM PR (Timestamped)
+                      </button>
+                    </div>
+
+                    <div data-stats-1rm-list class="space-y-2">
+                      ${sortedPrs.length === 0 ? `
+                        <p class="text-xs text-slate-400 leading-relaxed">No tested 1RM records yet. Tap + or − above and save your first PR!</p>
+                      ` : sortedPrs.slice(0, 8).map(rec => `
+                        <div data-testid="stats-1rm-record-row" class="rounded-xl border border-slate-700/80 bg-slate-950/90 px-3 py-2 flex items-center justify-between gap-2">
+                          <div class="min-w-0">
+                            <div class="text-xs font-extrabold text-white truncate">${rec.exerciseName}</div>
+                            <div class="text-[0.6875rem] font-semibold text-sky-300 mt-0.5">🗓 ${rec.performedAtDisplay}</div>
+                          </div>
+                          <div class="flex items-center gap-2 shrink-0">
+                            <div class="text-right">
+                              <div class="text-sm font-black text-amber-300 tabular-nums">${rec.weightValue} ${rec.unit}</div>
+                              <div class="text-[0.625rem] font-bold text-slate-400 tabular-nums">${rec.unit === 'lbs' ? `${rec.weightKg} kg` : `${rec.weightLbs} lbs`}</div>
+                            </div>
+                            <button type="button" data-delete-1rm-id="${rec.id}" class="stats-1rm-delete-btn min-h-[44px] min-w-[44px] px-2 rounded-lg border border-rose-500/50 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-extrabold transition" aria-label="Delete ${rec.exerciseName} 1RM record">✕</button>
+                          </div>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                `;
+              })()}
             </div>
 
             <!-- KPI 4: 7-Day Muscle Fuel & Hydration Adherence -->
@@ -33753,6 +34516,107 @@
             window.addEventListener('d3-onerm-bridge-ready', () => mountVolumeBarChart(), { once: true });
           }
         };
+
+        // Pillar 2: Bind Timestamped 1RM Personal Record Tracker inside Stats Tab
+        const prSelectEl = hostEl.querySelector('[data-stats-1rm-lift-select]');
+        const prDisplayEl = hostEl.querySelector('[data-stats-1rm-display]');
+        const prSaveBtn = hostEl.querySelector('[data-stats-1rm-save-btn]');
+        if (prSelectEl && prDisplayEl) {
+          let statsPrUnit = prDisplayEl.getAttribute('data-weight-unit') === 'kg' ? 'kg' : 'lbs';
+          let statsPrWeight = parseFloat(prDisplayEl.getAttribute('data-weight-val') || '225') || 225;
+
+          const syncStatsPrStepperUi = () => {
+            prDisplayEl.textContent = `${statsPrWeight} ${statsPrUnit}`;
+            prDisplayEl.setAttribute('data-weight-val', String(statsPrWeight));
+            prDisplayEl.setAttribute('data-weight-unit', statsPrUnit);
+            hostEl.querySelectorAll('.stats-1rm-unit-btn').forEach(uBtn => {
+              const isAct = uBtn.getAttribute('data-stats-1rm-unit') === statsPrUnit;
+              uBtn.className = `stats-1rm-unit-btn min-h-[44px] rounded-xl border text-xs font-extrabold transition ${
+                isAct ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-950 text-slate-200 border-slate-700'
+              }`;
+            });
+            hostEl.querySelectorAll('.stats-1rm-step-btn').forEach(sBtn => {
+              const kind = sBtn.getAttribute('data-stats-1rm-step');
+              if (kind === 'big-down') sBtn.textContent = statsPrUnit === 'kg' ? '−5' : '−10';
+              if (kind === 'small-down') sBtn.textContent = statsPrUnit === 'kg' ? '−1' : '−2.5';
+              if (kind === 'small-up') sBtn.textContent = statsPrUnit === 'kg' ? '+1' : '+2.5';
+              if (kind === 'big-up') sBtn.textContent = statsPrUnit === 'kg' ? '+5' : '+10';
+            });
+          };
+
+          prSelectEl.addEventListener('change', () => {
+            const opt = prSelectEl.options[prSelectEl.selectedIndex];
+            if (!opt) return;
+            const defW = statsPrUnit === 'kg'
+              ? parseFloat(opt.getAttribute('data-default-kg') || '80')
+              : parseFloat(opt.getAttribute('data-default-lbs') || '185');
+            if (Number.isFinite(defW) && defW > 0) {
+              statsPrWeight = defW;
+              syncStatsPrStepperUi();
+            }
+          });
+
+          hostEl.querySelectorAll('.stats-1rm-unit-btn').forEach(uBtn => {
+            uBtn.addEventListener('click', () => {
+              const nextU = uBtn.getAttribute('data-stats-1rm-unit') === 'kg' ? 'kg' : 'lbs';
+              if (nextU === statsPrUnit) return;
+              const conv = typeof window.convertWeightSmartWholeKg === 'function'
+                ? window.convertWeightSmartWholeKg(statsPrWeight, statsPrUnit, { isFixedBarbell: true })
+                : null;
+              statsPrWeight = conv ? Math.max(5, conv.rounded) : Math.max(5, Math.round(statsPrUnit === 'lbs' ? statsPrWeight / 2.20462 : statsPrWeight * 2.20462));
+              statsPrUnit = nextU;
+              syncStatsPrStepperUi();
+            });
+          });
+
+          hostEl.querySelectorAll('.stats-1rm-step-btn').forEach(sBtn => {
+            sBtn.addEventListener('click', () => {
+              const kind = sBtn.getAttribute('data-stats-1rm-step');
+              const delta = kind === 'big-down' ? (statsPrUnit === 'kg' ? -5 : -10)
+                : kind === 'small-down' ? (statsPrUnit === 'kg' ? -1 : -2.5)
+                : kind === 'small-up' ? (statsPrUnit === 'kg' ? 1 : 2.5)
+                : (statsPrUnit === 'kg' ? 5 : 10);
+              const nextW = Math.max(5, statsPrWeight + delta);
+              statsPrWeight = statsPrUnit === 'kg' ? Math.round(nextW) : Math.round(nextW * 2) / 2;
+              syncStatsPrStepperUi();
+            });
+          });
+
+          if (prSaveBtn) {
+            prSaveBtn.addEventListener('click', () => {
+              const opt = prSelectEl.options[prSelectEl.selectedIndex];
+              const canonicalExerciseId = prSelectEl.value || 'sat_deadlift';
+              const exerciseName = (opt && opt.getAttribute('data-lift-name')) || (opt && opt.textContent) || 'Barbell Deadlift';
+              const rec = typeof window.createTimestampedOneRmRecord === 'function'
+                ? window.createTimestampedOneRmRecord({
+                    canonicalExerciseId,
+                    exerciseName,
+                    weightValue: statsPrWeight,
+                    unit: statsPrUnit
+                  })
+                : null;
+              if (!rec) return;
+              if (!Array.isArray(state.personalRecords1RM)) state.personalRecords1RM = [];
+              state.personalRecords1RM.unshift(rec);
+              saveState(true);
+              renderAthleteDashboardTab(hostEl);
+              renderWorkoutView();
+              showToast(`🏆 Saved ${rec.exerciseName} 1RM: ${rec.weightValue} ${rec.unit} (${rec.performedAtDisplay})!`);
+            });
+          }
+
+          hostEl.querySelectorAll('.stats-1rm-delete-btn').forEach(delBtn => {
+            delBtn.addEventListener('click', () => {
+              const recId = delBtn.getAttribute('data-delete-1rm-id');
+              if (!recId || !Array.isArray(state.personalRecords1RM)) return;
+              state.personalRecords1RM = state.personalRecords1RM.filter(r => r && r.id !== recId);
+              saveState(true);
+              renderAthleteDashboardTab(hostEl);
+              renderWorkoutView();
+              showToast('Removed 1RM record.');
+            });
+          });
+        }
 
         mountVolumeBarChart();
         mountOneRmChart();
