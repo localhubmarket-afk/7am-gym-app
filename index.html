@@ -2633,6 +2633,9 @@
       openCustomVideoFormByEx: {},
       openVideoTutorialByEx: {},
       rirFeedbackBySession: {},
+      activePostSetRirByEx: {},
+      postSetUndoByEx: {},
+      manualOverrideRepNudgeByKey: {},
       personalRecords1RM: [],
       unilateralLeftDoneByKey: {},
       defaultAllHidden: true,
@@ -2988,6 +2991,15 @@
       }
       if (!merged.rirFeedbackBySession || typeof merged.rirFeedbackBySession !== 'object') {
         merged.rirFeedbackBySession = {};
+      }
+      if (!merged.activePostSetRirByEx || typeof merged.activePostSetRirByEx !== 'object') {
+        merged.activePostSetRirByEx = {};
+      }
+      if (!merged.postSetUndoByEx || typeof merged.postSetUndoByEx !== 'object') {
+        merged.postSetUndoByEx = {};
+      }
+      if (!merged.manualOverrideRepNudgeByKey || typeof merged.manualOverrideRepNudgeByKey !== 'object') {
+        merged.manualOverrideRepNudgeByKey = {};
       }
       if (!Array.isArray(merged.personalRecords1RM)) {
         merged.personalRecords1RM = [];
@@ -8804,12 +8816,61 @@
       }
     }
 
-    // Pillar 1: Automatic 10-Second Unilateral Transition Buffer (Wall-Clock Timestamp Synced)
+    // Pillar 1: Automatic 10-Second Unilateral Transition Buffer & 3-Phase Hands-Free Timed Hold Controller (Wall-Clock Synced)
     let unilateralSwitchInterval = null;
     window.__unilateralSwitchTimerState = null;
+    let threePhaseHoldInterval = null;
+    window.__threePhaseHoldSession = null;
+
+    function formatHoldMMSS(totalSec) {
+      const safe = Math.max(0, Math.round(Number(totalSec) || 0));
+      return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
+    }
 
     function renderUnilateralSwitchBannerUI() {
       let host = document.getElementById('unilateral-switch-floating-host');
+      const holdSess = window.__threePhaseHoldSession;
+      if (holdSess && holdSess.phase === 'switch_buffer') {
+        const inlineBox = document.querySelector(`[data-testid="inline-hold-switch-box-${holdSess.logKey}"]`);
+        if (inlineBox) {
+          const r = inlineBox.getBoundingClientRect();
+          const inViewport = r.height > 0 && r.top >= 100 && r.bottom <= (window.innerHeight - 60);
+          if (inViewport) {
+            if (host) host.remove();
+            return;
+          }
+        }
+        if (!host) {
+          host = document.createElement('div');
+          host.id = 'unilateral-switch-floating-host';
+          host.className = 'fixed left-1/2 -translate-x-1/2 bottom-24 z-50 w-[min(94vw,30rem)] px-2 pointer-events-auto';
+          document.body.appendChild(host);
+        }
+        const safeHoldName = String(holdSess.exName || 'Side Plank').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        host.innerHTML = `
+          <div class="unilateral-switch-banner shadow-2xl flex items-center justify-between gap-3" data-testid="unilateral-switch-banner" data-hold-switch-mode="1" role="status" aria-live="polite">
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-extrabold uppercase tracking-wider">Switch Sides Now · Set ${holdSess.setIdx}</div>
+              <div class="text-sm font-black truncate">${safeHoldName}</div>
+              <div class="text-xs font-bold opacity-90">Left side done! Right side starts hands-free automatically.</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="unilateral-switch-countdown-val" data-testid="unilateral-switch-seconds" class="font-mono text-2xl font-black tabular-nums px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950">${holdSess.remainingSeconds}s</span>
+              <button type="button" id="skip-unilateral-switch-btn" data-testid="skip-unilateral-switch-btn" class="min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-300/70 text-amber-100 text-xs font-extrabold transition whitespace-nowrap">
+                Skip 10s → Right
+              </button>
+            </div>
+          </div>
+        `;
+        const skipHoldBtn = document.getElementById('skip-unilateral-switch-btn');
+        if (skipHoldBtn) {
+          skipHoldBtn.onclick = () => {
+            skipThreePhaseHoldSwitch();
+          };
+        }
+        return;
+      }
+
       const st = window.__unilateralSwitchTimerState;
       if (!st || !st.active) {
         if (host) host.remove();
@@ -8844,6 +8905,201 @@
         };
       }
     }
+
+    function syncThreePhaseHoldWallClock(overrideNowMs) {
+      const cur = window.__threePhaseHoldSession;
+      if (!cur || cur.phase === 'complete') {
+        if (threePhaseHoldInterval) {
+          clearInterval(threePhaseHoldInterval);
+          threePhaseHoldInterval = null;
+        }
+        return;
+      }
+      if (cur.paused) return;
+
+      const nowMs = typeof overrideNowMs === 'number' ? overrideNowMs : Date.now();
+      const adv = typeof window.advanceThreePhaseUnilateralHold === 'function'
+        ? window.advanceThreePhaseUnilateralHold(cur, nowMs)
+        : null;
+      if (!adv || !adv.session) return;
+
+      const next = adv.session;
+      window.__threePhaseHoldSession = next;
+      window._activeInlineHoldRemainingSec = next.remainingSeconds;
+      window._activeInlineHoldSide = next.phase === 'right_hold' ? 'Right Side' : (next.phase === 'switch_buffer' ? 'Switch Sides' : 'Left Side');
+
+      if (adv.transitioned) {
+        if (!isSensoryCalmModeActive()) {
+          try { playTimerChime(); } catch (_err) {}
+        }
+        if (navigator && typeof navigator.vibrate === 'function') {
+          try { navigator.vibrate([120, 60, 120]); } catch (_err) {}
+        }
+
+        if (next.phase === 'switch_buffer') {
+          startTimer(next.remainingSeconds, `Switch Sides: ${next.exName} Set ${next.setIdx}`);
+          renderUnilateralSwitchBannerUI();
+        } else if (next.phase === 'right_hold') {
+          renderUnilateralSwitchBannerUI();
+          startTimer(next.remainingSeconds, `${next.exName} Set ${next.setIdx} (Right Side)`);
+        } else if (next.phase === 'complete') {
+          if (threePhaseHoldInterval) {
+            clearInterval(threePhaseHoldInterval);
+            threePhaseHoldInterval = null;
+          }
+          activeInlineHoldKey = null;
+          window._activeInlineHoldRemainingSec = 0;
+          window.__threePhaseHoldSession = null;
+          renderUnilateralSwitchBannerUI();
+          if (!state.timedHoldCompletedSets) state.timedHoldCompletedSets = {};
+          state.timedHoldCompletedSets[next.logKey] = true;
+          saveState();
+        }
+        renderWorkoutView();
+        renderUnilateralSwitchBannerUI();
+        if (adv.announcement) {
+          showToast(adv.announcement);
+        }
+        return;
+      }
+
+      // Live text update without forcing a full DOM re-render on every tick
+      const liveSpan = document.querySelector(`[data-hold-live-timer="${next.logKey}"]`);
+      if (liveSpan) {
+        liveSpan.textContent = next.phase === 'switch_buffer'
+          ? `${next.remainingSeconds}s`
+          : formatHoldMMSS(next.remainingSeconds);
+      }
+      if (next.phase === 'switch_buffer') {
+        const bannerVal = document.getElementById('unilateral-switch-countdown-val');
+        if (bannerVal) {
+          bannerVal.textContent = `${next.remainingSeconds}s`;
+        } else {
+          renderUnilateralSwitchBannerUI();
+        }
+      }
+    }
+
+    function startThreePhaseHoldForSet(opts) {
+      const logKey = String(opts.logKey || '');
+      const exId = String(opts.exId || '');
+      const exName = String(opts.exName || 'Side Plank');
+      const setIdx = parseInt(opts.setIdx, 10) || 1;
+      const holdSec = Math.max(5, parseInt(opts.holdSeconds, 10) || 30);
+
+      if (threePhaseHoldInterval) {
+        clearInterval(threePhaseHoldInterval);
+        threePhaseHoldInterval = null;
+      }
+      if (activeInlineHoldTimer) {
+        clearInterval(activeInlineHoldTimer);
+        activeInlineHoldTimer = null;
+      }
+      if (state.timedHoldCompletedSets && state.timedHoldCompletedSets[logKey]) {
+        delete state.timedHoldCompletedSets[logKey];
+      }
+      if (state.workoutLogs && state.workoutLogs[logKey] && state.workoutLogs[logKey].done) {
+        state.workoutLogs[logKey].done = false;
+      }
+
+      const sess = typeof window.createThreePhaseUnilateralHoldSession === 'function'
+        ? window.createThreePhaseUnilateralHoldSession({
+            logKey,
+            exId,
+            exName,
+            setIdx,
+            holdSeconds: holdSec,
+            switchSeconds: 10,
+            nowMs: Date.now()
+          })
+        : {
+            logKey,
+            exId,
+            exName,
+            setIdx,
+            holdSeconds: holdSec,
+            switchSeconds: 10,
+            phase: 'left_hold',
+            paused: false,
+            phaseStartedAtMs: Date.now(),
+            phaseEndTimeMs: Date.now() + holdSec * 1000,
+            remainingSeconds: holdSec,
+            pausedRemainingMs: null
+          };
+
+      window.__threePhaseHoldSession = sess;
+      activeInlineHoldKey = logKey;
+      window._activeInlineHoldSide = 'Left Side';
+      window._activeInlineHoldRemainingSec = holdSec;
+
+      startTimer(holdSec, `${exName} Set ${setIdx} (Left Side)`);
+      renderUnilateralSwitchBannerUI();
+      threePhaseHoldInterval = setInterval(() => syncThreePhaseHoldWallClock(), 200);
+      renderWorkoutView();
+      showToast(`Left side hold (${holdSec}s) started! A 10s switch timer will run automatically before Right side.`);
+    }
+
+    function togglePauseThreePhaseHold(logKey) {
+      const cur = window.__threePhaseHoldSession;
+      if (!cur || cur.logKey !== logKey || cur.phase === 'complete') return;
+
+      if (!cur.paused) {
+        const pausedSess = typeof window.pauseThreePhaseUnilateralHold === 'function'
+          ? window.pauseThreePhaseUnilateralHold(cur, Date.now())
+          : { ...cur, paused: true, pausedRemainingMs: Math.max(1000, cur.phaseEndTimeMs - Date.now()) };
+        window.__threePhaseHoldSession = pausedSess;
+        window._activeInlineHoldRemainingSec = pausedSess.remainingSeconds;
+        if (threePhaseHoldInterval) {
+          clearInterval(threePhaseHoldInterval);
+          threePhaseHoldInterval = null;
+        }
+        if (timerRunning) toggleTimer();
+        renderWorkoutView();
+        showToast('Hold timer paused — tap Resume when ready.');
+      } else {
+        const resumedSess = typeof window.resumeThreePhaseUnilateralHold === 'function'
+          ? window.resumeThreePhaseUnilateralHold(cur, Date.now())
+          : { ...cur, paused: false, phaseEndTimeMs: Date.now() + (cur.pausedRemainingMs || cur.remainingSeconds * 1000) };
+        window.__threePhaseHoldSession = resumedSess;
+        window._activeInlineHoldRemainingSec = resumedSess.remainingSeconds;
+        const phaseTitle = resumedSess.phase === 'switch_buffer'
+          ? `Switch Sides: ${resumedSess.exName} Set ${resumedSess.setIdx}`
+          : `${resumedSess.exName} Set ${resumedSess.setIdx} (${resumedSess.phase === 'right_hold' ? 'Right Side' : 'Left Side'})`;
+        startTimer(resumedSess.remainingSeconds, phaseTitle);
+        threePhaseHoldInterval = setInterval(() => syncThreePhaseHoldWallClock(), 200);
+        renderWorkoutView();
+        showToast('Hold timer resumed!');
+      }
+    }
+
+    function skipThreePhaseHoldSwitch() {
+      const cur = window.__threePhaseHoldSession;
+      if (!cur || cur.phase !== 'switch_buffer') return;
+      const next = typeof window.skipUnilateralHoldSwitchPhase === 'function'
+        ? window.skipUnilateralHoldSwitchPhase(cur, Date.now())
+        : {
+            ...cur,
+            phase: 'right_hold',
+            paused: false,
+            pausedRemainingMs: null,
+            phaseStartedAtMs: Date.now(),
+            phaseEndTimeMs: Date.now() + cur.holdSeconds * 1000,
+            remainingSeconds: cur.holdSeconds
+          };
+      window.__threePhaseHoldSession = next;
+      window._activeInlineHoldSide = 'Right Side';
+      window._activeInlineHoldRemainingSec = next.remainingSeconds;
+      if (!threePhaseHoldInterval) {
+        threePhaseHoldInterval = setInterval(() => syncThreePhaseHoldWallClock(), 200);
+      }
+      renderUnilateralSwitchBannerUI();
+      startTimer(next.holdSeconds, `${next.exName} Set ${next.setIdx} (Right Side)`);
+      renderWorkoutView();
+      showToast(`Skipped 10s switch — Right side hold (${next.holdSeconds}s) started!`);
+    }
+
+    window.syncThreePhaseHoldWallClock = syncThreePhaseHoldWallClock;
+    window.skipThreePhaseHoldSwitch = skipThreePhaseHoldSwitch;
 
     function syncUnilateralSwitchTimerWallClock() {
       const cur = window.__unilateralSwitchTimerState;
@@ -9262,6 +9518,7 @@
       if (document.visibilityState === 'visible') {
         syncWallClockTimer();
         syncUnilateralSwitchTimerWallClock();
+        syncThreePhaseHoldWallClock();
         checkAndRenderForgottenSetReminder(true);
         if (timerRunning) requestWakeLock();
       }
@@ -9269,11 +9526,13 @@
     window.addEventListener('focus', () => {
       syncWallClockTimer();
       syncUnilateralSwitchTimerWallClock();
+      syncThreePhaseHoldWallClock();
       checkAndRenderForgottenSetReminder(true);
     });
     window.addEventListener('pageshow', () => {
       syncWallClockTimer();
       syncUnilateralSwitchTimerWallClock();
+      syncThreePhaseHoldWallClock();
     });
 
     // =========================================================================
@@ -14475,6 +14734,9 @@
           isCablePinMode: isPinMode
         });
         if (chrono && chrono.found && (chrono.suggestedWeight > 0 || chrono.reps !== '')) {
+          const formattedChronoLabel = typeof window.formatChronologicalSourceContext === 'function'
+            ? window.formatChronologicalSourceContext(chrono, isPinMode)
+            : '';
           return {
             week: chrono.sourceWeek,
             sourceLabel: chrono.rirApplied
@@ -14487,7 +14749,9 @@
             unit: chrono.unit || getExerciseUnit(exId),
             rirApplied: chrono.rirApplied,
             rirAdjustmentDelta: chrono.rirAdjustmentDelta,
-            explanationText: chrono.explanationText
+            explanationText: chrono.explanationText,
+            chronoResult: chrono,
+            chronoLabel: formattedChronoLabel
           };
         }
       }
@@ -18552,15 +18816,25 @@
             }
           }
 
-          const defaultTotalPlaceholder = mostRecentHistoricalWeight && mostRecentHistoricalWeight.weight > 0
-            ? mostRecentHistoricalWeight.weight
-            : (exUnit === 'kg'
-                ? (defaultKgConverted ? defaultKgConverted.rounded : 0)
-                : (baseDefaultLbs > 0 ? Math.max(2.5, baseDefaultLbs) : 0));
+          const hasChronoSuggestion = Boolean(prevSuggestion && prevSuggestion.chronoResult && prevSuggestion.chronoResult.found);
+          const defaultTotalPlaceholder = (hasChronoSuggestion && prevSuggestion.weight !== '' && Number(prevSuggestion.weight) > 0)
+            ? Number(prevSuggestion.weight)
+            : (mostRecentHistoricalWeight && mostRecentHistoricalWeight.weight > 0
+                ? mostRecentHistoricalWeight.weight
+                : (exUnit === 'kg'
+                    ? (defaultKgConverted ? defaultKgConverted.rounded : 0)
+                    : (baseDefaultLbs > 0 ? Math.max(2.5, baseDefaultLbs) : 0)));
 
           const rawLoggedWeight = (existing && existing.weight !== undefined && existing.weight !== '') ? String(existing.weight) : '';
           let prevWeekCarryWeight = '';
-          if (mostRecentHistoricalWeight && mostRecentHistoricalWeight.weight > 0) {
+          if (hasChronoSuggestion && prevSuggestion.weight !== undefined && prevSuggestion.weight !== '') {
+            if (prevSuggestion.unit && prevSuggestion.unit !== exUnit) {
+              const conv = convertAndRoundWeight(prevSuggestion.weight, prevSuggestion.unit, { isFixedBarbell: isBarbellEx });
+              prevWeekCarryWeight = conv ? String(conv.rounded) : String(prevSuggestion.weight);
+            } else {
+              prevWeekCarryWeight = String(prevSuggestion.weight);
+            }
+          } else if (mostRecentHistoricalWeight && mostRecentHistoricalWeight.weight > 0) {
             prevWeekCarryWeight = String(mostRecentHistoricalWeight.formattedWeight || mostRecentHistoricalWeight.weight);
           } else if (prevSuggestion && prevSuggestion.weight !== undefined && prevSuggestion.weight !== '') {
             if (prevSuggestion.unit && prevSuggestion.unit !== exUnit) {
@@ -18601,17 +18875,21 @@
             } else {
               suggestedRepsVal = (priorLoggedTodayEntry.reps !== undefined && priorLoggedTodayEntry.reps !== '') ? String(priorLoggedTodayEntry.reps) : String(defaultNumericReps);
             }
-          } else if (!isSet1LoggedToday && (mostRecentHistoricalWeight || (prevSuggestion && (prevWeekCarryWeight !== '' || (prevSuggestion.reps !== undefined && prevSuggestion.reps !== ''))))) {
+          } else if (!isSet1LoggedToday && (hasChronoSuggestion || mostRecentHistoricalWeight || (prevSuggestion && (prevWeekCarryWeight !== '' || (prevSuggestion.reps !== undefined && prevSuggestion.reps !== ''))))) {
             suggestedWeightVal = rawLoggedWeight !== '' ? rawLoggedWeight : (prevWeekCarryWeight !== '' ? prevWeekCarryWeight : String(defaultTotalPlaceholder));
             suggestedRepsVal = (existing && existing.reps !== undefined && existing.reps !== '')
               ? String(existing.reps)
               : (isPyramidPullupEx ? String(s) : ((prevSuggestion && prevSuggestion.reps !== undefined && prevSuggestion.reps !== '') ? String(prevSuggestion.reps) : ''));
-            const prevSrc = (mostRecentHistoricalWeight && mostRecentHistoricalWeight.sourceLabel) || (prevSuggestion && prevSuggestion.sourceLabel) || 'Last Session';
-            const prevWPart = (!isBodyweightRepsOnly && !isTimedHold && prevWeekCarryWeight && prevWeekCarryWeight !== '0')
-              ? `${prevWeekCarryWeight} ${exUnit} × `
-              : '';
-            const prevRPart = (mostRecentHistoricalWeight && mostRecentHistoricalWeight.reps) || (prevSuggestion && prevSuggestion.reps) || defaultNumericReps;
-            prevWeekHintHtml = `<div data-prev-week-hint="${logKey}" class="text-[0.625rem] font-semibold text-sky-400/95 leading-tight pb-1 border-b border-slate-800/70" style="grid-column: 1 / -1;">Last (${prevSrc}): ${prevWPart}${prevRPart}</div>`;
+            if (hasChronoSuggestion && prevSuggestion.chronoLabel) {
+              prevWeekHintHtml = `<div data-prev-week-hint="${logKey}" data-testid="chrono-source-hint-${logKey}" class="text-[0.6875rem] font-semibold text-sky-300 leading-snug pb-1 border-b border-slate-800/70" style="grid-column: 1 / -1;">${prevSuggestion.chronoLabel}</div>`;
+            } else {
+              const prevSrc = (mostRecentHistoricalWeight && mostRecentHistoricalWeight.sourceLabel) || (prevSuggestion && prevSuggestion.sourceLabel) || 'Last Session';
+              const prevWPart = (!isBodyweightRepsOnly && !isTimedHold && prevWeekCarryWeight && prevWeekCarryWeight !== '0')
+                ? `${prevWeekCarryWeight} ${exUnit} × `
+                : '';
+              const prevRPart = (mostRecentHistoricalWeight && mostRecentHistoricalWeight.reps) || (prevSuggestion && prevSuggestion.reps) || defaultNumericReps;
+              prevWeekHintHtml = `<div data-prev-week-hint="${logKey}" class="text-[0.625rem] font-semibold text-sky-400/95 leading-tight pb-1 border-b border-slate-800/70" style="grid-column: 1 / -1;">Last (${prevSrc}): ${prevWPart}${prevRPart}</div>`;
+            }
           } else {
             suggestedWeightVal = rawLoggedWeight !== '' ? rawLoggedWeight : (prevWeekCarryWeight !== '' ? prevWeekCarryWeight : '');
             suggestedRepsVal = (existing && existing.reps !== undefined && existing.reps !== '')
@@ -18680,26 +18958,100 @@
           const isUnilateralEx = typeof window.isUnilateralExercise === 'function' ? window.isUnilateralExercise(ex) : false;
           const isLeftSideDone = Boolean(isUnilateralEx && state.unilateralLeftDoneByKey && state.unilateralLeftDoneByKey[logKey]);
           const safeUniExName = String(ex.name || 'Unilateral Lift').replace(/"/g, '&quot;');
+          const activePostSetForEx = state.activePostSetRirByEx && state.activePostSetRirByEx[ex.id];
+          const showPostSetBarHere = Boolean(isDone && !isTimedHold && activePostSetForEx && activePostSetForEx.logKey === logKey);
+          const undoSnapForEx = state.postSetUndoByEx && state.postSetUndoByEx[ex.id];
+          const showUndoStripHere = Boolean(isDone && !isTimedHold && !showPostSetBarHere && undoSnapForEx && undoSnapForEx.completedSetIdx === s);
+          const smartRepNudgeText = (!isDone && !isTimedHold && state.manualOverrideRepNudgeByKey && state.manualOverrideRepNudgeByKey[logKey]) || '';
+
+          const postSetQuickOpts = Array.isArray(window.POST_SET_RIR_QUICK_OPTIONS)
+            ? window.POST_SET_RIR_QUICK_OPTIONS
+            : [
+                { bucket: '0', shortLabel: 'Too Heavy', subLabel: '0 RIR · Ease weight', directionGlyph: '↓', ariaLabel: 'Too heavy, lower weight' },
+                { bucket: '1-2', shortLabel: 'Just Right', subLabel: '1–2 RIR · Keep steady', directionGlyph: '✓', ariaLabel: 'Just right, keep steady' },
+                { bucket: '3+', shortLabel: 'Too Light', subLabel: '3+ RIR · Bump weight', directionGlyph: '↑', ariaLabel: 'Too light, increase weight' }
+              ];
+
+          const postSetBaseW = (existing && existing.weight !== undefined && existing.weight !== '')
+            ? (parseFloat(existing.weight) || 0)
+            : (activePostSetForEx ? (parseFloat(activePostSetForEx.baseWeight) || 0) : 0);
+          const isPinModeForPostSet = cableLogMode === 'pin_plate';
+          const postSetBarHtml = showPostSetBarHere ? `
+            <div class="post-set-rir-bar mt-2 space-y-2" data-testid="post-set-rir-bar-${ex.id}" role="region" aria-label="Set ${s} effort feedback">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold">How heavy did Set ${s} feel?</span>
+                <button type="button" data-dismiss-post-rir-ex="${ex.id}" aria-label="Dismiss effort check" class="dismiss-post-set-rir-btn min-h-[44px] min-w-[44px] px-2 rounded-lg text-xs font-extrabold text-slate-300 hover:text-white hover:bg-slate-800/70 transition">✕</button>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                ${postSetQuickOpts.map((opt) => `
+                  <button
+                    type="button"
+                    data-testid="post-set-rir-${ex.id}-${opt.bucket}"
+                    data-post-rir-ex="${ex.id}"
+                    data-post-rir-name="${safeUniExName}"
+                    data-post-rir-canonical="${resolveCanonicalExerciseIdInline(ex.id, ex.name || '')}"
+                    data-post-rir-set="${s}"
+                    data-post-rir-total="${ex.sets}"
+                    data-post-rir-bucket="${opt.bucket}"
+                    data-post-rir-weight="${postSetBaseW}"
+                    data-post-rir-unit="${exUnit}"
+                    data-post-rir-pin="${isPinModeForPostSet ? '1' : '0'}"
+                    data-post-rir-bw="${isBodyweightRepsOnly && postSetBaseW <= 0 ? '1' : '0'}"
+                    aria-label="${opt.ariaLabel}"
+                    class="post-set-rir-btn px-1.5 py-2 flex flex-col items-center justify-center text-center leading-tight"
+                  >
+                    <span class="text-[0.72rem] font-black whitespace-nowrap">${opt.directionGlyph} ${opt.shortLabel}</span>
+                    <span class="text-[0.625rem] font-semibold opacity-90 mt-0.5 leading-snug">${opt.subLabel}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          ` : '';
+
+          const postSetUndoHtml = showUndoStripHere ? `
+            <div class="post-set-undo-strip mt-2 flex flex-wrap items-center justify-between gap-2" data-testid="post-set-undo-strip-${ex.id}" role="status" aria-live="polite">
+              <span class="text-xs font-bold leading-snug flex-1 min-w-[180px]">${String(undoSnapForEx.summaryText || 'Updated remaining sets.')}</span>
+              <button
+                type="button"
+                data-testid="post-set-undo-btn-${ex.id}"
+                data-undo-rir-ex="${ex.id}"
+                class="post-set-undo-btn min-h-[44px] min-w-[64px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-400/70 text-emerald-200 text-xs font-extrabold transition shrink-0"
+              >
+                Undo
+              </button>
+            </div>
+          ` : '';
+
+          const smartRepFallbackHtml = smartRepNudgeText ? `
+            <div class="smart-rep-fallback-nudge mt-2 text-xs font-bold leading-snug" data-testid="smart-rep-fallback-${logKey}" role="status" aria-live="polite">
+              ${smartRepNudgeText}
+            </div>
+          ` : '';
 
           if (isTimedHold) {
             const perSetHoldSec = parseInt((state.timedHoldSetSeconds && state.timedHoldSetSeconds[logKey]) || targetHoldSec, 10) || targetHoldSec;
             const holdActionShortLabel = perSetHoldSec === 60
               ? '1 min'
               : (perSetHoldSec === 75 ? '1m 15s' : (perSetHoldSec === 90 ? '1m 30s' : `${perSetHoldSec}s`));
-            const isSetHoldRunning = Boolean(activeInlineHoldKey === logKey && activeInlineHoldTimer);
-            const isSetHoldPaused = Boolean(activeInlineHoldKey === logKey && !activeInlineHoldTimer && window._activeInlineHoldRemainingSec > 0);
+            const active3Phase = (window.__threePhaseHoldSession && window.__threePhaseHoldSession.logKey === logKey)
+              ? window.__threePhaseHoldSession
+              : null;
+            const isPhaseLeft = Boolean(active3Phase && active3Phase.phase === 'left_hold');
+            const isPhaseSwitch = Boolean(active3Phase && active3Phase.phase === 'switch_buffer');
+            const isPhaseRight = Boolean(active3Phase && active3Phase.phase === 'right_hold');
+            const isSetHoldPaused = Boolean(active3Phase && active3Phase.paused);
             const isSetHoldCompleted = Boolean(!isDone && state.timedHoldCompletedSets && state.timedHoldCompletedSets[logKey]);
-            const remHoldSec = (activeInlineHoldKey === logKey && typeof window._activeInlineHoldRemainingSec === 'number')
-              ? window._activeInlineHoldRemainingSec
+            const remHoldSec = active3Phase
+              ? active3Phase.remainingSeconds
               : perSetHoldSec;
-            const remHoldMMSS = `${String(Math.floor(Math.max(0, remHoldSec) / 60)).padStart(2, '0')}:${String(Math.max(0, remHoldSec) % 60).padStart(2, '0')}`;
-            const isRowActiveAmber = !isDone && (isSetHoldRunning || isSetHoldPaused);
+            const remHoldMMSS = formatHoldMMSS(remHoldSec);
+            const isRowActive3Phase = !isDone && (isPhaseLeft || isPhaseSwitch || isPhaseRight);
 
             setsHtml += `
-              <div data-timed-set-row="${logKey}" data-timed-state="${isDone ? 'logged_done' : (isRowActiveAmber ? 'running' : (isSetHoldCompleted ? 'completed_ready_to_log' : 'not_started'))}" style="${isRowActiveAmber ? 'border: 2px solid #d97706; background: rgba(217, 119, 6, 0.15);' : (!isDone && !isSetHoldCompleted ? 'border: 1px solid #334155;' : '')}" class="py-2.5 px-3 rounded-xl transition-all space-y-2 ${
+              <div data-timed-set-row="${logKey}" data-timed-state="${isDone ? 'logged_done' : (isPhaseSwitch ? 'switch_buffer' : (isPhaseRight ? 'right_hold' : (isPhaseLeft ? 'left_hold' : (isSetHoldCompleted ? 'completed_ready_to_log' : 'not_started'))))}" style="${isRowActive3Phase ? (isPhaseRight ? 'border: 2px solid #10b981; background: rgba(16, 185, 129, 0.14);' : 'border: 2px solid #d97706; background: rgba(217, 119, 6, 0.15);') : (!isDone && !isSetHoldCompleted ? 'border: 1px solid #334155;' : '')}" class="py-2.5 px-3 rounded-xl transition-all space-y-2 ${
                 isDone
                   ? 'bg-emerald-950/25 border border-[#059669]/55'
-                  : (isRowActiveAmber
+                  : (isRowActive3Phase
                       ? 'shadow-lg shadow-amber-950/30'
                       : (isSetHoldCompleted
                           ? 'bg-sky-950/35 border-2 border-sky-400/80 shadow-md shadow-sky-950/30'
@@ -18707,9 +19059,11 @@
               }">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-2 min-w-0">
-                    <span class="text-xs font-extrabold whitespace-nowrap ${isDone ? 'text-emerald-400' : (isRowActiveAmber ? 'text-amber-300' : (isCurrentTargetSet ? 'text-sky-300' : 'text-slate-200'))}">${setLabelText}</span>
-                    ${isRowActiveAmber ? `<span data-active-set-badge="${logKey}" class="px-2 py-0.5 rounded-full text-[0.625rem] font-extrabold uppercase tracking-wider bg-amber-400 text-slate-950">ACTIVE SET</span>` : ''}
-                    ${isSetHoldCompleted && !isDone ? `<span class="px-2 py-0.5 rounded-full text-[0.625rem] font-extrabold uppercase tracking-wider bg-sky-400 text-slate-950">HOLD COMPLETE</span>` : ''}
+                    <span class="text-xs font-extrabold whitespace-nowrap ${isDone ? 'text-emerald-400' : (isPhaseRight ? 'text-emerald-300' : (isRowActive3Phase ? 'text-amber-300' : (isCurrentTargetSet ? 'text-sky-300' : 'text-slate-200')))}">${setLabelText}</span>
+                    ${isPhaseLeft ? `<span data-active-set-badge="${logKey}" class="px-2 py-0.5 rounded-full text-[0.625rem] font-extrabold uppercase tracking-wider bg-amber-400 text-slate-950">LEFT SIDE</span>` : ''}
+                    ${isPhaseSwitch ? `<span data-active-set-badge="${logKey}" class="px-2 py-0.5 rounded-full text-[0.625rem] font-extrabold uppercase tracking-wider bg-amber-400 text-slate-950">10S SWITCH BUFFER</span>` : ''}
+                    ${isPhaseRight ? `<span data-active-set-badge="${logKey}" class="px-2 py-0.5 rounded-full text-[0.625rem] font-extrabold uppercase tracking-wider bg-emerald-400 text-slate-950">RIGHT SIDE · HANDS-FREE</span>` : ''}
+                    ${isSetHoldCompleted && !isDone ? `<span class="px-2 py-0.5 rounded-full text-[0.625rem] font-extrabold uppercase tracking-wider bg-sky-400 text-slate-950">BOTH SIDES DONE</span>` : ''}
                   </div>
                   <!-- Per-set Hold Stepper (-15s / Target / +15s) -->
                   <div class="inline-flex items-center bg-slate-900 border border-amber-500/40 rounded-lg overflow-hidden shrink-0">
@@ -18719,7 +19073,39 @@
                   </div>
                 </div>
 
-                <!-- 3-State Sequential Timer-First Action Row -->
+                ${isPhaseSwitch ? `
+                  <div class="unilateral-3phase-switch-box space-y-2" data-testid="inline-hold-switch-box-${logKey}" role="status" aria-live="polite">
+                    <div class="flex items-center justify-between gap-2">
+                      <div>
+                        <div class="text-xs font-extrabold uppercase tracking-wide">Switch to Right Side</div>
+                        <div class="text-xs font-semibold opacity-90">Right side starts automatically — hands-free!</div>
+                      </div>
+                      <span data-hold-live-timer="${logKey}" class="font-mono text-2xl font-black tabular-nums whitespace-nowrap shrink-0 px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950">${remHoldSec}s</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="skip-hold-switch-btn-${logKey}"
+                        data-skip-hold-key="${logKey}"
+                        class="skip-hold-switch-btn flex-1 min-w-[180px] min-h-[44px] px-3 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold transition"
+                      >
+                        Skip 10s → Start Right
+                      </button>
+                      <button
+                        type="button"
+                        data-hold-ex="${ex.id}"
+                        data-hold-ex-name="${safeUniExName}"
+                        data-set-idx="${s}"
+                        data-hold-sec="${perSetHoldSec}"
+                        data-hold-key="${logKey}"
+                        class="timed-hold-start-btn min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-300/60 text-amber-100 text-xs font-extrabold transition"
+                      >
+                        ${isSetHoldPaused ? 'Resume' : 'Pause'}
+                      </button>
+                    </div>
+                  </div>
+                ` : `
+                <!-- 3-Phase Sequential Timer-First Action Row -->
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                   ${isDone ? `
                     <span class="text-xs font-bold text-emerald-300">✓ Set ${s} Logged (${perSetHoldSec}s / side)</span>
@@ -18727,6 +19113,7 @@
                       <button
                         type="button"
                         data-hold-ex="${ex.id}"
+                        data-hold-ex-name="${safeUniExName}"
                         data-set-idx="${s}"
                         data-hold-sec="${perSetHoldSec}"
                         data-hold-key="${logKey}"
@@ -18746,13 +19133,15 @@
                       data-set-idx="${s}"
                       data-rest-sec="${setRestSeconds}"
                       data-ex-name="${ex.name} (Set ${s})"
+                      data-testid="hold-complete-log-btn-${logKey}"
                       class="set-done-btn flex-1 min-w-[200px] min-h-[48px] px-4 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-md shadow-sky-950/50 animate-pulse"
                     >
-                      ${isLeftSideDone ? `✓ Right Side Done — Tap to Log Set ${s}` : `✓ Hold Complete — Tap to Log Set ${s}`}
+                      ✓ Both Sides Complete — Tap to Log Set ${s}
                     </button>
                     <button
                       type="button"
                       data-hold-ex="${ex.id}"
+                      data-hold-ex-name="${safeUniExName}"
                       data-set-idx="${s}"
                       data-hold-sec="${perSetHoldSec}"
                       data-hold-key="${logKey}"
@@ -18760,16 +19149,19 @@
                     >
                       Restart Timer
                     </button>
-                  ` : (isRowActiveAmber ? `
+                  ` : (isRowActive3Phase ? `
                     <button
                       type="button"
                       data-hold-ex="${ex.id}"
+                      data-hold-ex-name="${safeUniExName}"
                       data-set-idx="${s}"
                       data-hold-sec="${perSetHoldSec}"
                       data-hold-key="${logKey}"
-                      class="timed-hold-start-btn flex-1 min-w-[200px] min-h-[48px] py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md whitespace-nowrap transition"
+                      class="timed-hold-start-btn flex-1 min-w-[200px] min-h-[48px] py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold ${isPhaseRight ? 'bg-emerald-400 hover:bg-emerald-300' : 'bg-amber-400 hover:bg-amber-300'} text-slate-950 shadow-md whitespace-nowrap transition"
                     >
-                      ${isSetHoldPaused ? `Paused: ${remHoldMMSS} Left (Resume)` : `Holding: ${remHoldMMSS} Left (Pause)`}
+                      ${isSetHoldPaused
+                        ? `Paused (${isPhaseRight ? 'Right' : 'Left'}): <span data-hold-live-timer="${logKey}">${remHoldMMSS}</span> (Resume)`
+                        : `${isPhaseRight ? 'Right Side' : 'Left Side'}: <span data-hold-live-timer="${logKey}">${remHoldMMSS}</span> (Pause)`}
                     </button>
                     <button
                       type="button"
@@ -18780,19 +19172,20 @@
                       data-ex-name="${ex.name} (Set ${s})"
                       class="set-done-btn min-h-[48px] text-xs font-bold text-slate-200 hover:text-white underline px-3 py-2 transition"
                     >
-                      ${isLeftSideDone ? 'Finish Right &amp; Log' : 'Finish &amp; Log Now'}
+                      Finish &amp; Log Now
                     </button>
                   ` : `
                     <button
                       type="button"
                       data-hold-ex="${ex.id}"
+                      data-hold-ex-name="${safeUniExName}"
                       data-set-idx="${s}"
                       data-hold-sec="${perSetHoldSec}"
                       data-hold-key="${logKey}"
                       style="background: #0284c7; color: #f8fafc;"
                       class="timed-hold-start-btn flex-1 min-w-[185px] min-h-[48px] py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold hover:opacity-95 shadow-sm whitespace-nowrap transition"
                     >
-                      Start ${holdActionShortLabel} Timer
+                      Start ${holdActionShortLabel} Timer (Auto 10s Switch)
                     </button>
                     <button
                       type="button"
@@ -18807,7 +19200,8 @@
                     </button>
                   `))}
                 </div>
-                ${isUnilateralEx && !isDone ? `
+                `}
+                ${isUnilateralEx && !isDone && !isRowActive3Phase ? `
                   <div class="pt-1 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
                     ${isLeftSideDone ? `
                       <span data-unilateral-left-status="${logKey}" class="text-xs font-extrabold text-emerald-300">✓ Left side done — hold Right side now, then log Set ${s}.</span>
@@ -18822,7 +19216,7 @@
                       >
                         ⏱ Left Side Done (10s Switch)
                       </button>
-                      <span class="text-[0.6875rem] text-slate-400">Starts a 10s switch timer before Right side.</span>
+                      <span class="text-[0.6875rem] text-slate-400">Manual trigger or use Auto 10s Switch timer above.</span>
                     `}
                   </div>
                 ` : ''}
@@ -18877,6 +19271,9 @@
                     </button>
                   </div>
                 </div>
+                ${postSetBarHtml}
+                ${postSetUndoHtml}
+                ${smartRepFallbackHtml}
                 ${isUnilateralEx && !isDone ? `
                   <div class="mt-2 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
                     ${isLeftSideDone ? `
@@ -18954,6 +19351,9 @@
                     </button>
                   </div>
                 </div>
+                ${postSetBarHtml}
+                ${postSetUndoHtml}
+                ${smartRepFallbackHtml}
                 ${isUnilateralEx && !isDone ? `
                   <div class="mt-2 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
                     ${isLeftSideDone ? `
@@ -21474,107 +21874,30 @@
       listEl.querySelectorAll('.timed-hold-start-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const exId = btn.getAttribute('data-hold-ex');
+          const exName = btn.getAttribute('data-hold-ex-name') || 'Side Plank';
           const setIdx = parseInt(btn.getAttribute('data-set-idx'), 10) || 1;
           const holdSec = parseInt(btn.getAttribute('data-hold-sec'), 10) || 30;
           const holdKey = btn.getAttribute('data-hold-key');
 
-          // If this set's timer is currently running, pause it
-          if (activeInlineHoldTimer && activeInlineHoldKey === holdKey) {
-            clearInterval(activeInlineHoldTimer);
-            activeInlineHoldTimer = null;
-            if (timerRunning) toggleTimer();
-            renderWorkoutView();
-            showToast('Hold timer paused — tap Resume to continue');
+          // If this set's 3-phase wall-clock timer is already active (running or paused), toggle pause/resume
+          if (window.__threePhaseHoldSession && window.__threePhaseHoldSession.logKey === holdKey && window.__threePhaseHoldSession.phase !== 'complete') {
+            togglePauseThreePhaseHold(holdKey);
             return;
           }
 
-          // If this set's timer was paused, resume it
-          if (!activeInlineHoldTimer && activeInlineHoldKey === holdKey && window._activeInlineHoldRemainingSec > 0) {
-            let remaining = window._activeInlineHoldRemainingSec;
-            let side = window._activeInlineHoldSide || 'Left Side';
-            startTimer(remaining, `Side Plank Set ${setIdx} (${side})`);
-            activeInlineHoldTimer = setInterval(() => {
-              remaining--;
-              window._activeInlineHoldRemainingSec = remaining;
-              const liveBtn = document.querySelector(`.timed-hold-start-btn[data-hold-key="${holdKey}"]`);
-              if (remaining > 0) {
-                const mmss = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
-                if (liveBtn) liveBtn.textContent = `Holding: ${mmss} Left (Pause)`;
-              } else if (side === 'Left Side') {
-                playTimerChime();
-                side = 'Right Side';
-                window._activeInlineHoldSide = side;
-                remaining = holdSec;
-                window._activeInlineHoldRemainingSec = remaining;
-                startTimer(holdSec, `Side Plank Set ${setIdx} (${side})`);
-                const mmss = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
-                if (liveBtn) liveBtn.textContent = `Holding: ${mmss} Left (Pause)`;
-                showToast(`Switch to Right Side (${holdSec}s hold)`);
-              } else {
-                clearInterval(activeInlineHoldTimer);
-                activeInlineHoldTimer = null;
-                activeInlineHoldKey = null;
-                window._activeInlineHoldRemainingSec = 0;
-                if (!state.timedHoldCompletedSets) state.timedHoldCompletedSets = {};
-                state.timedHoldCompletedSets[holdKey] = true;
-                saveState();
-                renderWorkoutView();
-                showToast(`Set ${setIdx} Hold Complete! Tap "✓ Hold Complete — Tap to Log Set ${setIdx}"`);
-              }
-            }, 1000);
-            renderWorkoutView();
-            return;
-          }
+          startThreePhaseHoldForSet({
+            logKey: holdKey,
+            exId,
+            exName,
+            setIdx,
+            holdSeconds: holdSec
+          });
+        });
+      });
 
-          if (activeInlineHoldTimer) {
-            clearInterval(activeInlineHoldTimer);
-            activeInlineHoldTimer = null;
-          }
-
-          if (state.timedHoldCompletedSets && state.timedHoldCompletedSets[holdKey]) {
-            delete state.timedHoldCompletedSets[holdKey];
-          }
-          if (state.workoutLogs && state.workoutLogs[holdKey] && state.workoutLogs[holdKey].done) {
-            state.workoutLogs[holdKey].done = false;
-          }
-
-          activeInlineHoldKey = holdKey;
-          let side = 'Left Side';
-          let remaining = holdSec;
-          window._activeInlineHoldSide = side;
-          window._activeInlineHoldRemainingSec = remaining;
-          startTimer(holdSec, `Side Plank Set ${setIdx} (${side})`);
-
-          activeInlineHoldTimer = setInterval(() => {
-            remaining--;
-            window._activeInlineHoldRemainingSec = remaining;
-            const liveBtn = document.querySelector(`.timed-hold-start-btn[data-hold-key="${holdKey}"]`);
-            if (remaining > 0) {
-              const mmss = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
-              if (liveBtn) liveBtn.textContent = `Holding: ${mmss} Left (Pause)`;
-            } else if (side === 'Left Side') {
-              playTimerChime();
-              side = 'Right Side';
-              window._activeInlineHoldSide = side;
-              remaining = holdSec;
-              window._activeInlineHoldRemainingSec = remaining;
-              startTimer(holdSec, `Side Plank Set ${setIdx} (${side})`);
-              const mmss = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
-              if (liveBtn) liveBtn.textContent = `Holding: ${mmss} Left (Pause)`;
-              showToast(`Switch to Right Side (${holdSec}s hold)`);
-            } else {
-              clearInterval(activeInlineHoldTimer);
-              activeInlineHoldTimer = null;
-              activeInlineHoldKey = null;
-              window._activeInlineHoldRemainingSec = 0;
-              if (!state.timedHoldCompletedSets) state.timedHoldCompletedSets = {};
-              state.timedHoldCompletedSets[holdKey] = true;
-              saveState();
-              renderWorkoutView();
-              showToast(`Set ${setIdx} Hold Complete! Tap "✓ Hold Complete — Tap to Log Set ${setIdx}"`);
-            }
-          }, 1000);
-          renderWorkoutView();
+      listEl.querySelectorAll('.skip-hold-switch-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          skipThreePhaseHoldSwitch();
         });
       });
 
@@ -22969,6 +23292,31 @@
             state.lastWorkoutActivityAt = Date.now();
             state.dismissedForgottenSetActivityAt = null;
             state.notifiedForgottenSetActivityAt = null;
+            if (!state.activePostSetRirByEx || typeof state.activePostSetRirByEx !== 'object') state.activePostSetRirByEx = {};
+            if (!state.postSetUndoByEx || typeof state.postSetUndoByEx !== 'object') state.postSetUndoByEx = {};
+            if (!state.manualOverrideRepNudgeByKey || typeof state.manualOverrideRepNudgeByKey !== 'object') state.manualOverrideRepNudgeByKey = {};
+            if (!isTimedHoldSet) {
+              state.activePostSetRirByEx[exId] = {
+                logKey: key,
+                setIdx,
+                baseWeight: parseFloat(state.workoutLogs[key].weight || '0') || 0,
+                unit: exUnit
+              };
+            }
+            if (state.postSetUndoByEx[exId]) delete state.postSetUndoByEx[exId];
+            if (state.manualOverrideRepNudgeByKey[key]) delete state.manualOverrideRepNudgeByKey[key];
+            if (window.__threePhaseHoldSession && window.__threePhaseHoldSession.logKey === key) {
+              if (threePhaseHoldInterval) {
+                clearInterval(threePhaseHoldInterval);
+                threePhaseHoldInterval = null;
+              }
+              window.__threePhaseHoldSession = null;
+              renderUnilateralSwitchBannerUI();
+            }
+          } else {
+            if (state.activePostSetRirByEx && state.activePostSetRirByEx[exId] && state.activePostSetRirByEx[exId].logKey === key) {
+              delete state.activePostSetRirByEx[exId];
+            }
           }
           if (state.unilateralLeftDoneByKey && state.unilateralLeftDoneByKey[key]) {
             delete state.unilateralLeftDoneByKey[key];
@@ -23128,6 +23476,26 @@
               : String(Math.max(0, Math.min(exUnit === 'kg' ? 455 : 999, +(((curWeightVal !== '' ? parseFloat(curWeightVal) : placeholderW) || 0) + delta).toFixed(2))));
             curEntry.weight = nextWeightStr;
             if (inp) inp.value = nextWeightStr;
+            // RP Hypertrophy smart rep fallback: if user dials an auto-increased weight back down, suggest +1 extra rep
+            if (typeof window.detectManualOverrideRepFallback === 'function') {
+              if (!state.manualOverrideRepNudgeByKey || typeof state.manualOverrideRepNudgeByKey !== 'object') {
+                state.manualOverrideRepNudgeByKey = {};
+              }
+              const isPinModeStep = Boolean(state.cableLogModeByEx && state.cableLogModeByEx[exId] === 'pin_plate');
+              const fallbackRes = window.detectManualOverrideRepFallback({
+                autoAdjustedTarget: curEntry.autoAdjustedTarget,
+                autoAdjustedFrom: curEntry.autoAdjustedFrom,
+                manualNewWeight: parseFloat(nextWeightStr) || 0,
+                unit: exUnit,
+                isCablePinMode: isPinModeStep
+              });
+              if (fallbackRes && fallbackRes.shouldSuggestExtraRep && fallbackRes.nudgeText) {
+                state.manualOverrideRepNudgeByKey[key] = fallbackRes.nudgeText;
+                showToast(fallbackRes.nudgeText);
+              } else if (state.manualOverrideRepNudgeByKey[key]) {
+                delete state.manualOverrideRepNudgeByKey[key];
+              }
+            }
           } else {
             const defR = parseInt(parseTargetRepsNumber(exObj ? exObj.reps : '10', pullupDayNum, setIdx), 10) || 10;
             const curRepsVal = (inp && inp.value !== '') ? inp.value : (curEntry.reps !== undefined && curEntry.reps !== '' ? curEntry.reps : '');
@@ -23464,8 +23832,9 @@
             state.rirFeedbackBySession = {};
           }
           const rirKey = `w${week}_d${dayIdx}_${exId}`;
+          const gymTagForRir = (state.gymLocationByEx && state.gymLocationByEx[exId]) || (state.gymLocationTagByEx && state.gymLocationTagByEx[exId]) || null;
           const familyKey = typeof window.resolveMultiFrequencyFamilyKey === 'function'
-            ? window.resolveMultiFrequencyFamilyKey(exId, exName, (state.gymLocationTagByEx && state.gymLocationTagByEx[exId]) || null)
+            ? window.resolveMultiFrequencyFamilyKey(exId, exName, gymTagForRir)
             : exId;
           state.rirFeedbackBySession[rirKey] = {
             rirBucket,
@@ -23495,6 +23864,135 @@
             renderWorkoutView();
           }
           showToast(adj ? adj.eli12Summary : `Saved ${rirBucket} RIR for ${exName}!`);
+        });
+      });
+
+      // Real-Time Post-Set 3-Tap RIR Bar (Adjusts Remaining Sets Today + Next Session + 1-Tap Undo)
+      listEl.querySelectorAll('.post-set-rir-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const exId = btn.getAttribute('data-post-rir-ex');
+          const exName = btn.getAttribute('data-post-rir-name') || 'Exercise';
+          const canonicalId = btn.getAttribute('data-post-rir-canonical') || exId;
+          const completedSetIdx = parseInt(btn.getAttribute('data-post-rir-set'), 10) || 1;
+          const totalSets = parseInt(btn.getAttribute('data-post-rir-total'), 10) || 3;
+          const rirBucket = btn.getAttribute('data-post-rir-bucket');
+          const baseWeight = parseFloat(btn.getAttribute('data-post-rir-weight') || '0') || 0;
+          const unit = btn.getAttribute('data-post-rir-unit') === 'kg' ? 'kg' : 'lbs';
+          const isPin = btn.getAttribute('data-post-rir-pin') === '1';
+          const isBw = btn.getAttribute('data-post-rir-bw') === '1';
+          if (!exId || !['0', '1-2', '3+'].includes(String(rirBucket))) return;
+
+          if (!state.rirFeedbackBySession || typeof state.rirFeedbackBySession !== 'object') state.rirFeedbackBySession = {};
+          if (!state.activePostSetRirByEx || typeof state.activePostSetRirByEx !== 'object') state.activePostSetRirByEx = {};
+          if (!state.postSetUndoByEx || typeof state.postSetUndoByEx !== 'object') state.postSetUndoByEx = {};
+          if (!state.manualOverrideRepNudgeByKey || typeof state.manualOverrideRepNudgeByKey !== 'object') state.manualOverrideRepNudgeByKey = {};
+
+          const gymTagForRir = (state.gymLocationByEx && state.gymLocationByEx[exId]) || (state.gymLocationTagByEx && state.gymLocationTagByEx[exId]) || null;
+          const familyKey = typeof window.resolveMultiFrequencyFamilyKey === 'function'
+            ? window.resolveMultiFrequencyFamilyKey(exId, exName, gymTagForRir)
+            : exId;
+
+          state.rirFeedbackBySession[`w${week}_d${dayIdx}_${exId}`] = {
+            rirBucket,
+            week,
+            dayIdx,
+            exId,
+            canonicalId,
+            familyKey,
+            loggedAtISO: new Date().toISOString(),
+            baseWeight,
+            unit
+          };
+
+          let res = null;
+          if (typeof window.applyPostSetRirAdjustmentToRemainingSets === 'function') {
+            res = window.applyPostSetRirAdjustmentToRemainingSets({
+              workoutLogs: state.workoutLogs,
+              week,
+              slotIdx,
+              dayIdx,
+              exId,
+              exName,
+              completedSetIdx,
+              totalSets,
+              baseWeight,
+              unit,
+              rirBucket,
+              isCablePinMode: isPin,
+              isBodyweightOnly: isBw
+            });
+          }
+
+          delete state.activePostSetRirByEx[exId];
+          if (res && res.changedSetIndices && res.changedSetIndices.length > 0 && res.undoSnapshot) {
+            state.postSetUndoByEx[exId] = res.undoSnapshot;
+            const kIdx = exId === 'cable_ab_crunch' ? dayIdx : slotIdx;
+            res.changedSetIndices.forEach((changedS) => {
+              const cKey = `w${week}_${kIdx}_${exId}_${changedS}`;
+              if (state.manualOverrideRepNudgeByKey[cKey]) delete state.manualOverrideRepNudgeByKey[cKey];
+              if (week === 1 && state.workoutLogs[cKey]) {
+                state.workoutLogs[`${kIdx}_${exId}_${changedS}`] = Object.assign({}, state.workoutLogs[cKey]);
+              }
+            });
+          } else {
+            delete state.postSetUndoByEx[exId];
+          }
+
+          saveState();
+          const cardAnchor = document.getElementById(`ex-card-${exId}`);
+          if (typeof window.withStableViewportScroll === 'function') {
+            window.withStableViewportScroll(cardAnchor, () => renderWorkoutView());
+          } else {
+            renderWorkoutView();
+          }
+          showToast(res ? res.summaryText : `Saved ${rirBucket} RIR for ${exName}!`);
+        });
+      });
+
+      listEl.querySelectorAll('.dismiss-post-set-rir-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const exId = btn.getAttribute('data-dismiss-post-rir-ex');
+          if (!exId || !state.activePostSetRirByEx) return;
+          delete state.activePostSetRirByEx[exId];
+          saveState();
+          const cardAnchor = document.getElementById(`ex-card-${exId}`);
+          if (typeof window.withStableViewportScroll === 'function') {
+            window.withStableViewportScroll(cardAnchor, () => renderWorkoutView());
+          } else {
+            renderWorkoutView();
+          }
+        });
+      });
+
+      listEl.querySelectorAll('.post-set-undo-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const exId = btn.getAttribute('data-undo-rir-ex');
+          const snap = exId && state.postSetUndoByEx ? state.postSetUndoByEx[exId] : null;
+          if (!snap) return;
+          let revertMsg = 'Restored previous weights.';
+          if (typeof window.revertPostSetWeightAdjustment === 'function') {
+            const rev = window.revertPostSetWeightAdjustment({
+              workoutLogs: state.workoutLogs,
+              undoSnapshot: snap
+            });
+            revertMsg = rev.message;
+          }
+          if (state.manualOverrideRepNudgeByKey && Array.isArray(snap.entries)) {
+            snap.entries.forEach((e) => {
+              if (e && e.logKey && state.manualOverrideRepNudgeByKey[e.logKey]) {
+                delete state.manualOverrideRepNudgeByKey[e.logKey];
+              }
+            });
+          }
+          delete state.postSetUndoByEx[exId];
+          saveState();
+          const cardAnchor = document.getElementById(`ex-card-${exId}`);
+          if (typeof window.withStableViewportScroll === 'function') {
+            window.withStableViewportScroll(cardAnchor, () => renderWorkoutView());
+          } else {
+            renderWorkoutView();
+          }
+          showToast(revertMsg);
         });
       });
 

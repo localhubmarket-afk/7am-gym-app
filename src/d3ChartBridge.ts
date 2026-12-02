@@ -584,6 +584,19 @@ import {
   syncUnilateralSwitchTimer,
   validateAdvancedTrackingEli12Copy
 } from './utils/advancedWorkoutTrackingAndNutrition';
+import {
+  POST_SET_RIR_QUICK_OPTIONS,
+  advanceThreePhaseUnilateralHold,
+  applyPostSetRirAdjustmentToRemainingSets,
+  createThreePhaseUnilateralHoldSession,
+  detectManualOverrideRepFallback,
+  formatChronologicalSourceContext,
+  pauseThreePhaseUnilateralHold,
+  resumeThreePhaseUnilateralHold,
+  revertPostSetWeightAdjustment,
+  skipUnilateralHoldSwitchPhase,
+  validatePostSetAndHoldEli12Copy
+} from './utils/postSetProgressionAndUnilateralHold';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -1847,6 +1860,17 @@ declare global {
     sortOneRmRecordsNewestFirst?: typeof sortOneRmRecordsNewestFirst;
     syncUnilateralSwitchTimer?: typeof syncUnilateralSwitchTimer;
     validateAdvancedTrackingEli12Copy?: typeof validateAdvancedTrackingEli12Copy;
+    POST_SET_RIR_QUICK_OPTIONS?: typeof POST_SET_RIR_QUICK_OPTIONS;
+    advanceThreePhaseUnilateralHold?: typeof advanceThreePhaseUnilateralHold;
+    applyPostSetRirAdjustmentToRemainingSets?: typeof applyPostSetRirAdjustmentToRemainingSets;
+    createThreePhaseUnilateralHoldSession?: typeof createThreePhaseUnilateralHoldSession;
+    detectManualOverrideRepFallback?: typeof detectManualOverrideRepFallback;
+    formatChronologicalSourceContext?: typeof formatChronologicalSourceContext;
+    pauseThreePhaseUnilateralHold?: typeof pauseThreePhaseUnilateralHold;
+    resumeThreePhaseUnilateralHold?: typeof resumeThreePhaseUnilateralHold;
+    revertPostSetWeightAdjustment?: typeof revertPostSetWeightAdjustment;
+    skipUnilateralHoldSwitchPhase?: typeof skipUnilateralHoldSwitchPhase;
+    validatePostSetAndHoldEli12Copy?: typeof validatePostSetAndHoldEli12Copy;
   }
 }
 
@@ -2324,5 +2348,16 @@ if (typeof window !== 'undefined') {
   window.sortOneRmRecordsNewestFirst = sortOneRmRecordsNewestFirst;
   window.syncUnilateralSwitchTimer = syncUnilateralSwitchTimer;
   window.validateAdvancedTrackingEli12Copy = validateAdvancedTrackingEli12Copy;
+  window.POST_SET_RIR_QUICK_OPTIONS = POST_SET_RIR_QUICK_OPTIONS;
+  window.advanceThreePhaseUnilateralHold = advanceThreePhaseUnilateralHold;
+  window.applyPostSetRirAdjustmentToRemainingSets = applyPostSetRirAdjustmentToRemainingSets;
+  window.createThreePhaseUnilateralHoldSession = createThreePhaseUnilateralHoldSession;
+  window.detectManualOverrideRepFallback = detectManualOverrideRepFallback;
+  window.formatChronologicalSourceContext = formatChronologicalSourceContext;
+  window.pauseThreePhaseUnilateralHold = pauseThreePhaseUnilateralHold;
+  window.resumeThreePhaseUnilateralHold = resumeThreePhaseUnilateralHold;
+  window.revertPostSetWeightAdjustment = revertPostSetWeightAdjustment;
+  window.skipUnilateralHoldSwitchPhase = skipUnilateralHoldSwitchPhase;
+  window.validatePostSetAndHoldEli12Copy = validatePostSetAndHoldEli12Copy;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }
