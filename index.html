@@ -1474,7 +1474,7 @@
             class="warmup-drills-drawer-btn w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold"
           >
             <span class="min-w-0">
-              <span id="warmup-drills-toggle-label" class="block">Show full mobility drills &amp; warm-up sets</span>
+              <span id="warmup-drills-toggle-label" class="block">Mobility Drills &amp; Warm-Up Sets</span>
               <span id="warmup-drills-pullup-note" class="hidden block text-[0.6875rem] font-semibold text-amber-300 mt-0.5">Includes pull-up shoulder prep</span>
             </span>
             <span id="warmup-drills-toggle-chevron" class="text-xs font-extrabold shrink-0" aria-hidden="true">▼</span>
@@ -1494,7 +1494,7 @@
             aria-controls="gym-prep-drawer-body"
             class="gym-prep-drawer-toggle-btn w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold"
           >
-            <span id="gym-prep-drawer-toggle-label">Tap to show gym prep checklist</span>
+            <span id="gym-prep-drawer-toggle-label">Gym Prep Checklist</span>
             <span id="gym-prep-drawer-chevron" class="text-xs font-bold shrink-0" aria-hidden="true">▼</span>
           </button>
           <div id="gym-prep-drawer-body" data-testid="gym-prep-drawer-body" class="hidden gym-prep-drawer-body rounded-xl p-3 space-y-2.5">
@@ -17078,9 +17078,7 @@
           })
         : {
             isOpen: isWarmupOpen,
-            toggleLabel: isWarmupOpen
-              ? 'Hide full mobility drills & warm-up sets'
-              : 'Show full mobility drills & warm-up sets',
+            toggleLabel: 'Mobility Drills & Warm-Up Sets',
             chevron: isWarmupOpen ? '▲' : '▼',
             ariaExpanded: isWarmupOpen ? 'true' : 'false',
             helperNote: adaptedWarmup.includesPullupPrepOnLowerDay ? 'Includes pull-up shoulder prep' : ''
@@ -17132,43 +17130,71 @@
                 Full Overview
               </a>
             </div>
-            <div class="space-y-2">
+            <div class="space-y-2" role="list" aria-label="Dynamic Mobility Drills">
               ${drills.map((d, idx) => {
                 const wKey = `w${week}_d${dayIdx}_warmup_${d.id || idx}`;
                 const isDrillDone = Boolean(state.warmupLogs[wKey]);
+                const checkboxId = `warmup-drill-cb-${week}-${dayIdx}-${idx}`;
+                const rowSpec = typeof window.buildCompactMobilityRowData === 'function'
+                  ? window.buildCompactMobilityRowData(d, isDrillDone)
+                  : {
+                      id: d.id || String(idx),
+                      name: d.name,
+                      repsTarget: d.reps,
+                      loopSrc: '/assets/demos/push-press-loop.gif',
+                      loopAlt: `Silent demo loop for ${d.name}`,
+                      detailInstructions: d.notes || 'Move slowly through a smooth, pain-free range of motion.',
+                      videoUrl: d.videoUrl || WARMUP_DATA.videoUrl,
+                      isDone: isDrillDone
+                    };
                 return `
-                <div class="min-h-[48px] rounded-xl p-2.5 flex items-center justify-between gap-2.5 border transition ${
-                  isDrillDone
-                    ? 'bg-emerald-950/25 border-emerald-500/40'
-                    : 'bg-slate-950/70 border-slate-800/80'
-                }">
-                  <label class="min-h-[48px] flex items-center gap-3 cursor-pointer flex-1 min-w-0 select-none">
+                <div
+                  role="listitem"
+                  data-testid="mobility-compact-row"
+                  data-drill-id="${rowSpec.id}"
+                  data-drill-done="${isDrillDone ? 'true' : 'false'}"
+                  class="mobility-compact-row rounded-xl px-2.5 py-2 flex items-center gap-2.5"
+                >
+                  <label class="min-h-[44px] min-w-[44px] -ml-1 flex items-center justify-center shrink-0 cursor-pointer select-none">
                     <input
                       type="checkbox"
+                      id="${checkboxId}"
                       data-warmup-key="${wKey}"
                       data-warmup-part="1"
-                      data-warmup-name="${d.name}"
-                      aria-label="Mark ${d.name} complete"
+                      data-warmup-name="${rowSpec.name}"
+                      aria-label="Mark ${rowSpec.name} complete"
                       ${isDrillDone ? 'checked' : ''}
                       class="warmup-drill-checkbox w-6 h-6 rounded border-slate-500 bg-slate-900 text-emerald-500 focus:ring-emerald-400 shrink-0 cursor-pointer"
                     />
-                    <div class="min-w-0">
-                      <div class="text-xs font-bold ${isDrillDone ? 'text-emerald-300 line-through' : 'text-white'}">${d.name}</div>
-                      <div class="text-xs text-slate-200">${d.notes}</div>
-                    </div>
                   </label>
-                  <div class="flex items-center gap-2 shrink-0">
-                    <span class="text-xs font-mono font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-md">${d.reps}</span>
-                    <a
-                      href="${d.videoUrl}"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Watch ${d.name} demonstration video"
-                      class="min-h-[44px] px-3 py-1.5 inline-flex items-center gap-1 text-xs font-extrabold text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 rounded-lg transition whitespace-nowrap"
-                    >
-                      Video
-                    </a>
-                  </div>
+                  <button
+                    type="button"
+                    data-mobility-modal-idx="${idx}"
+                    aria-label="Open ${rowSpec.name} instructions and silent demo"
+                    class="mobility-thumb-btn shrink-0 flex items-center justify-center transition"
+                  >
+                    <img
+                      src="${rowSpec.loopSrc}"
+                      alt="${rowSpec.loopAlt}"
+                      referrerpolicy="no-referrer"
+                      loading="lazy"
+                      class="w-full h-full object-cover"
+                      onerror="this.style.display='none'"
+                    />
+                  </button>
+                  <label for="${checkboxId}" class="flex flex-col justify-center flex-1 min-w-0 cursor-pointer select-none py-0.5">
+                    <span class="mobility-drill-title text-sm font-extrabold leading-snug ${isDrillDone ? 'text-emerald-300 line-through' : 'text-white'}">${rowSpec.name}</span>
+                    <span class="mobility-rep-target text-xs font-semibold leading-snug mt-0.5">${rowSpec.repsTarget}</span>
+                  </label>
+                  <button
+                    type="button"
+                    data-mobility-modal-idx="${idx}"
+                    data-testid="mobility-drill-video-btn"
+                    aria-label="Watch ${rowSpec.name} video and read instructions"
+                    class="mobility-drill-video-btn min-h-[44px] px-3 py-1.5 inline-flex items-center gap-1 text-xs font-extrabold text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 rounded-lg transition whitespace-nowrap shrink-0"
+                  >
+                    Video
+                  </button>
                 </div>
                 `;
               }).join('')}
@@ -17243,6 +17269,23 @@
           state.openWarmupPart2ByDay[dayKey] = Boolean(part2Details.open);
         });
       }
+
+      panelEl.querySelectorAll('[data-mobility-modal-idx]').forEach(triggerBtn => {
+        triggerBtn.addEventListener('click', () => {
+          const drillIdx = Number(triggerBtn.getAttribute('data-mobility-modal-idx'));
+          const targetDrill = Number.isFinite(drillIdx) ? drills[drillIdx] : null;
+          if (!targetDrill) return;
+          const wKey = `w${week}_d${dayIdx}_warmup_${targetDrill.id || drillIdx}`;
+          if (typeof window.openMobilityDrillModal === 'function') {
+            window.openMobilityDrillModal({
+              drill: targetDrill,
+              warmupKey: wKey,
+              dayObj,
+              triggerEl: triggerBtn
+            });
+          }
+        });
+      });
 
       panelEl.querySelectorAll('.warmup-drill-checkbox').forEach(cb => {
         cb.addEventListener('change', () => {
@@ -18932,9 +18975,7 @@
             ? window.resolveGymPrepDrawerState(window.__gymPrepDrawerOpenByDay, arrivalDayKey)
             : {
                 isOpen: Boolean(window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true),
-                toggleLabel: window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true
-                  ? 'Tap to hide gym prep checklist'
-                  : 'Tap to show gym prep checklist',
+                toggleLabel: 'Gym Prep Checklist',
                 chevron: window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true ? '▲' : '▼',
                 ariaExpanded: window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true ? 'true' : 'false'
               };
@@ -19010,7 +19051,7 @@
                     return {
                       nextMap,
                       isOpen: nextOpen,
-                      toggleLabel: nextOpen ? 'Tap to hide gym prep checklist' : 'Tap to show gym prep checklist',
+                      toggleLabel: 'Gym Prep Checklist',
                       chevron: nextOpen ? '▲' : '▼',
                       ariaExpanded: nextOpen ? 'true' : 'false'
                     };
@@ -33499,7 +33540,7 @@
         const spec = typeof window.resolveMobilityDrillsToggleSpec === 'function'
           ? window.resolveMobilityDrillsToggleSpec({ isOpen: nextOpen })
           : {
-              toggleLabel: nextOpen ? 'Hide full mobility drills & warm-up sets' : 'Show full mobility drills & warm-up sets',
+              toggleLabel: 'Mobility Drills & Warm-Up Sets',
               chevron: nextOpen ? '▲' : '▼',
               ariaExpanded: nextOpen ? 'true' : 'false'
             };
@@ -38707,6 +38748,141 @@
       </div>
     </div>
   </div>
+
+  <!-- MODAL 10: Mobility Drill Detail & Video Modal (Progressive Disclosure for Relocated Instructions) -->
+  <div id="mobility-drill-detail-modal" data-testid="mobility-drill-detail-modal" class="hidden fixed inset-0 z-[65] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="mobility-drill-modal-title">
+    <div class="mobility-drill-modal-card rounded-2xl max-w-md w-full p-4 space-y-3.5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-800/80 pb-2.5">
+        <div class="min-w-0">
+          <h3 id="mobility-drill-modal-title" class="text-base font-extrabold leading-snug">Mobility Drill</h3>
+          <p id="mobility-drill-modal-reps" class="mobility-rep-target text-xs font-semibold mt-0.5"></p>
+        </div>
+        <button type="button" id="mobility-drill-modal-close-btn" aria-label="Close drill details" class="min-h-[48px] min-w-[48px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-extrabold shrink-0">✕</button>
+      </div>
+
+      <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950 aspect-video max-h-48 w-full flex items-center justify-center">
+        <img id="mobility-drill-modal-loop" src="/assets/demos/push-press-loop.gif" alt="Silent mobility drill loop" referrerpolicy="no-referrer" class="w-full h-full object-contain" />
+      </div>
+
+      <div class="space-y-1">
+        <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">How To Do It</div>
+        <p id="mobility-drill-modal-instructions" data-testid="mobility-drill-modal-instructions" class="text-sm leading-relaxed rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-slate-100"></p>
+      </div>
+
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+        <button type="button" id="mobility-drill-modal-done-btn" class="min-h-[48px] flex-1 px-3.5 py-2.5 rounded-xl border text-xs font-extrabold transition">
+          ○ Mark Drill Done
+        </button>
+        <a id="mobility-drill-modal-video-link" href="#" target="_blank" rel="noopener noreferrer" class="min-h-[48px] flex-1 px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 text-center transition whitespace-nowrap">
+          Watch Video Tutorial ↗
+        </a>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function setupMobilityDrillDetailModal() {
+      let activeContext = null;
+      const modalEl = document.getElementById('mobility-drill-detail-modal');
+      const titleEl = document.getElementById('mobility-drill-modal-title');
+      const repsEl = document.getElementById('mobility-drill-modal-reps');
+      const loopEl = document.getElementById('mobility-drill-modal-loop');
+      const notesEl = document.getElementById('mobility-drill-modal-instructions');
+      const doneBtn = document.getElementById('mobility-drill-modal-done-btn');
+      const videoLink = document.getElementById('mobility-drill-modal-video-link');
+      const closeBtn = document.getElementById('mobility-drill-modal-close-btn');
+
+      function syncDoneButton(isDone) {
+        if (!doneBtn) return;
+        doneBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
+        if (isDone) {
+          doneBtn.textContent = '✓ Drill Completed';
+          doneBtn.className = 'min-h-[48px] flex-1 px-3.5 py-2.5 rounded-xl border border-emerald-400 bg-emerald-500/20 text-emerald-200 text-xs font-extrabold transition';
+        } else {
+          doneBtn.textContent = '○ Mark Drill Done';
+          doneBtn.className = 'min-h-[48px] flex-1 px-3.5 py-2.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-extrabold transition';
+        }
+      }
+
+      window.closeMobilityDrillModal = function closeMobilityDrillModal() {
+        if (!modalEl || modalEl.classList.contains('hidden')) return;
+        modalEl.classList.add('hidden');
+        const returnFocusEl = activeContext && activeContext.triggerEl;
+        activeContext = null;
+        if (returnFocusEl && typeof returnFocusEl.focus === 'function') {
+          try { returnFocusEl.focus(); } catch (_) {}
+        }
+      };
+
+      window.openMobilityDrillModal = function openMobilityDrillModal(ctx) {
+        if (!modalEl || !ctx || !ctx.drill) return;
+        activeContext = ctx;
+        const st = typeof state !== 'undefined' ? state : window.state;
+        const isDone = Boolean(st && st.warmupLogs && st.warmupLogs[ctx.warmupKey]);
+        const spec = typeof window.buildCompactMobilityRowData === 'function'
+          ? window.buildCompactMobilityRowData(ctx.drill, isDone)
+          : {
+              name: ctx.drill.name || 'Mobility Drill',
+              repsTarget: ctx.drill.reps || '',
+              loopSrc: '/assets/demos/push-press-loop.gif',
+              loopAlt: 'Silent demo loop',
+              detailInstructions: ctx.drill.notes || 'Move slowly through a smooth, pain-free range of motion.',
+              videoUrl: ctx.drill.videoUrl || 'https://youtu.be/WHE90NWlCKI'
+            };
+        if (titleEl) titleEl.textContent = spec.name;
+        if (repsEl) repsEl.textContent = spec.repsTarget;
+        if (loopEl) {
+          loopEl.src = spec.loopSrc;
+          loopEl.alt = spec.loopAlt;
+        }
+        if (notesEl) notesEl.textContent = spec.detailInstructions;
+        if (videoLink) {
+          videoLink.href = spec.videoUrl || 'https://youtu.be/WHE90NWlCKI';
+          videoLink.setAttribute('aria-label', `Watch full video tutorial for ${spec.name} (opens in new tab)`);
+        }
+        syncDoneButton(isDone);
+        modalEl.classList.remove('hidden');
+        if (closeBtn) {
+          try { closeBtn.focus(); } catch (_) {}
+        }
+      };
+
+      if (closeBtn) {
+        closeBtn.addEventListener('click', window.closeMobilityDrillModal);
+      }
+      if (modalEl) {
+        modalEl.addEventListener('click', (evt) => {
+          if (evt.target === modalEl) window.closeMobilityDrillModal();
+        });
+      }
+      document.addEventListener('keydown', (evt) => {
+        if (evt.key === 'Escape' && modalEl && !modalEl.classList.contains('hidden')) {
+          window.closeMobilityDrillModal();
+        }
+      });
+      if (doneBtn) {
+        doneBtn.addEventListener('click', () => {
+          if (!activeContext || !activeContext.warmupKey) return;
+          const st = typeof state !== 'undefined' ? state : window.state;
+          if (!st) return;
+          if (!st.warmupLogs || typeof st.warmupLogs !== 'object') st.warmupLogs = {};
+          const nextDone = !Boolean(st.warmupLogs[activeContext.warmupKey]);
+          st.warmupLogs[activeContext.warmupKey] = nextDone;
+          const w = st.selectedWeek || st.currentWeek || 1;
+          const dIdx = st.selectedDayIndex || 0;
+          if (!st.warmupClosedByDay || typeof st.warmupClosedByDay !== 'object') st.warmupClosedByDay = {};
+          st.warmupClosedByDay[`w${w}_d${dIdx}`] = 'forced_open';
+          syncDoneButton(nextDone);
+          if (typeof saveState === 'function') saveState(false, 'checkbox_toggled');
+          if (typeof renderWarmupCard === 'function' && activeContext.dayObj) {
+            renderWarmupCard(activeContext.dayObj);
+          }
+          if (typeof showToast === 'function') {
+            showToast(nextDone ? `✓ Warm-up checked: ${activeContext.drill.name}` : `↺ Unchecked ${activeContext.drill.name}`);
+          }
+        });
+      }
+    })();
+  </script>
 
   <!-- App Store-Grade 4-Tab Athlete Hub Modal (Dashboard • Body & Photos • Gear & Shoes • Account & Sync) -->
   <div id="smart-login-modal" role="dialog" aria-modal="true" aria-labelledby="smart-login-modal-title" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">

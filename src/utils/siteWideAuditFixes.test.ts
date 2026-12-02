@@ -90,7 +90,7 @@ test('Pillar 2 (Cognitive Load & Chunking): Fuel Next-Meal Focus, Shop Aisle Com
 test('Pillar 3 (Visual Hierarchy): Warm-Up amber stripe + WARM-UP badge, and unified solid sky-400 active Log Set button', () => {
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 
-  assert.ok(html.includes('border-l-4 border-l-amber-400'), 'Warm-up sets must display bold amber left stripe');
+  assert.ok(html.includes('border-2 border-amber-400/50'), 'Warm-up sets must display crisp uniform amber border');
   assert.ok(html.includes('bg-amber-950/20'), 'Warm-up sets must use warm amber tint');
   assert.ok(html.includes('>WARM-UP<'), 'Warm-up sets must display WARM-UP badge');
 

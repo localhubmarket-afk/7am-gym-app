@@ -1,13 +1,15 @@
 /**
- * Zero-Friction Warm-Up Screen Hierarchy & Progressive Disclosure Helpers
+ * Zero-Friction Warm-Up Screen Hierarchy, Compact Mobility Rows & Progressive Disclosure Helpers
  *
  * Behavioral UX goals:
  * 1. Elevate physical warm-up ("Quick Warm-Up Tips (Do First)") directly beneath
  *    the main warm-up title so movement cues require zero taps.
  * 2. Keep the Warm-Up Timer prominent immediately below Quick Warm-Up Tips.
- * 3. Demote administrative prep ("Arrival & Locker Checklist" + Locker PIN/Photo)
- *    below the timer inside a collapsed-by-default drawer with a plain ELI12
- *    toggle label containing zero numeric counters.
+ * 3. Use concise, scannable drawer toggle labels ("Mobility Drills & Warm-Up Sets"
+ *    and "Gym Prep Checklist") with chevron indicators and zero numeric clutter.
+ * 4. Render Part 1 mobility drills as slim horizontal rows (checkbox + 52x52px
+ *    silent loop preview | bold title + unboxed rep/time target | Video button)
+ *    while relocating paragraph instructions into an on-demand Drill Detail Modal.
  */
 
 export const WARMUP_SECTION_ORDER = [
@@ -21,13 +23,13 @@ export const WARMUP_SECTION_ORDER = [
 export type WarmupSectionId = (typeof WARMUP_SECTION_ORDER)[number];
 
 export const GYM_PREP_DRAWER_LABELS = {
-  closed: 'Tap to show gym prep checklist',
-  open: 'Tap to hide gym prep checklist'
+  closed: 'Gym Prep Checklist',
+  open: 'Gym Prep Checklist'
 } as const;
 
 export const MOBILITY_DRILLS_DRAWER_LABELS = {
-  closed: 'Show full mobility drills & warm-up sets',
-  open: 'Hide full mobility drills & warm-up sets'
+  closed: 'Mobility Drills & Warm-Up Sets',
+  open: 'Mobility Drills & Warm-Up Sets'
 } as const;
 
 export interface GymPrepDrawerViewSpec {
@@ -43,6 +45,112 @@ export interface MobilityDrillsDrawerViewSpec {
   chevron: '▲' | '▼';
   ariaExpanded: 'true' | 'false';
   helperNote: string;
+}
+
+export interface MobilityDrillInput {
+  id?: string;
+  name: string;
+  reps: string;
+  notes?: string;
+  videoUrl?: string;
+}
+
+export interface MobilityDrillMediaSpec {
+  loopSrc: string;
+  loopAlt: string;
+  motionCategory: 'upper_pull' | 'upper_push' | 'lower_mobility' | 'core_stability';
+}
+
+export interface CompactMobilityRowViewSpec {
+  id: string;
+  name: string;
+  repsTarget: string;
+  loopSrc: string;
+  loopAlt: string;
+  detailInstructions: string;
+  videoUrl: string;
+  isDone: boolean;
+}
+
+/**
+ * Deterministic silent loop asset map for mobility warm-up drills.
+ * Uses local silent looping GIFs so background audio is never interrupted
+ * and zero fragile external URLs are needed.
+ */
+export const MOBILITY_DRILL_LOOP_MEDIA: Record<string, { loopSrc: string; motionCategory: MobilityDrillMediaSpec['motionCategory'] }> = {
+  arm_circles: { loopSrc: '/assets/demos/push-press-loop.gif', motionCategory: 'upper_push' },
+  band_over_backs: { loopSrc: '/assets/demos/pull-row-loop.gif', motionCategory: 'upper_pull' },
+  band_pull_aparts: { loopSrc: '/assets/demos/pull-row-loop.gif', motionCategory: 'upper_pull' },
+  pullup_band_pull_aparts: { loopSrc: '/assets/demos/pull-row-loop.gif', motionCategory: 'upper_pull' },
+  band_ext_rot: { loopSrc: '/assets/demos/isolation-core-loop.gif', motionCategory: 'upper_pull' },
+  weighted_ext_rot: { loopSrc: '/assets/demos/isolation-core-loop.gif', motionCategory: 'upper_pull' },
+  pullup_scapular_hang: { loopSrc: '/assets/demos/pull-row-loop.gif', motionCategory: 'upper_pull' },
+  fwd_leg_swings: { loopSrc: '/assets/demos/cardio-stride-loop.gif', motionCategory: 'lower_mobility' },
+  side_leg_swings: { loopSrc: '/assets/demos/cardio-stride-loop.gif', motionCategory: 'lower_mobility' },
+  deep_squat_hold: { loopSrc: '/assets/demos/squat-hinge-loop.gif', motionCategory: 'lower_mobility' },
+  dead_bug: { loopSrc: '/assets/demos/isolation-core-loop.gif', motionCategory: 'core_stability' }
+};
+
+/**
+ * Resolves the silent 52x52px looping visual preview for any mobility drill.
+ */
+export function resolveMobilityDrillMedia(drill: MobilityDrillInput): MobilityDrillMediaSpec {
+  const safeId = String((drill && drill.id) || '').trim().toLowerCase();
+  const safeName = String((drill && drill.name) || 'Mobility Drill').trim() || 'Mobility Drill';
+
+  if (safeId && MOBILITY_DRILL_LOOP_MEDIA[safeId]) {
+    const mapped = MOBILITY_DRILL_LOOP_MEDIA[safeId];
+    return {
+      loopSrc: mapped.loopSrc,
+      loopAlt: `Silent demo loop for ${safeName}`,
+      motionCategory: mapped.motionCategory
+    };
+  }
+
+  const lowerName = safeName.toLowerCase();
+  if (/(squat|hinge|hip|lunge)/.test(lowerName)) {
+    return { loopSrc: '/assets/demos/squat-hinge-loop.gif', loopAlt: `Silent demo loop for ${safeName}`, motionCategory: 'lower_mobility' };
+  }
+  if (/(swing|leg|stride|ankle)/.test(lowerName)) {
+    return { loopSrc: '/assets/demos/cardio-stride-loop.gif', loopAlt: `Silent demo loop for ${safeName}`, motionCategory: 'lower_mobility' };
+  }
+  if (/(band|pull|hang|scapular|row|back)/.test(lowerName)) {
+    return { loopSrc: '/assets/demos/pull-row-loop.gif', loopAlt: `Silent demo loop for ${safeName}`, motionCategory: 'upper_pull' };
+  }
+  if (/(bug|core|rotation|rot)/.test(lowerName)) {
+    return { loopSrc: '/assets/demos/isolation-core-loop.gif', loopAlt: `Silent demo loop for ${safeName}`, motionCategory: 'core_stability' };
+  }
+  return {
+    loopSrc: '/assets/demos/push-press-loop.gif',
+    loopAlt: `Silent demo loop for ${safeName}`,
+    motionCategory: 'upper_push'
+  };
+}
+
+/**
+ * Builds the slim horizontal row view model for a Part 1 mobility drill.
+ * Keeps paragraph instructions strictly inside detailInstructions (modal-only).
+ */
+export function buildCompactMobilityRowData(
+  drill: MobilityDrillInput,
+  isDone: boolean
+): CompactMobilityRowViewSpec {
+  const media = resolveMobilityDrillMedia(drill);
+  const safeId = String((drill && drill.id) || '').trim() || 'drill';
+  const safeName = String((drill && drill.name) || 'Mobility Drill').trim();
+  const safeReps = String((drill && drill.reps) || '').trim();
+  const safeNotes = String((drill && drill.notes) || 'Move slowly through a smooth, pain-free range of motion.').trim();
+  const safeVideo = String((drill && drill.videoUrl) || '').trim();
+  return {
+    id: safeId,
+    name: safeName,
+    repsTarget: safeReps,
+    loopSrc: media.loopSrc,
+    loopAlt: media.loopAlt,
+    detailInstructions: safeNotes,
+    videoUrl: safeVideo,
+    isDone: Boolean(isDone)
+  };
 }
 
 /**
@@ -115,7 +223,8 @@ export function verifyGymPrepLabelHasNoNumbers(label: string): boolean {
 /**
  * Validates the exact DOM vertical order inside #warmup-card-container:
  * Title Header -> Quick Warm-Up Tips (Do First) -> Warm-Up Timer ->
- * Mobility Drills Drawer -> Collapsed-by-Default Gym Prep Drawer -> Phase 3 Active Day.
+ * Mobility Drills Drawer -> Collapsed-by-Default Gym Prep Drawer -> Phase 3 Active Day,
+ * plus concise drawer labels and the Drill Detail Modal.
  */
 export function validateWarmupZeroFrictionDomOrder(html: string): {
   valid: boolean;
@@ -130,6 +239,7 @@ export function validateWarmupZeroFrictionDomOrder(html: string): {
   const drillsPanelPos = html.indexOf('id="warmup-panel"');
   const lockerSlotPos = html.indexOf('id="warmup-locker-checklist-slot"');
   const activeDayPos = html.indexOf('id="active-day-workout-container"');
+  const drillModalPos = html.indexOf('id="mobility-drill-detail-modal"');
 
   if (cardStart < 0) reasons.push('Missing #warmup-card-container');
   if (titlePos < 0) reasons.push('Missing #warmup-title');
@@ -139,6 +249,7 @@ export function validateWarmupZeroFrictionDomOrder(html: string): {
   if (drillsPanelPos < 0) reasons.push('Missing #warmup-panel');
   if (lockerSlotPos < 0) reasons.push('Missing #warmup-locker-checklist-slot');
   if (activeDayPos < 0) reasons.push('Missing #active-day-workout-container');
+  if (drillModalPos < 0) reasons.push('Missing #mobility-drill-detail-modal');
 
   if (reasons.length === 0) {
     if (!(cardStart < titlePos && titlePos < tipsPos)) {
@@ -155,9 +266,15 @@ export function validateWarmupZeroFrictionDomOrder(html: string): {
     }
   }
 
-  // Ensure the noisy top-level "Tap to open checklist" subtitle is completely removed
+  // Ensure verbose drawer labels and old top-level checklist clutter are removed
   if (html.includes('Tap to open checklist')) {
     reasons.push('Top-level "Tap to open checklist" clutter must be removed');
+  }
+  if (html.includes('Show full mobility drills &amp; warm-up sets') || html.includes('Show full mobility drills & warm-up sets')) {
+    reasons.push('Verbose mobility drawer toggle label must be simplified to "Mobility Drills & Warm-Up Sets"');
+  }
+  if (html.includes('Tap to show gym prep checklist')) {
+    reasons.push('Verbose gym prep drawer toggle label must be simplified to "Gym Prep Checklist"');
   }
 
   // Ensure Quick Warm-Up Tips strip is not hidden by default

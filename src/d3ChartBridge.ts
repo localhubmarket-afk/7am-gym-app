@@ -633,8 +633,11 @@ import {
 import {
   GYM_PREP_DRAWER_LABELS,
   MOBILITY_DRILLS_DRAWER_LABELS,
+  MOBILITY_DRILL_LOOP_MEDIA,
   WARMUP_SECTION_ORDER,
+  buildCompactMobilityRowData,
   resolveGymPrepDrawerState,
+  resolveMobilityDrillMedia,
   resolveMobilityDrillsToggleSpec,
   toggleGymPrepDrawerForDay,
   verifyGymPrepLabelHasNoNumbers
@@ -2449,8 +2452,11 @@ if (typeof window !== 'undefined') {
   window.verifySequentialSetPaletteWcagContrast = verifySequentialSetPaletteWcagContrast;
   window.GYM_PREP_DRAWER_LABELS = GYM_PREP_DRAWER_LABELS;
   window.MOBILITY_DRILLS_DRAWER_LABELS = MOBILITY_DRILLS_DRAWER_LABELS;
+  window.MOBILITY_DRILL_LOOP_MEDIA = MOBILITY_DRILL_LOOP_MEDIA;
   window.WARMUP_SECTION_ORDER = WARMUP_SECTION_ORDER;
+  window.buildCompactMobilityRowData = buildCompactMobilityRowData;
   window.resolveGymPrepDrawerState = resolveGymPrepDrawerState;
+  window.resolveMobilityDrillMedia = resolveMobilityDrillMedia;
   window.resolveMobilityDrillsToggleSpec = resolveMobilityDrillsToggleSpec;
   window.toggleGymPrepDrawerForDay = toggleGymPrepDrawerForDay;
   window.verifyGymPrepLabelHasNoNumbers = verifyGymPrepLabelHasNoNumbers;
