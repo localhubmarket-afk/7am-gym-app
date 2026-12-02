@@ -605,6 +605,21 @@ import {
   validateCardAndWrapUpEli12Copy,
   verifyMovementFamilyWcagContrast
 } from './utils/cardDifferentiationAndWeekWrapUp';
+import {
+  CURATED_MACHINE_CATALOG,
+  DUAL_MEDIA_WCAG_SURFACE_PAIRS,
+  buildConfirmedMachineMediaProfile,
+  buildPendingProposalFromVisionResponse,
+  getCandidateMachinesForExercise,
+  getCuratedMachineByKey,
+  normalizeFavoriteVideoUrl,
+  normalizeMovementLoopKey,
+  resolveCanonicalMediaKey,
+  resolveConfirmedMachineMediaProfile,
+  resolveGlobalFavoriteVideoUrl,
+  resolveStrictDualMediaHierarchy,
+  verifyDualMediaWcagAndEli12
+} from './utils/dualMediaAndMachineMatching';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -1885,6 +1900,19 @@ declare global {
     resolveExerciseVisualProfile?: typeof resolveExerciseVisualProfile;
     validateCardAndWrapUpEli12Copy?: typeof validateCardAndWrapUpEli12Copy;
     verifyMovementFamilyWcagContrast?: typeof verifyMovementFamilyWcagContrast;
+    CURATED_MACHINE_CATALOG?: typeof CURATED_MACHINE_CATALOG;
+    DUAL_MEDIA_WCAG_SURFACE_PAIRS?: typeof DUAL_MEDIA_WCAG_SURFACE_PAIRS;
+    buildConfirmedMachineMediaProfile?: typeof buildConfirmedMachineMediaProfile;
+    buildPendingProposalFromVisionResponse?: typeof buildPendingProposalFromVisionResponse;
+    getCandidateMachinesForExercise?: typeof getCandidateMachinesForExercise;
+    getCuratedMachineByKey?: typeof getCuratedMachineByKey;
+    normalizeFavoriteVideoUrl?: typeof normalizeFavoriteVideoUrl;
+    normalizeMovementLoopKey?: typeof normalizeMovementLoopKey;
+    resolveCanonicalMediaKey?: typeof resolveCanonicalMediaKey;
+    resolveConfirmedMachineMediaProfile?: typeof resolveConfirmedMachineMediaProfile;
+    resolveGlobalFavoriteVideoUrl?: typeof resolveGlobalFavoriteVideoUrl;
+    resolveStrictDualMediaHierarchy?: typeof resolveStrictDualMediaHierarchy;
+    verifyDualMediaWcagAndEli12?: typeof verifyDualMediaWcagAndEli12;
   }
 }
 
@@ -2379,5 +2407,18 @@ if (typeof window !== 'undefined') {
   window.resolveExerciseVisualProfile = resolveExerciseVisualProfile;
   window.validateCardAndWrapUpEli12Copy = validateCardAndWrapUpEli12Copy;
   window.verifyMovementFamilyWcagContrast = verifyMovementFamilyWcagContrast;
+  window.CURATED_MACHINE_CATALOG = CURATED_MACHINE_CATALOG;
+  window.DUAL_MEDIA_WCAG_SURFACE_PAIRS = DUAL_MEDIA_WCAG_SURFACE_PAIRS;
+  window.buildConfirmedMachineMediaProfile = buildConfirmedMachineMediaProfile;
+  window.buildPendingProposalFromVisionResponse = buildPendingProposalFromVisionResponse;
+  window.getCandidateMachinesForExercise = getCandidateMachinesForExercise;
+  window.getCuratedMachineByKey = getCuratedMachineByKey;
+  window.normalizeFavoriteVideoUrl = normalizeFavoriteVideoUrl;
+  window.normalizeMovementLoopKey = normalizeMovementLoopKey;
+  window.resolveCanonicalMediaKey = resolveCanonicalMediaKey;
+  window.resolveConfirmedMachineMediaProfile = resolveConfirmedMachineMediaProfile;
+  window.resolveGlobalFavoriteVideoUrl = resolveGlobalFavoriteVideoUrl;
+  window.resolveStrictDualMediaHierarchy = resolveStrictDualMediaHierarchy;
+  window.verifyDualMediaWcagAndEli12 = verifyDualMediaWcagAndEli12;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

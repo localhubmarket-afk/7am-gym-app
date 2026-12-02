@@ -2639,6 +2639,9 @@
       personalRecords1RM: [],
       unilateralLeftDoneByKey: {},
       weekWrapUpShownByWeek: {},
+      machineMediaByEx: {},
+      pendingMachinePhotoMatchByEx: {},
+      pausedLoopDemoByEx: {},
       defaultAllHidden: true,
       smartLoginPromptShown: true,
       francoisWeek1RestoredV2: true,
@@ -3010,6 +3013,15 @@
       }
       if (!merged.weekWrapUpShownByWeek || typeof merged.weekWrapUpShownByWeek !== 'object') {
         merged.weekWrapUpShownByWeek = {};
+      }
+      if (!merged.machineMediaByEx || typeof merged.machineMediaByEx !== 'object') {
+        merged.machineMediaByEx = {};
+      }
+      if (!merged.pendingMachinePhotoMatchByEx || typeof merged.pendingMachinePhotoMatchByEx !== 'object') {
+        merged.pendingMachinePhotoMatchByEx = {};
+      }
+      if (!merged.pausedLoopDemoByEx || typeof merged.pausedLoopDemoByEx !== 'object') {
+        merged.pausedLoopDemoByEx = {};
       }
       if (merged.restDayCarbMode !== 'reduce_20' && merged.restDayCarbMode !== 'match') {
         merged.restDayCarbMode = 'match';
@@ -10705,6 +10717,346 @@
       return nextCollapsed;
     }
 
+    function getCanonicalMediaKeyInline(ex) {
+      const baseExKey = String((ex && (ex.originalId || ex.id)) || 'exercise').replace(/__[a-z0-9_]+$/i, '');
+      if (typeof window.resolveCanonicalMediaKey === 'function') {
+        return window.resolveCanonicalMediaKey({
+          id: ex && ex.id,
+          originalId: ex && ex.originalId,
+          exerciseID: ex && ex.exerciseID,
+          name: (ex && (ex.originalName || ex.name)) || ''
+        });
+      }
+      return (ex && ex.exerciseID) || (typeof resolveCanonicalExerciseIdInline === 'function' ? resolveCanonicalExerciseIdInline(baseExKey, (ex && ex.name) || '') : baseExKey);
+    }
+
+    function renderOpenCardDualMediaBlockHtml(ex, meta, displayExName) {
+      const baseExMediaKey = String((ex && (ex.originalId || ex.id)) || 'exercise').replace(/__[a-z0-9_]+$/i, '');
+      const canonicalMediaKey = getCanonicalMediaKeyInline(ex);
+      const exNameClean = String(displayExName || (ex && ex.name) || 'Exercise');
+      const safeExNameAttr = typeof escapeHtml === 'function'
+        ? escapeHtml(exNameClean)
+        : exNameClean.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      const defaultVerifiedVidUrl = typeof getVerifiedVideoUrlByExerciseIdInline === 'function'
+        ? getVerifiedVideoUrlByExerciseIdInline(canonicalMediaKey, exNameClean, (ex && ex.videoUrl) || '')
+        : ((ex && ex.videoUrl) || '');
+
+      const isVideoOpen = Boolean(
+        state.openVideoTutorialByEx &&
+        (state.openVideoTutorialByEx[canonicalMediaKey] || state.openVideoTutorialByEx[baseExMediaKey])
+      );
+      const isFavoriteFormOpen = Boolean(
+        state.openCustomVideoFormByEx &&
+        (state.openCustomVideoFormByEx[canonicalMediaKey] || state.openCustomVideoFormByEx[baseExMediaKey])
+      );
+      const prefersReducedMotion = Boolean(
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      );
+      const hasExplicitLoopPref = Boolean(
+        state.pausedLoopDemoByEx &&
+        Object.prototype.hasOwnProperty.call(state.pausedLoopDemoByEx, canonicalMediaKey)
+      );
+      const isLoopPaused = hasExplicitLoopPref
+        ? Boolean(state.pausedLoopDemoByEx[canonicalMediaKey])
+        : prefersReducedMotion;
+
+      const hierarchy = typeof window.resolveStrictDualMediaHierarchy === 'function'
+        ? window.resolveStrictDualMediaHierarchy({
+            exercise: {
+              id: ex.id,
+              originalId: ex.originalId || baseExMediaKey,
+              exerciseID: ex.exerciseID,
+              name: exNameClean,
+              equipType: meta && meta.equipType,
+              equipLabel: meta && meta.equipLabel,
+              isSwappedMachine: Boolean(ex && (ex.isSwappedMachine || ex.isSwapped)),
+              custom_video_url: (ex && ex.custom_video_url) || '',
+              videoUrl: defaultVerifiedVidUrl
+            },
+            customVideosByEx: state.customVideoUrlByEx || {},
+            machineMediaByEx: state.machineMediaByEx || {},
+            defaultVideoUrl: defaultVerifiedVidUrl,
+            isVideoTutorialExpanded: isVideoOpen,
+            isLoopPaused,
+            prefersReducedMotion: false
+          })
+        : null;
+
+      if (!hierarchy) return '';
+
+      const l1 = hierarchy.layer1SilentLoop;
+      const l2 = hierarchy.layer2VideoTutorial;
+      const pendingMatch = (state.pendingMachinePhotoMatchByEx && (state.pendingMachinePhotoMatchByEx[canonicalMediaKey] || state.pendingMachinePhotoMatchByEx[baseExMediaKey])) || null;
+      const savedFavoriteRaw = typeof window.resolveGlobalFavoriteVideoUrl === 'function'
+        ? window.resolveGlobalFavoriteVideoUrl({ id: ex.id, originalId: baseExMediaKey, exerciseID: ex.exerciseID, name: exNameClean, custom_video_url: ex.custom_video_url }, state.customVideoUrlByEx || {})
+        : String((state.customVideoUrlByEx && (state.customVideoUrlByEx[canonicalMediaKey] || state.customVideoUrlByEx[baseExMediaKey])) || '');
+      const safeFavAttr = typeof escapeHtml === 'function'
+        ? escapeHtml(savedFavoriteRaw)
+        : savedFavoriteRaw.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      const candidateMachines = typeof window.getCandidateMachinesForExercise === 'function'
+        ? window.getCandidateMachinesForExercise({ id: ex.id, name: exNameClean, equipType: meta && meta.equipType })
+        : [];
+
+      const safeKicker = typeof escapeHtml === 'function' ? escapeHtml(l1.unboxedKickerText) : l1.unboxedKickerText;
+      const safeCue = typeof escapeHtml === 'function' ? escapeHtml(l1.movementCue) : l1.movementCue;
+      const safeSetupCue = typeof escapeHtml === 'function' ? escapeHtml(l1.setupCue) : l1.setupCue;
+      const safeToggleLabel = typeof escapeHtml === 'function' ? escapeHtml(l2.toggleButtonLabel) : l2.toggleButtonLabel;
+      const safeSourceBadge = typeof escapeHtml === 'function' ? escapeHtml(l2.sourceBadgeText) : l2.sourceBadgeText;
+      const safeSourceSubtitle = typeof escapeHtml === 'function' ? escapeHtml(l2.sourceSubtitle) : l2.sourceSubtitle;
+
+      return `
+        <div class="dual-media-open-card-shell space-y-2.5" data-testid="dual-media-layer1-${ex.id}" data-dual-media-canonical="${canonicalMediaKey}" data-audio-protected="true">
+          <!-- LAYER 1 (TOP): Strictly Silent 3-5s Auto-Playing Movement Loop (Zero Audio / Zero Autoplay Video) -->
+          <div class="dual-media-layer1-row">
+            <div class="dual-media-loop-frame" data-loop-paused="${l1.isPaused ? 'true' : 'false'}">
+              ${l1.isPaused ? `
+                <div class="dual-media-loop-paused-cover" data-testid="dual-media-loop-paused-${ex.id}">
+                  <span>Loop Paused</span>
+                  <span class="text-[0.625rem] opacity-80">Tap Play Loop</span>
+                </div>
+              ` : `
+                <img
+                  src="${l1.gifUrl}"
+                  alt="${safeExNameAttr} silent movement loop"
+                  data-layer1-silent-loop="${ex.id}"
+                  data-loop-key="${l1.movementLoopKey}"
+                  referrerpolicy="no-referrer"
+                  class="w-full h-full object-contain block"
+                />
+              `}
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="dual-media-kicker" data-testid="dual-media-kicker-${ex.id}">${safeKicker}</div>
+              <p class="dual-media-cue-text">${safeCue}</p>
+              <div class="dual-media-sub-note mt-0.5">${safeSetupCue}</div>
+            </div>
+          </div>
+
+          ${l1.isMachineMatched ? `
+            <div class="machine-matched-active-strip flex flex-wrap items-center justify-between gap-2" data-testid="machine-matched-active-${ex.id}">
+              <div class="flex items-center gap-2 min-w-0">
+                ${l1.matchedPhotoDataUrl ? `<img src="${l1.matchedPhotoDataUrl}" alt="Matched gym machine photo" class="w-9 h-9 rounded-lg object-cover border border-teal-400/60 shrink-0" />` : ''}
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold leading-snug break-words">Machine Matched: ${typeof escapeHtml === 'function' ? escapeHtml(l1.matchedMachineName || '') : (l1.matchedMachineName || '')}</div>
+                  <div class="text-[0.6875rem] opacity-90">Loop &amp; tutorial matched across all weeks</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-reset-machine-match-ex="${canonicalMediaKey}"
+                data-reset-machine-match-base="${baseExMediaKey}"
+                class="reset-machine-match-btn min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg border border-teal-400/60 bg-slate-950/60 hover:bg-slate-900 text-xs font-extrabold whitespace-nowrap transition"
+              >
+                Reset to Original
+              </button>
+            </div>
+          ` : ''}
+
+          <!-- 1-TAP MACHINE PHOTO MATCH CONFIRMATION BANNER -->
+          ${pendingMatch ? `
+            <div class="machine-photo-match-banner space-y-2.5" data-testid="machine-photo-match-banner" data-pending-canonical="${canonicalMediaKey}">
+              <div class="flex items-start gap-2.5">
+                ${pendingMatch.photoDataUrl ? `<img src="${pendingMatch.photoDataUrl}" alt="Uploaded gym machine photo" class="w-14 h-14 rounded-xl object-cover border border-teal-400/70 shrink-0" />` : ''}
+                <div class="flex-1 min-w-0">
+                  ${pendingMatch.status === 'analyzing' ? `
+                    <div class="text-xs font-extrabold">Checking your machine photo...</div>
+                    <p class="text-xs opacity-90 mt-0.5 leading-relaxed">Matching the exact machine loop and step-by-step video tutorial.</p>
+                  ` : pendingMatch.status === 'error' ? `
+                    <div class="text-xs font-extrabold">Could not read that photo automatically</div>
+                    <p class="text-xs opacity-90 mt-0.5 leading-relaxed">${typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.errorMessage || 'Pick your gym machine below with 1 tap.') : (pendingMatch.errorMessage || 'Pick your gym machine below with 1 tap.')}</p>
+                  ` : `
+                    <div class="text-xs font-extrabold">${typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.machineName) : pendingMatch.machineName}</div>
+                    <div class="text-[0.6875rem] font-bold opacity-90 mt-0.5">${typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.loadModeLabel) : pendingMatch.loadModeLabel} · ${typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.confidenceLabel || 'Good Match') : (pendingMatch.confidenceLabel || 'Good Match')}</div>
+                    <p class="text-xs opacity-95 mt-1 leading-relaxed">${typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.setupCue || '') : (pendingMatch.setupCue || '')}</p>
+                    <div class="text-[0.6875rem] opacity-85 mt-1">Updates silent loop + tutorial: <strong>${typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.tutorialTitle || '') : (pendingMatch.tutorialTitle || '')}</strong></div>
+                  `}
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                ${pendingMatch.status === 'ready' ? `
+                  <button
+                    type="button"
+                    data-confirm-machine-match-ex="${canonicalMediaKey}"
+                    data-confirm-machine-match-base="${baseExMediaKey}"
+                    data-testid="confirm-machine-match-btn-${ex.id}"
+                    class="confirm-machine-match-btn min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold transition"
+                  >
+                    ✓ Confirm Machine Match
+                  </button>
+                ` : ''}
+                <button
+                  type="button"
+                  data-toggle-machine-picker-ex="${canonicalMediaKey}"
+                  data-testid="pick-another-machine-btn-${ex.id}"
+                  class="toggle-machine-picker-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-teal-400/60 text-teal-100 text-xs font-extrabold transition"
+                >
+                  ${pendingMatch.showPicker ? 'Hide Machine List' : 'Pick Another Machine'}
+                </button>
+                <button
+                  type="button"
+                  data-dismiss-machine-match-ex="${canonicalMediaKey}"
+                  class="dismiss-machine-match-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-950/75 hover:bg-slate-900 border border-slate-500/60 text-slate-200 text-xs font-extrabold transition"
+                >
+                  Keep Original
+                </button>
+              </div>
+
+              ${(pendingMatch.showPicker || pendingMatch.status === 'error') && candidateMachines.length > 0 ? `
+                <div class="pt-2 border-t border-teal-400/35 space-y-1.5" data-testid="machine-picker-list-${ex.id}">
+                  <div class="text-xs font-extrabold">Tap your exact gym machine (1-tap confirm):</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    ${candidateMachines.map(cm => `
+                      <button
+                        type="button"
+                        data-pick-curated-machine-ex="${canonicalMediaKey}"
+                        data-pick-curated-machine-base="${baseExMediaKey}"
+                        data-pick-catalog-key="${cm.catalogKey}"
+                        class="pick-curated-machine-btn machine-picker-chip"
+                      >
+                        <div>${typeof escapeHtml === 'function' ? escapeHtml(cm.shortLabel) : cm.shortLabel}</div>
+                        <div class="text-[0.6875rem] opacity-80 font-semibold">${typeof escapeHtml === 'function' ? escapeHtml(cm.loadModeLabel) : cm.loadModeLabel}</div>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+
+          <!-- LAYER 2 (BELOW): Collapsed Step-by-Step Video Tutorial + Global Favorite Override + Photo Match -->
+          <div class="space-y-2" data-dual-media-layer2="${ex.id}">
+            <button
+              type="button"
+              data-toggle-video-tutorial-ex="${canonicalMediaKey}"
+              data-toggle-video-tutorial-base="${baseExMediaKey}"
+              data-testid="open-card-toggle-video-tutorial-${ex.id}"
+              aria-expanded="${isVideoOpen ? 'true' : 'false'}"
+              class="toggle-video-tutorial-btn dual-media-layer2-toggle w-full flex items-center justify-between gap-2 text-left"
+            >
+              <span class="min-w-0 leading-snug break-words">▶ ${safeToggleLabel}</span>
+              <span class="shrink-0 font-black whitespace-nowrap">${isVideoOpen ? '▲ Hide' : '▾ Open'}</span>
+            </button>
+
+            <div class="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                data-open-custom-video-ex="${canonicalMediaKey}"
+                data-open-custom-video-base="${baseExMediaKey}"
+                data-testid="open-favorite-video-btn-${ex.id}"
+                aria-expanded="${isFavoriteFormOpen ? 'true' : 'false'}"
+                aria-label="${l2.favoriteButtonLabel}"
+                class="open-custom-video-form-btn dual-media-action-btn inline-flex items-center justify-center text-center leading-tight px-2"
+              >
+                ${l2.favoriteButtonLabel}
+              </button>
+              <label class="dual-media-action-btn inline-flex items-center justify-center gap-1 text-center leading-tight px-2 cursor-pointer" data-testid="match-machine-photo-label-${ex.id}">
+                <span>📷 Match Machine</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  data-dual-media-photo-ex="${ex.id}"
+                  data-dual-media-photo-canonical="${canonicalMediaKey}"
+                  data-testid="match-machine-photo-input-${ex.id}"
+                  class="dual-media-machine-photo-input sr-only"
+                />
+              </label>
+              <button
+                type="button"
+                data-toggle-loop-pause-ex="${canonicalMediaKey}"
+                data-testid="toggle-loop-pause-${ex.id}"
+                aria-pressed="${l1.isPaused ? 'true' : 'false'}"
+                class="toggle-loop-pause-btn dual-media-action-btn inline-flex items-center justify-center text-center leading-tight px-2"
+              >
+                ${l1.isPaused ? '▶ Play Loop' : '⏸ Pause Loop'}
+              </button>
+            </div>
+
+            ${isVideoOpen ? `
+              <div class="dual-media-layer2-panel space-y-2" data-testid="video-tutorial-expanded-${ex.id}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold ${l2.hasFavoriteOverride ? 'text-emerald-300' : 'text-sky-300'}" data-testid="video-source-badge-${ex.id}">${safeSourceBadge}</div>
+                    <p class="dual-media-sub-note mt-0.5">${safeSourceSubtitle}</p>
+                  </div>
+                  ${l2.watchUrl ? `<a href="${l2.watchUrl}" target="_blank" rel="noopener noreferrer" class="dual-media-action-btn inline-flex items-center justify-center whitespace-nowrap">Open Video ↗</a>` : ''}
+                </div>
+                ${l2.embedUrl ? (
+                  l2.isDirectVideo ? `
+                    <div class="rounded-xl overflow-hidden border-2 border-sky-400/60 bg-black">
+                      ${l2.isDirectGif
+                        ? `<img src="${l2.embedUrl}" alt="Custom movement tutorial for ${safeExNameAttr}" referrerpolicy="no-referrer" class="w-full max-h-60 object-contain mx-auto block" />`
+                        : `<video src="${l2.embedUrl}" controls muted playsinline class="w-full max-h-60 object-contain mx-auto block"></video>`}
+                    </div>
+                  ` : `
+                    <div class="rounded-xl overflow-hidden border-2 border-sky-400/60 bg-black aspect-video w-full">
+                      <iframe
+                        src="${l2.embedUrl}"
+                        title="${typeof escapeHtml === 'function' ? escapeHtml(l2.tutorialTitle) : l2.tutorialTitle}"
+                        data-testid="video-tutorial-iframe-${ex.id}"
+                        class="w-full h-full border-0"
+                        allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowfullscreen
+                        loading="lazy"
+                        referrerpolicy="strict-origin-when-cross-origin"
+                      ></iframe>
+                    </div>
+                  `
+                ) : `
+                  <p class="dual-media-sub-note">No video linked yet. Tap "+ Favorite Video" above to add your favorite YouTube link.</p>
+                `}
+              </div>
+            ` : ''}
+
+            ${isFavoriteFormOpen ? `
+              <div class="rounded-xl border border-sky-400/60 bg-slate-950/95 p-3 space-y-2" data-custom-video-form="${canonicalMediaKey}" data-testid="favorite-video-form-${ex.id}">
+                <label for="custom-video-url-inp-${ex.id}" class="block text-xs font-extrabold text-sky-200">
+                  Paste your favorite YouTube, Vimeo, or video link (replaces Layer 2 everywhere this exercise appears):
+                </label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input
+                    id="custom-video-url-inp-${ex.id}"
+                    type="url"
+                    name="gym_nonauth_custom_video_${ex.id}"
+                    autocomplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-custom-video-input="${canonicalMediaKey}"
+                    data-testid="favorite-video-input-${ex.id}"
+                    value="${safeFavAttr}"
+                    placeholder="https://youtu.be/... or youtube.com/watch?v=..."
+                    class="flex-1 min-h-[44px] rounded-xl border border-slate-600 bg-slate-900 px-3 py-2 text-xs font-bold text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"
+                  />
+                  <button
+                    type="button"
+                    data-save-custom-video-ex="${canonicalMediaKey}"
+                    data-save-custom-video-base="${baseExMediaKey}"
+                    data-testid="save-favorite-video-btn-${ex.id}"
+                    class="save-custom-video-btn min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold whitespace-nowrap transition"
+                  >
+                    Save Favorite
+                  </button>
+                  ${l2.hasFavoriteOverride ? `
+                    <button
+                      type="button"
+                      data-clear-custom-video-ex="${canonicalMediaKey}"
+                      data-clear-custom-video-base="${baseExMediaKey}"
+                      data-testid="reset-favorite-video-btn-${ex.id}"
+                      class="clear-custom-video-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-xs font-extrabold whitespace-nowrap transition"
+                    >
+                      Reset to Default
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
     function getStepVisualDiagramHtml(ex, meta, dayIdx = state.selectedDayIndex) {
       const panelKey = getExercisePanelKey(dayIdx, ex.id);
       const isMachineActive = Boolean(ex && (ex.isSwappedMachine || ex.isSwapped));
@@ -10737,43 +11089,80 @@
       const safeFallbackAttr = String(resolvedPhoto.offlineSvgFallback || '').replace(/"/g, '&quot;');
 
       const baseExMediaKey = String((ex && (ex.originalId || ex.id)) || 'exercise').replace(/__[a-z0-9_]+$/i, '');
-      const canonicalForMedia = (ex && ex.exerciseID) || (typeof resolveCanonicalExerciseIdInline === 'function' ? resolveCanonicalExerciseIdInline(baseExMediaKey, (ex && ex.name) || '') : baseExMediaKey);
+      const canonicalForMedia = getCanonicalMediaKeyInline(ex);
       const defaultVerifiedVidUrl = typeof getVerifiedVideoUrlByExerciseIdInline === 'function'
         ? getVerifiedVideoUrlByExerciseIdInline(canonicalForMedia, (ex && ex.name) || '', (ex && ex.videoUrl) || '')
         : ((ex && ex.videoUrl) || '');
-      const dualMedia = typeof window.resolveDualMediaExercisePresentation === 'function'
-        ? window.resolveDualMediaExercisePresentation({
+      const strictDual = typeof window.resolveStrictDualMediaHierarchy === 'function'
+        ? window.resolveStrictDualMediaHierarchy({
             exercise: {
-              id: baseExMediaKey,
+              id: ex && ex.id,
+              originalId: baseExMediaKey,
               exerciseID: ex && ex.exerciseID,
               name: (ex && ex.name) || 'Exercise',
               equipType: meta && meta.equipType,
               isSwappedMachine: isMachineActive,
-              custom_video_url: (ex && ex.custom_video_url) || (state.customVideoUrlByEx && (state.customVideoUrlByEx[baseExMediaKey] || state.customVideoUrlByEx[ex.id])) || '',
+              custom_video_url: (ex && ex.custom_video_url) || '',
               videoUrl: defaultVerifiedVidUrl
             },
             customVideosByEx: state.customVideoUrlByEx || {},
+            machineMediaByEx: state.machineMediaByEx || {},
             defaultVideoUrl: defaultVerifiedVidUrl
           })
-        : {
+        : null;
+      const dualMedia = strictDual
+        ? {
             topLoopDemo: {
-              gifUrl: '/assets/demos/push-press-loop.gif',
-              equipmentModality: 'barbell',
-              equipmentBadge: (meta && meta.equipLabel) || 'Equipment',
-              patternLabel: 'Controlled Movement Loop',
-              movementCue: 'Smooth 2-second lower, steady pause, clean lift.',
-              setupHint: 'Control your setup and keep steady form.',
+              gifUrl: strictDual.layer1SilentLoop.gifUrl,
+              equipmentModality: strictDual.layer1SilentLoop.equipmentModality,
+              equipmentBadge: strictDual.layer1SilentLoop.equipmentLabel,
+              patternLabel: strictDual.layer1SilentLoop.patternLabel,
+              movementCue: strictDual.layer1SilentLoop.movementCue,
+              setupHint: strictDual.layer1SilentLoop.setupCue,
               isMuted: true
             },
             expandableVideoTutorial: {
-              hasCustomOverride: false,
-              sourceLabel: 'Step-by-Step Video Tutorial',
-              videoUrl: defaultVerifiedVidUrl,
-              embedUrl: null,
-              isDirectVideo: false,
-              toggleButtonLabel: 'Watch Step-by-Step Video Tutorial'
+              hasCustomOverride: strictDual.layer2VideoTutorial.hasFavoriteOverride,
+              sourceLabel: strictDual.layer2VideoTutorial.sourceBadgeText,
+              videoUrl: strictDual.layer2VideoTutorial.watchUrl,
+              embedUrl: strictDual.layer2VideoTutorial.embedUrl,
+              isDirectVideo: strictDual.layer2VideoTutorial.isDirectVideo,
+              toggleButtonLabel: strictDual.layer2VideoTutorial.toggleButtonLabel
             }
-          };
+          }
+        : (typeof window.resolveDualMediaExercisePresentation === 'function'
+            ? window.resolveDualMediaExercisePresentation({
+                exercise: {
+                  id: baseExMediaKey,
+                  exerciseID: ex && ex.exerciseID,
+                  name: (ex && ex.name) || 'Exercise',
+                  equipType: meta && meta.equipType,
+                  isSwappedMachine: isMachineActive,
+                  custom_video_url: (ex && ex.custom_video_url) || (state.customVideoUrlByEx && (state.customVideoUrlByEx[canonicalForMedia] || state.customVideoUrlByEx[baseExMediaKey] || state.customVideoUrlByEx[ex.id])) || '',
+                  videoUrl: defaultVerifiedVidUrl
+                },
+                customVideosByEx: state.customVideoUrlByEx || {},
+                defaultVideoUrl: defaultVerifiedVidUrl
+              })
+            : {
+                topLoopDemo: {
+                  gifUrl: '/assets/demos/push-press-loop.gif',
+                  equipmentModality: 'barbell',
+                  equipmentBadge: (meta && meta.equipLabel) || 'Equipment',
+                  patternLabel: 'Controlled Movement Loop',
+                  movementCue: 'Smooth 2-second lower, steady pause, clean lift.',
+                  setupHint: 'Control your setup and keep steady form.',
+                  isMuted: true
+                },
+                expandableVideoTutorial: {
+                  hasCustomOverride: false,
+                  sourceLabel: 'Step-by-Step Video Tutorial',
+                  videoUrl: defaultVerifiedVidUrl,
+                  embedUrl: null,
+                  isDirectVideo: false,
+                  toggleButtonLabel: 'Watch Step-by-Step Video Tutorial'
+                }
+              });
       const isCustomVideoFormOpen = Boolean(state.openCustomVideoFormByEx && state.openCustomVideoFormByEx[baseExMediaKey]);
       const isVideoTutorialDrawerOpen = Boolean(state.openVideoTutorialByEx && state.openVideoTutorialByEx[baseExMediaKey]);
       const customRawSavedUrl = String((state.customVideoUrlByEx && (state.customVideoUrlByEx[baseExMediaKey] || state.customVideoUrlByEx[ex.id])) || (ex && ex.custom_video_url) || '');
@@ -12361,45 +12750,33 @@
               ]
             }
           ];
-          let rawTxt = '';
           const aiResp = await fetch('/api/gemini', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              model: 'gemini-3.8-flash',
-              enableGoogleSearch: true,
-              tools: [{ googleSearch: {} }],
+              action: 'machine_photo_match',
+              exerciseName: origName,
               imageBase64: photoDataUrl,
               mimeType,
-              prompt: promptText,
-              contents: contentsPayload
+              candidateMachines: typeof window.getCandidateMachinesForExercise === 'function'
+                ? window.getCandidateMachinesForExercise(exObj)
+                : []
             })
           });
           if (aiResp && aiResp.ok) {
             const aiData = await aiResp.json();
-            rawTxt = String((aiData && (aiData.text || aiData.reply)) || '');
-          }
-          if (!rawTxt && state.geminiApiKeyLocal) {
-            const directUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(state.geminiApiKeyLocal)}`;
-            const directResp = await fetch(directUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: contentsPayload,
-                tools: [{ googleSearch: {} }]
-              })
-            });
-            if (directResp && directResp.ok) {
-              const directData = await directResp.json();
-              rawTxt = String(directData?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-            }
-          }
-          const jsonMatch = rawTxt.match(/\{[\s\S]*\}/);
-          if (jsonMatch) {
-            const parsed = JSON.parse(jsonMatch[0]);
-            if (typeof parsed.optionIndex === 'number' && parsed.optionIndex >= 0 && parsed.optionIndex < matchedCat.options.length) {
-              const nextLoad = parsed.loadMode === 'pin_stack' || parsed.loadMode === 'plate_2sides' ? parsed.loadMode : undefined;
-              updatedPreview = verifyAndBuildMachineExerciseSwap(exObj, customNote, parsed.optionIndex, updatedPreview.scope, nextLoad);
+            if (aiData && aiData.ok && aiData.match) {
+              const nextLoad = aiData.match.loadMode === 'pin_stack' || aiData.match.loadMode === 'plate_2sides' ? aiData.match.loadMode : undefined;
+              const matchedIdx = matchedCat.options.findIndex((o) =>
+                String(o.name || '').toLowerCase().includes(String(aiData.match.machineName || '').toLowerCase().split(' ')[0] || '___')
+              );
+              updatedPreview = verifyAndBuildMachineExerciseSwap(
+                exObj,
+                customNote,
+                matchedIdx >= 0 ? matchedIdx : 0,
+                updatedPreview.scope,
+                nextLoad
+              );
             }
           }
         } catch (err) {
@@ -12408,6 +12785,95 @@
       }
 
       return updatedPreview;
+    }
+
+    async function requestServerMachinePhotoMatch(exObj, photoDataUrl) {
+      if (!exObj || !photoDataUrl) return;
+      const canonicalKey = getCanonicalMediaKeyInline(exObj);
+      const exName = String(exObj.originalName || exObj.name || exObj.id || 'Exercise');
+      const candidates = typeof window.getCandidateMachinesForExercise === 'function'
+        ? window.getCandidateMachinesForExercise({ id: exObj.id, name: exName, equipType: exObj.equipType })
+        : [];
+      const firstCand = candidates[0] || null;
+      const mimeMatch = photoDataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/);
+      const mimeType = (mimeMatch && mimeMatch[1]) || 'image/jpeg';
+
+      if (!state.pendingMachinePhotoMatchByEx || typeof state.pendingMachinePhotoMatchByEx !== 'object') {
+        state.pendingMachinePhotoMatchByEx = {};
+      }
+      state.pendingMachinePhotoMatchByEx[canonicalKey] = {
+        canonicalExId: canonicalKey,
+        exId: exObj.id,
+        exerciseName: exName,
+        status: 'analyzing',
+        photoDataUrl,
+        detectedCatalogKey: firstCand ? firstCand.catalogKey : '',
+        machineName: firstCand ? firstCand.machineName : 'Gym Machine',
+        equipmentModality: firstCand ? firstCand.equipmentModality : 'machine',
+        movementLoopKey: firstCand ? firstCand.movementLoopKey : 'push',
+        loopGifUrl: firstCand ? firstCand.loopGifUrl : '/assets/demos/push-press-loop.gif',
+        loadMode: firstCand ? firstCand.loadMode : 'pin_stack',
+        loadModeLabel: firstCand ? firstCand.loadModeLabel : 'Pin Stack',
+        tutorialVideoUrl: firstCand ? firstCand.tutorialVideoUrl : '',
+        tutorialTitle: firstCand ? firstCand.tutorialTitle : `${exName} Machine Tutorial`,
+        setupCue: firstCand ? firstCand.setupCue : 'Adjust seat height so handles line up with your joints.',
+        confidenceLabel: 'Checking...',
+        showPicker: false
+      };
+      saveState();
+      renderWorkoutView();
+
+      try {
+        const resp = await fetch('/api/gemini', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'machine_photo_match',
+            exerciseName: exName,
+            imageBase64: photoDataUrl,
+            mimeType,
+            candidateMachines: candidates.map((c) => ({
+              catalogKey: c.catalogKey,
+              machineName: c.machineName,
+              equipmentModality: c.equipmentModality,
+              movementLoopKey: c.movementLoopKey,
+              loadMode: c.loadMode
+            }))
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data && data.ok && data.match && typeof window.buildPendingProposalFromVisionResponse === 'function') {
+          state.pendingMachinePhotoMatchByEx[canonicalKey] = window.buildPendingProposalFromVisionResponse({
+            canonicalExId: canonicalKey,
+            exId: exObj.id,
+            exerciseName: exName,
+            photoDataUrl,
+            visionPayload: data.match
+          });
+          saveState();
+          renderWorkoutView();
+          showToast('Machine detected! Tap Confirm Machine Match to update loop & video.');
+          return;
+        }
+        const errMsg = (data && data.error) || 'Could not read the machine photo automatically. Pick your machine below with 1 tap.';
+        state.pendingMachinePhotoMatchByEx[canonicalKey] = {
+          ...state.pendingMachinePhotoMatchByEx[canonicalKey],
+          status: 'error',
+          errorMessage: errMsg,
+          showPicker: true
+        };
+        saveState();
+        renderWorkoutView();
+      } catch (err) {
+        state.pendingMachinePhotoMatchByEx[canonicalKey] = {
+          ...state.pendingMachinePhotoMatchByEx[canonicalKey],
+          status: 'error',
+          errorMessage: 'Offline or server busy. Pick your gym machine below with 1 tap.',
+          showPicker: true
+        };
+        saveState();
+        renderWorkoutView();
+      }
     }
 
     function runDeliberateAiVisionPipeline(exId, origName, onComplete) {
@@ -19761,17 +20227,28 @@
           Math.round(Number(activeCalcEffectiveTotal || meta.defaultWeightLbs || (exUnit === 'kg' ? 60 : 135)))
         );
 
+        const confirmedMachineMedia = typeof window.resolveConfirmedMachineMediaProfile === 'function'
+          ? window.resolveConfirmedMachineMediaProfile({
+              id: ex.id,
+              originalId: ex.originalId || baseExMediaIdForHeader,
+              exerciseID: ex.exerciseID,
+              name: displayExName
+            }, state.machineMediaByEx || {})
+          : null;
         const visualProfile = typeof window.resolveExerciseVisualProfile === 'function'
           ? window.resolveExerciseVisualProfile({
               id: ex.id,
-              name: displayExName,
-              equipType: meta.equipType,
-              equipLabel: meta.equipLabel,
+              name: confirmedMachineMedia ? confirmedMachineMedia.machineName : displayExName,
+              equipType: confirmedMachineMedia ? confirmedMachineMedia.equipmentModality : meta.equipType,
+              equipLabel: confirmedMachineMedia ? confirmedMachineMedia.machineName : meta.equipLabel,
               isCardio: isCardioEx,
               isTimedHold,
               isBodyweight: isBodyweightRepsOnly,
-              isSwappedMachine: Boolean(ex.isSwappedMachine),
-              isBarbell: isBarbellEx
+              isSwappedMachine: Boolean(
+                ex.isSwappedMachine ||
+                (confirmedMachineMedia && (confirmedMachineMedia.equipmentModality === 'machine' || confirmedMachineMedia.equipmentModality === 'cable'))
+              ),
+              isBarbell: confirmedMachineMedia ? confirmedMachineMedia.equipmentModality === 'barbell' : isBarbellEx
             })
           : null;
         const familyIconSvg = visualProfile && typeof window.getMovementFamilyIconSvg === 'function'
@@ -19949,6 +20426,8 @@
             </button>
 
             <div id="sets-wrap-${panelKey}" class="${isCollapsedDone ? 'hidden' : 'space-y-3'}" style="display: ${isCollapsedDone ? 'none' : 'block'};">
+              <!-- Phase 3 Dual-Media Layout: Layer 1 Silent 3-5s Loop (Top) + Layer 2 Collapsed Video Tutorial & 1-Tap Machine Match (Below) -->
+              ${!isCardioEx ? renderOpenCardDualMediaBlockHtml(ex, meta, displayExName) : ''}
               <!-- Task 1: Deterministic Double Progression Target Banner (Objective Weight & Reps Only — Zero RPE/RIR Required) -->
               ${!isCardioEx && !isTimedHold && typeof window.evaluateExerciseDoubleProgressionFromGymState === 'function' ? (() => {
                 const dp = window.evaluateExerciseDoubleProgressionFromGymState({
@@ -22461,13 +22940,39 @@
             saveState();
             renderWorkoutView();
             runDeliberateAiVisionPipeline(exId, swapProposal.originalExerciseName);
-            showToast('Machine photo analyzed — Checking machine subtype & live video...');
+            showToast('Machine photo analyzed — Checking machine subtype & matching tutorial...');
+            if (typeof requestServerMachinePhotoMatch === 'function') {
+              requestServerMachinePhotoMatch(exObj, dataUrl);
+            }
             const liveProposal = await analyzeMachinePhotoAndSearchVideosLive(exObj, prev.text || '', dataUrl, swapProposal);
             if (state.pendingMachineSwapPreviews && state.pendingMachineSwapPreviews[exId]) {
               state.pendingMachineSwapPreviews[exId] = liveProposal;
               saveState();
               renderWorkoutView();
             }
+          });
+        });
+      });
+
+      // Phase 3: Open-Card 1-Tap Machine Photo Upload -> Server-Side Gemini Vision Match
+      listEl.querySelectorAll('.dual-media-machine-photo-input').forEach(fileInp => {
+        fileInp.addEventListener('change', (e) => {
+          const exId = fileInp.getAttribute('data-dual-media-photo-ex');
+          const file = e.target.files && e.target.files[0];
+          if (!file || !exId) return;
+          const exObj = exercisesToday.find(item => item.id === exId) || { id: exId, originalId: exId, name: exId };
+          compressExercisePhotoFileToDataUrl(file, async (dataUrl) => {
+            if (!state.exerciseNotes) state.exerciseNotes = {};
+            const prev = state.exerciseNotes[exId] || { text: '', photo: '', photoDataUrl: '' };
+            state.exerciseNotes[exId] = {
+              text: prev.text || '',
+              photo: dataUrl,
+              photoDataUrl: dataUrl,
+              updatedWeek: week,
+              updatedAt: new Date().toISOString()
+            };
+            saveState();
+            await requestServerMachinePhotoMatch(exObj, dataUrl);
           });
         });
       });
@@ -24091,14 +24596,125 @@
       // Pillar 3: Dual-Media Expandable Step-by-Step Video Tutorial Toggle (Below Looping Demo)
       listEl.querySelectorAll('.toggle-video-tutorial-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          const baseExKey = btn.getAttribute('data-toggle-video-tutorial-ex');
-          if (!baseExKey) return;
+          const targetKey = btn.getAttribute('data-toggle-video-tutorial-ex');
+          const baseKey = btn.getAttribute('data-toggle-video-tutorial-base');
+          if (!targetKey) return;
           if (!state.openVideoTutorialByEx || typeof state.openVideoTutorialByEx !== 'object') {
             state.openVideoTutorialByEx = {};
           }
-          state.openVideoTutorialByEx[baseExKey] = !Boolean(state.openVideoTutorialByEx[baseExKey]);
+          const nextOpen = !Boolean(state.openVideoTutorialByEx[targetKey] || (baseKey && state.openVideoTutorialByEx[baseKey]));
+          state.openVideoTutorialByEx[targetKey] = nextOpen;
+          if (baseKey) state.openVideoTutorialByEx[baseKey] = nextOpen;
           saveState();
           renderWorkoutView();
+        });
+      });
+
+      // Phase 3: Layer 1 Silent Loop Pause / Play Toggle (Reduced-Motion & Focus Safe)
+      listEl.querySelectorAll('.toggle-loop-pause-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const canonicalKey = btn.getAttribute('data-toggle-loop-pause-ex');
+          if (!canonicalKey) return;
+          if (!state.pausedLoopDemoByEx || typeof state.pausedLoopDemoByEx !== 'object') {
+            state.pausedLoopDemoByEx = {};
+          }
+          const prefersReduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+          const currentlyPaused = Object.prototype.hasOwnProperty.call(state.pausedLoopDemoByEx, canonicalKey)
+            ? Boolean(state.pausedLoopDemoByEx[canonicalKey])
+            : prefersReduced;
+          state.pausedLoopDemoByEx[canonicalKey] = !currentlyPaused;
+          saveState();
+          renderWorkoutView();
+        });
+      });
+
+      // Phase 3: 1-Tap Confirm Machine Photo Match -> Updates Layer 1 Loop, Movement Family & Layer 2 Tutorial
+      listEl.querySelectorAll('.confirm-machine-match-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const canonicalKey = btn.getAttribute('data-confirm-machine-match-ex');
+          const baseKey = btn.getAttribute('data-confirm-machine-match-base');
+          if (!canonicalKey || !state.pendingMachinePhotoMatchByEx || !state.pendingMachinePhotoMatchByEx[canonicalKey]) return;
+          const proposal = state.pendingMachinePhotoMatchByEx[canonicalKey];
+          if (typeof window.buildConfirmedMachineMediaProfile === 'function') {
+            const confirmed = window.buildConfirmedMachineMediaProfile({
+              canonicalExId: canonicalKey,
+              catalogKey: proposal.detectedCatalogKey,
+              machineName: proposal.machineName,
+              equipmentModality: proposal.equipmentModality,
+              movementLoopKey: proposal.movementLoopKey,
+              loadMode: proposal.loadMode,
+              setupCue: proposal.setupCue,
+              photoDataUrl: proposal.photoDataUrl,
+              confidenceLabel: proposal.confidenceLabel
+            });
+            if (!state.machineMediaByEx || typeof state.machineMediaByEx !== 'object') state.machineMediaByEx = {};
+            state.machineMediaByEx[canonicalKey] = confirmed;
+            if (baseKey && baseKey !== canonicalKey) state.machineMediaByEx[baseKey] = confirmed;
+          }
+          delete state.pendingMachinePhotoMatchByEx[canonicalKey];
+          saveState();
+          renderWorkoutView();
+          showToast(`Matched loop & video to ${proposal.machineName} across all weeks!`);
+        });
+      });
+
+      listEl.querySelectorAll('.toggle-machine-picker-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const canonicalKey = btn.getAttribute('data-toggle-machine-picker-ex');
+          if (!canonicalKey || !state.pendingMachinePhotoMatchByEx || !state.pendingMachinePhotoMatchByEx[canonicalKey]) return;
+          state.pendingMachinePhotoMatchByEx[canonicalKey].showPicker = !Boolean(state.pendingMachinePhotoMatchByEx[canonicalKey].showPicker);
+          saveState();
+          renderWorkoutView();
+        });
+      });
+
+      listEl.querySelectorAll('.pick-curated-machine-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const canonicalKey = btn.getAttribute('data-pick-curated-machine-ex');
+          const baseKey = btn.getAttribute('data-pick-curated-machine-base');
+          const catalogKey = btn.getAttribute('data-pick-catalog-key');
+          if (!canonicalKey || !catalogKey) return;
+          const pending = (state.pendingMachinePhotoMatchByEx && state.pendingMachinePhotoMatchByEx[canonicalKey]) || null;
+          if (typeof window.buildConfirmedMachineMediaProfile === 'function') {
+            const confirmed = window.buildConfirmedMachineMediaProfile({
+              canonicalExId: canonicalKey,
+              catalogKey,
+              photoDataUrl: pending ? pending.photoDataUrl : '',
+              confidenceLabel: 'Confirmed Selection'
+            });
+            if (!state.machineMediaByEx || typeof state.machineMediaByEx !== 'object') state.machineMediaByEx = {};
+            state.machineMediaByEx[canonicalKey] = confirmed;
+            if (baseKey && baseKey !== canonicalKey) state.machineMediaByEx[baseKey] = confirmed;
+            if (state.pendingMachinePhotoMatchByEx) delete state.pendingMachinePhotoMatchByEx[canonicalKey];
+            saveState();
+            renderWorkoutView();
+            showToast(`Matched loop & video to ${confirmed.machineName} across all weeks!`);
+          }
+        });
+      });
+
+      listEl.querySelectorAll('.dismiss-machine-match-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const canonicalKey = btn.getAttribute('data-dismiss-machine-match-ex');
+          if (!canonicalKey || !state.pendingMachinePhotoMatchByEx) return;
+          delete state.pendingMachinePhotoMatchByEx[canonicalKey];
+          saveState();
+          renderWorkoutView();
+          showToast('Kept your original exercise loop and video.');
+        });
+      });
+
+      listEl.querySelectorAll('.reset-machine-match-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const canonicalKey = btn.getAttribute('data-reset-machine-match-ex');
+          const baseKey = btn.getAttribute('data-reset-machine-match-base');
+          if (state.machineMediaByEx && typeof state.machineMediaByEx === 'object') {
+            if (canonicalKey) delete state.machineMediaByEx[canonicalKey];
+            if (baseKey) delete state.machineMediaByEx[baseKey];
+          }
+          saveState();
+          renderWorkoutView();
+          showToast('Restored original equipment loop and video tutorial.');
         });
       });
 
@@ -24453,57 +25069,84 @@
         });
       });
 
-      // Action 3: Link Custom Tutorial Form Toggle, Save (Global Across All Weeks) & Clear
+      // Action 3: Global Favorite Video Override Form Toggle, Save (Across All Weeks) & Reset
       listEl.querySelectorAll('.open-custom-video-form-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          const baseExKey = btn.getAttribute('data-open-custom-video-ex');
-          if (!baseExKey) return;
+          const targetKey = btn.getAttribute('data-open-custom-video-ex');
+          const baseKey = btn.getAttribute('data-open-custom-video-base');
+          if (!targetKey) return;
           if (!state.openCustomVideoFormByEx || typeof state.openCustomVideoFormByEx !== 'object') {
             state.openCustomVideoFormByEx = {};
           }
-          state.openCustomVideoFormByEx[baseExKey] = !Boolean(state.openCustomVideoFormByEx[baseExKey]);
+          const nextOpen = !Boolean(state.openCustomVideoFormByEx[targetKey] || (baseKey && state.openCustomVideoFormByEx[baseKey]));
+          state.openCustomVideoFormByEx[targetKey] = nextOpen;
+          if (baseKey) state.openCustomVideoFormByEx[baseKey] = nextOpen;
           renderWorkoutView();
         });
       });
 
       listEl.querySelectorAll('.save-custom-video-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          const baseExKey = btn.getAttribute('data-save-custom-video-ex');
-          if (!baseExKey) return;
-          const inp = listEl.querySelector(`input[data-custom-video-input="${baseExKey}"]`);
+          const targetKey = btn.getAttribute('data-save-custom-video-ex');
+          const baseKey = btn.getAttribute('data-save-custom-video-base');
+          if (!targetKey) return;
+          const formContainer = btn.closest('[data-custom-video-form]');
+          const inp = (formContainer && formContainer.querySelector('input[data-custom-video-input]')) || listEl.querySelector(`input[data-custom-video-input="${targetKey}"]`) || (baseKey && listEl.querySelector(`input[data-custom-video-input="${baseKey}"]`));
           const rawUrl = inp ? String(inp.value || '').trim() : '';
-          if (!rawUrl) {
-            showToast('Paste a YouTube video link first.');
-            return;
-          }
-          const ytId = typeof window.extractYouTubeVideoId === 'function' ? window.extractYouTubeVideoId(rawUrl) : null;
-          const isDirectVid = /^https?:\/\/.+\.(mp4|webm|gif)(\?.*)?$/i.test(rawUrl) || rawUrl.startsWith('/assets/');
-          if (!ytId && !isDirectVid) {
-            showToast('Please enter a valid YouTube link (e.g. youtube.com/watch?v=... or youtu.be/...).');
-            return;
+          if (typeof window.normalizeFavoriteVideoUrl === 'function') {
+            const norm = window.normalizeFavoriteVideoUrl(rawUrl);
+            if (!norm.isValid) {
+              showToast(norm.errorMessage || 'Please enter a valid YouTube, Vimeo, or video link.');
+              return;
+            }
+          } else {
+            if (!rawUrl) {
+              showToast('Paste a YouTube video link first.');
+              return;
+            }
+            const ytId = typeof window.extractYouTubeVideoId === 'function' ? window.extractYouTubeVideoId(rawUrl) : null;
+            const isDirectVid = /^https?:\/\/.+\.(mp4|webm|gif)(\?.*)?$/i.test(rawUrl) || rawUrl.startsWith('/assets/');
+            if (!ytId && !isDirectVid) {
+              showToast('Please enter a valid YouTube link (e.g. youtube.com/watch?v=... or youtu.be/...).');
+              return;
+            }
           }
           if (!state.customVideoUrlByEx || typeof state.customVideoUrlByEx !== 'object') {
             state.customVideoUrlByEx = {};
           }
-          state.customVideoUrlByEx[baseExKey] = rawUrl;
-          if (state.openCustomVideoFormByEx) state.openCustomVideoFormByEx[baseExKey] = false;
+          state.customVideoUrlByEx[targetKey] = rawUrl;
+          if (baseKey && baseKey !== targetKey) state.customVideoUrlByEx[baseKey] = rawUrl;
+          if (state.openCustomVideoFormByEx) {
+            state.openCustomVideoFormByEx[targetKey] = false;
+            if (baseKey) state.openCustomVideoFormByEx[baseKey] = false;
+          }
+          if (!state.openVideoTutorialByEx || typeof state.openVideoTutorialByEx !== 'object') {
+            state.openVideoTutorialByEx = {};
+          }
+          state.openVideoTutorialByEx[targetKey] = true;
+          if (baseKey) state.openVideoTutorialByEx[baseKey] = true;
           saveState();
           renderWorkoutView();
-          showToast('Saved custom tutorial link across all weeks!');
+          showToast('Saved your favorite video across every week!');
         });
       });
 
       listEl.querySelectorAll('.clear-custom-video-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          const baseExKey = btn.getAttribute('data-clear-custom-video-ex');
-          if (!baseExKey) return;
+          const targetKey = btn.getAttribute('data-clear-custom-video-ex');
+          const baseKey = btn.getAttribute('data-clear-custom-video-base');
+          if (!targetKey) return;
           if (state.customVideoUrlByEx && typeof state.customVideoUrlByEx === 'object') {
-            delete state.customVideoUrlByEx[baseExKey];
+            delete state.customVideoUrlByEx[targetKey];
+            if (baseKey) delete state.customVideoUrlByEx[baseKey];
           }
-          if (state.openCustomVideoFormByEx) state.openCustomVideoFormByEx[baseExKey] = false;
+          if (state.openCustomVideoFormByEx) {
+            state.openCustomVideoFormByEx[targetKey] = false;
+            if (baseKey) state.openCustomVideoFormByEx[baseKey] = false;
+          }
           saveState();
           renderWorkoutView();
-          showToast('Restored calm default movement loop.');
+          showToast('Restored default tutorial video.');
         });
       });
 

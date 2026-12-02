@@ -324,7 +324,128 @@ export default async function handler(req, res) {
       return res.status(200).json(enforced.payload);
     }
 
-    // 4. Existing general prompt / multimodal vision / JSON generation endpoint
+    // 4. Equipment-Accurate Machine Photo Match (Phase 3 Server-Side Vision)
+    if (action === 'machine_photo_match') {
+      const imageBase64Raw = String(body.imageBase64 || '').trim();
+      if (!imageBase64Raw) {
+        return res.status(400).json({
+          ok: false,
+          configured: true,
+          error: 'Please choose or take a photo of the gym machine first.'
+        });
+      }
+      const mimeMatch = imageBase64Raw.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/);
+      const mimeType = String(body.mimeType || (mimeMatch && mimeMatch[1]) || 'image/jpeg');
+      const cleanB64 = imageBase64Raw.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+      const exerciseName = String(body.exerciseName || 'Exercise').slice(0, 100);
+      const candidates = Array.isArray(body.candidateMachines)
+        ? body.candidateMachines.slice(0, 8)
+        : [];
+      const candidateLines = candidates
+        .map(
+          (c) =>
+            `- catalogKey="${String(c.catalogKey || '')}" | name="${String(c.machineName || '')}" | modality="${String(c.equipmentModality || 'machine')}" | loop="${String(c.movementLoopKey || 'push')}" | loadMode="${String(c.loadMode || 'pin_stack')}"`
+        )
+        .join('\n');
+
+      const visionPrompt = [
+        `Identify the gym machine or exercise equipment shown in this photo for the exercise "${exerciseName}".`,
+        'Inspect the seat angle, pads, cables, handles, pulley height, and whether weight uses a pin stack, cable stack, or plates loaded on horns.',
+        candidateLines ? `Best matching curated catalog choices:\n${candidateLines}` : '',
+        'Pick the closest matching catalogKey from the curated list when it fits, or describe the exact gym machine clearly in plain Grade 6-8 English.',
+        'Write a short 1-sentence plain-English setupCue (under 20 words) with zero medical or fitness jargon.'
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const { response, modelUsed } = await generateContentWithRetry(ai, PRIMARY_MODEL, {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: visionPrompt },
+              { inlineData: { mimeType, data: cleanB64 } }
+            ]
+          }
+        ],
+        config: {
+          systemInstruction:
+            'You are a gym equipment recognition expert helping an accessible fitness app match a user machine photo to the exact demo loop and video tutorial. Return clean JSON matching the schema.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              matchedCatalogKey: {
+                type: Type.STRING,
+                description: 'Closest catalogKey from candidateMachines, or empty string if custom.'
+              },
+              machineName: {
+                type: Type.STRING,
+                description: 'Clear gym machine name, e.g. Seated Chest Press Machine.'
+              },
+              equipmentModality: {
+                type: Type.STRING,
+                enum: ['barbell', 'dumbbell', 'cable', 'machine', 'bodyweight', 'cardio_machine']
+              },
+              movementLoopKey: {
+                type: Type.STRING,
+                enum: ['push', 'pull', 'squat', 'isolation', 'cardio']
+              },
+              loadMode: {
+                type: Type.STRING,
+                enum: ['pin_stack', 'plate_2sides', 'cable_stack', 'bodyweight']
+              },
+              confidenceLabel: {
+                type: Type.STRING,
+                enum: ['High Match', 'Good Match', 'Best Guess']
+              },
+              setupCue: {
+                type: Type.STRING,
+                description: 'One short ELI12 setup tip under 20 words.'
+              }
+            },
+            required: [
+              'matchedCatalogKey',
+              'machineName',
+              'equipmentModality',
+              'movementLoopKey',
+              'loadMode',
+              'confidenceLabel',
+              'setupCue'
+            ]
+          }
+        }
+      });
+
+      let parsed = {};
+      try {
+        parsed = JSON.parse((response.text || '{}').trim());
+      } catch {
+        return res.status(502).json({
+          ok: false,
+          configured: true,
+          model: modelUsed,
+          error: 'We could not read that machine photo clearly. Pick your machine below with 1 tap.'
+        });
+      }
+
+      return res.status(200).json({
+        ok: true,
+        configured: true,
+        model: modelUsed,
+        match: {
+          matchedCatalogKey: String(parsed.matchedCatalogKey || '').trim(),
+          machineName: String(parsed.machineName || '').trim(),
+          equipmentModality: String(parsed.equipmentModality || 'machine').trim(),
+          movementLoopKey: String(parsed.movementLoopKey || 'push').trim(),
+          loadMode: String(parsed.loadMode || 'pin_stack').trim(),
+          confidenceLabel: String(parsed.confidenceLabel || 'Good Match').trim(),
+          setupCue: String(parsed.setupCue || '').trim()
+        }
+      });
+    }
+
+    // 5. Existing general prompt / multimodal vision / JSON generation endpoint
     const deprecatedModels = new Set([
       'gemini-1.5-flash',
       'gemini-1.5-pro',
