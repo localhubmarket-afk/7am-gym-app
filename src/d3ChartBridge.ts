@@ -630,6 +630,15 @@ import {
   syncTrainingSetRepsAcrossUnloggedPullups,
   verifySequentialSetPaletteWcagContrast
 } from './utils/visualHierarchyAndPullupBinding';
+import {
+  GYM_PREP_DRAWER_LABELS,
+  MOBILITY_DRILLS_DRAWER_LABELS,
+  WARMUP_SECTION_ORDER,
+  resolveGymPrepDrawerState,
+  resolveMobilityDrillsToggleSpec,
+  toggleGymPrepDrawerForDay,
+  verifyGymPrepLabelHasNoNumbers
+} from './utils/warmupZeroFrictionLayout';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -2438,5 +2447,12 @@ if (typeof window !== 'undefined') {
   window.resolveSequentialSetVisualSpec = resolveSequentialSetVisualSpec;
   window.syncTrainingSetRepsAcrossUnloggedPullups = syncTrainingSetRepsAcrossUnloggedPullups;
   window.verifySequentialSetPaletteWcagContrast = verifySequentialSetPaletteWcagContrast;
+  window.GYM_PREP_DRAWER_LABELS = GYM_PREP_DRAWER_LABELS;
+  window.MOBILITY_DRILLS_DRAWER_LABELS = MOBILITY_DRILLS_DRAWER_LABELS;
+  window.WARMUP_SECTION_ORDER = WARMUP_SECTION_ORDER;
+  window.resolveGymPrepDrawerState = resolveGymPrepDrawerState;
+  window.resolveMobilityDrillsToggleSpec = resolveMobilityDrillsToggleSpec;
+  window.toggleGymPrepDrawerForDay = toggleGymPrepDrawerForDay;
+  window.verifyGymPrepLabelHasNoNumbers = verifyGymPrepLabelHasNoNumbers;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

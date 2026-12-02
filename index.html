@@ -1407,30 +1407,34 @@
         <div id="gym-zone-b-setup-slot" class="space-y-2"></div>
       </section>
 
-      <!-- PHASE 2: ARRIVAL PHASE (Middle — Warm-Up Routine Card + Embedded Locker Checklist) -->
+      <!-- PHASE 2: ZERO-FRICTION PHYSICAL WARM-UP (Title -> Quick Tips -> Timer -> Drills Drawer -> Collapsed Gym Prep Drawer) -->
       <div id="warmup-card-container" data-testid="warmup-card-container" class="bg-slate-900 border-2 border-amber-400/60 rounded-2xl overflow-hidden shadow-sm">
-        <button type="button" id="toggle-warmup-btn" class="w-full min-h-[52px] px-3.5 py-3 flex items-center justify-between text-left hover:bg-slate-800/50 transition">
+        <button type="button" id="toggle-warmup-btn" aria-expanded="false" aria-controls="warmup-panel" class="w-full min-h-[52px] px-3.5 py-3 flex items-center justify-between text-left hover:bg-slate-800/50 transition">
           <div class="flex items-center gap-2.5 min-w-0">
             <span class="w-8 h-8 rounded-xl bg-amber-500/25 border border-amber-400/60 flex items-center justify-center text-amber-300 shrink-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
             </span>
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
-                <h2 class="text-xs sm:text-sm font-extrabold text-white" id="warmup-title">Dynamic Warm-Up (~10 Min)</h2>
-                <span class="rounded-md bg-amber-400 px-1.5 py-0.5 text-[0.625rem] font-extrabold text-slate-950 uppercase">STEP 1 · Warm-Up</span>
+                <h2 class="text-sm sm:text-base font-extrabold text-white" id="warmup-title">Dynamic Warm-Up (~10 Min)</h2>
+                <span class="text-[0.6875rem] font-extrabold text-amber-300 uppercase tracking-wide">Step 1 · Warm-Up</span>
               </div>
-              <p class="block text-[0.75rem] text-amber-200 font-semibold mt-0.5" id="warmup-subtitle">Tap to open full mobility drills &amp; warm-up sets</p>
             </div>
           </div>
-          <span id="warmup-chevron" class="text-amber-300 text-xs font-extrabold transition-transform shrink-0 ml-2">▼</span>
+          <span id="warmup-chevron" class="text-amber-300 text-xs font-extrabold transition-transform shrink-0 ml-2" aria-hidden="true">▼</span>
         </button>
 
-        <!-- Embedded Arrival & Locker Checklist Directly Inside Warm-Up Block -->
-        <div id="warmup-locker-checklist-slot" data-testid="warmup-locker-checklist-slot" class="px-3.5 py-3 bg-slate-950/80 border-t border-slate-800 space-y-2">
-          <!-- Populated dynamically by JS with Locker Pin/Photo button + Arrival Checklist items -->
+        <!-- 1. ELEVATED PHYSICAL WARM-UP: Permanently Visible Quick Warm-Up Tips (Zero Taps) -->
+        <div id="warmup-quick-tips-strip" data-testid="warmup-quick-tips-strip" class="warmup-prominent-tips-strip px-3.5 py-3 space-y-1.5">
+          <div class="text-[0.75rem] font-extrabold uppercase tracking-wider">Quick Warm-Up Tips (Do First)</div>
+          <ul id="warmup-quick-tips-list" class="list-disc pl-4 space-y-1 text-xs font-semibold leading-relaxed">
+            <li>Loosen joints first: 10 arm circles + 12 band pull-aparts.</li>
+            <li>Wake up your muscles before loading heavy plates.</li>
+            <li>Ramp your first lift: 50% × 8 reps → 70% × 4 reps → 90% × 2 reps.</li>
+          </ul>
         </div>
 
-        <!-- Device-Clock-Synced Warm-Up Timer + Next Exercise Preview Directly Below Timer -->
+        <!-- 2. WARM-UP TIMER PROMINENCE: Directly Below Quick Warm-Up Tips -->
         <div id="warmup-clock-timer-panel" data-testid="warmup-clock-timer-panel" class="px-3.5 py-3 bg-slate-950/90 border-t border-slate-800 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="min-w-0">
@@ -1459,17 +1463,43 @@
           </div>
         </div>
 
-        <!-- Permanently Visible Warm-Up Quick Tips Strip -->
-        <div id="warmup-quick-tips-strip" data-testid="warmup-quick-tips-strip" class="warmup-prominent-tips-strip px-3.5 py-2.5 space-y-1">
-          <div class="text-[0.6875rem] font-extrabold uppercase tracking-wider">Quick Warm-Up Tips (Do First)</div>
-          <ul id="warmup-quick-tips-list" class="list-disc pl-4 space-y-0.5 text-xs font-semibold leading-snug">
-            <li>Loosen joints first: 10 arm circles + 12 band pull-aparts.</li>
-            <li>Wake up your muscles before loading heavy plates.</li>
-            <li>Ramp your first lift: 50% × 8 reps → 70% × 4 reps → 90% × 2 reps.</li>
-          </ul>
+        <!-- 3A. FULL MOBILITY DRILLS & WARM-UP SETS DRAWER (Dedicated Toggle Below Timer) -->
+        <div class="px-3.5 pt-2.5 pb-1.5 bg-slate-950/75 border-t border-slate-800/80 space-y-2">
+          <button
+            type="button"
+            id="warmup-drills-drawer-toggle"
+            data-testid="warmup-drills-drawer-toggle"
+            aria-expanded="false"
+            aria-controls="warmup-panel"
+            class="warmup-drills-drawer-btn w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-bold"
+          >
+            <span class="min-w-0">
+              <span id="warmup-drills-toggle-label" class="block">Show full mobility drills &amp; warm-up sets</span>
+              <span id="warmup-drills-pullup-note" class="hidden block text-[0.6875rem] font-semibold text-amber-300 mt-0.5">Includes pull-up shoulder prep</span>
+            </span>
+            <span id="warmup-drills-toggle-chevron" class="text-xs font-extrabold shrink-0" aria-hidden="true">▼</span>
+          </button>
         </div>
-        <div id="warmup-panel" class="hidden px-4 pb-4 pt-1 border-t border-slate-800/80 space-y-3">
+        <div id="warmup-panel" class="hidden px-3.5 pb-3.5 pt-2 bg-slate-950/75 space-y-3">
           <!-- Populated by JS -->
+        </div>
+
+        <!-- 3B. DEMOTED ADMINISTRATIVE TASKS: Arrival & Locker Checklist (Collapsed by Default Below Timer) -->
+        <div id="warmup-locker-checklist-slot" data-testid="warmup-locker-checklist-slot" class="px-3.5 pb-3 pt-1.5 bg-slate-950/75 space-y-2">
+          <button
+            type="button"
+            id="gym-prep-drawer-toggle-btn"
+            data-testid="gym-prep-drawer-toggle-btn"
+            aria-expanded="false"
+            aria-controls="gym-prep-drawer-body"
+            class="gym-prep-drawer-toggle-btn w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold"
+          >
+            <span id="gym-prep-drawer-toggle-label">Tap to show gym prep checklist</span>
+            <span id="gym-prep-drawer-chevron" class="text-xs font-bold shrink-0" aria-hidden="true">▼</span>
+          </button>
+          <div id="gym-prep-drawer-body" data-testid="gym-prep-drawer-body" class="hidden gym-prep-drawer-body rounded-xl p-3 space-y-2.5">
+            <!-- Populated dynamically by JS with Locker Pin/Photo button + Arrival Checklist items -->
+          </div>
         </div>
       </div>
 
@@ -16949,9 +16979,13 @@
 
     function renderWarmupCard(dayObj) {
       const titleEl = document.getElementById('warmup-title');
-      const subEl = document.getElementById('warmup-subtitle');
       const panelEl = document.getElementById('warmup-panel');
       const chevEl = document.getElementById('warmup-chevron');
+      const headerToggleBtn = document.getElementById('toggle-warmup-btn');
+      const drillsToggleBtn = document.getElementById('warmup-drills-drawer-toggle');
+      const drillsToggleLabelEl = document.getElementById('warmup-drills-toggle-label');
+      const drillsToggleChevEl = document.getElementById('warmup-drills-toggle-chevron');
+      const drillsPullupNoteEl = document.getElementById('warmup-drills-pullup-note');
       if (!panelEl) return;
 
       if (!state.warmupLogs || typeof state.warmupLogs !== 'object') state.warmupLogs = {};
@@ -16963,7 +16997,7 @@
       const compStatus = typeof getDayCompletionStatus === 'function' ? getDayCompletionStatus(week, dayIdx) : { doneSets: 0 };
       const completedSetsToday = compStatus ? compStatus.doneSets : 0;
 
-      // Aggressive Progressive Disclosure: Warm-Up accordion ALWAYS defaults CLOSED on page load
+      // Aggressive Progressive Disclosure: Warm-Up drills drawer ALWAYS defaults CLOSED on page load
       const closedPref = state.warmupClosedByDay[dayKey];
       const isWarmupOpen = closedPref === 'forced_open';
       if (isWarmupOpen) {
@@ -16973,6 +17007,7 @@
         panelEl.classList.add('hidden');
         if (chevEl) chevEl.textContent = '▼';
       }
+      if (headerToggleBtn) headerToggleBtn.setAttribute('aria-expanded', isWarmupOpen ? 'true' : 'false');
 
       const hasPullupsInGlobalWarmup = Boolean(
         !dayAssignment.isRestDay &&
@@ -17036,8 +17071,30 @@
       if (titleEl) {
         titleEl.textContent = `${curStart12} ${adaptedWarmup.titleLabel}`;
       }
-      if (subEl) {
-        subEl.textContent = `${doneWarmupChecks}/${totalWarmupChecks} checked${adaptedWarmup.includesPullupPrepOnLowerDay ? ' • Includes Pull-Up Shoulder Prep' : ''} • Tap to open checklist`;
+      const drillsToggleSpec = typeof window.resolveMobilityDrillsToggleSpec === 'function'
+        ? window.resolveMobilityDrillsToggleSpec({
+            isOpen: isWarmupOpen,
+            includesPullupPrepOnLowerDay: Boolean(adaptedWarmup.includesPullupPrepOnLowerDay)
+          })
+        : {
+            isOpen: isWarmupOpen,
+            toggleLabel: isWarmupOpen
+              ? 'Hide full mobility drills & warm-up sets'
+              : 'Show full mobility drills & warm-up sets',
+            chevron: isWarmupOpen ? '▲' : '▼',
+            ariaExpanded: isWarmupOpen ? 'true' : 'false',
+            helperNote: adaptedWarmup.includesPullupPrepOnLowerDay ? 'Includes pull-up shoulder prep' : ''
+          };
+      if (drillsToggleBtn) drillsToggleBtn.setAttribute('aria-expanded', drillsToggleSpec.ariaExpanded);
+      if (drillsToggleLabelEl) drillsToggleLabelEl.textContent = drillsToggleSpec.toggleLabel;
+      if (drillsToggleChevEl) drillsToggleChevEl.textContent = drillsToggleSpec.chevron;
+      if (drillsPullupNoteEl) {
+        if (drillsToggleSpec.helperNote) {
+          drillsPullupNoteEl.textContent = drillsToggleSpec.helperNote;
+          drillsPullupNoteEl.classList.remove('hidden');
+        } else {
+          drillsPullupNoteEl.classList.add('hidden');
+        }
       }
       const quickTipsListEl = document.getElementById('warmup-quick-tips-list');
       if (quickTipsListEl) {
@@ -17129,9 +17186,9 @@
               const p2Key = `w${week}_d${dayIdx}_warmup_${ps.id}`;
               const isP2Done = Boolean(state.warmupLogs[p2Key]);
               return `
-                <label class="warmup-ramp-row min-h-[48px] rounded-xl p-2.5 flex items-center justify-between gap-2.5 border border-amber-500/40 border-l-4 border-l-amber-400 cursor-pointer select-none transition ${
+                <label class="warmup-ramp-row min-h-[48px] rounded-xl p-2.5 flex items-center justify-between gap-2.5 border-2 border-amber-400/50 cursor-pointer select-none transition ${
                   isP2Done
-                    ? 'bg-emerald-950/30 border-emerald-400/50'
+                    ? 'bg-emerald-950/30 border-emerald-400/60'
                     : 'bg-amber-950/20'
                 }">
                   <span class="flex items-center gap-3 min-w-0">
@@ -18859,7 +18916,7 @@
           }
         }
 
-        // PHASE 2: Embedded Locker Checklist Inside Warm-Up Block
+        // PHASE 2 (DEMOTED): Collapsed-by-Default Gym Prep (Arrival & Locker) Drawer Below Warm-Up Timer
         const warmupLockerSlot = document.getElementById('warmup-locker-checklist-slot');
         if (warmupLockerSlot) {
           const lockerPillText = formatLockerPillLabelInline(state.gymLocker);
@@ -18868,6 +18925,19 @@
           if (!state.arrivalChecklistByDay || typeof state.arrivalChecklistByDay !== 'object') {
             state.arrivalChecklistByDay = {};
           }
+          if (!window.__gymPrepDrawerOpenByDay || typeof window.__gymPrepDrawerOpenByDay !== 'object') {
+            window.__gymPrepDrawerOpenByDay = {};
+          }
+          const gymPrepDrawerSpec = typeof window.resolveGymPrepDrawerState === 'function'
+            ? window.resolveGymPrepDrawerState(window.__gymPrepDrawerOpenByDay, arrivalDayKey)
+            : {
+                isOpen: Boolean(window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true),
+                toggleLabel: window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true
+                  ? 'Tap to hide gym prep checklist'
+                  : 'Tap to show gym prep checklist',
+                chevron: window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true ? '▲' : '▼',
+                ariaExpanded: window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true ? 'true' : 'false'
+              };
           const arrivalItems = Array.isArray(window.ARRIVAL_LOCKER_CHECKLIST_ITEMS)
             ? window.ARRIVAL_LOCKER_CHECKLIST_ITEMS
             : [
@@ -18876,39 +18946,86 @@
                 { id: 'headphones_towel', label: 'Headphones & Towel Ready', shortLabel: 'Headphones & Towel' }
               ];
           warmupLockerSlot.innerHTML = `
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-amber-300">Arrival &amp; Locker Checklist</span>
-              <button
-                type="button"
-                id="banner-gym-locker-btn"
-                class="min-h-[48px] min-w-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center text-center ${
-                  hasLockerSaved
-                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/65 shadow-sm'
-                    : 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-slate-600'
-                }"
-                title="Save your gym locker number or snap a quick photo"
-              >
-                ${lockerPillText}
-              </button>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="group" aria-label="Gym arrival and locker readiness checklist">
-              ${arrivalItems.map(item => {
-                const checkKey = `${arrivalDayKey}_${item.id}`;
-                const isChecked = Boolean(state.arrivalChecklistByDay[checkKey]);
-                return `
-                  <button
-                    type="button"
-                    data-arrival-check-key="${checkKey}"
-                    aria-pressed="${isChecked ? 'true' : 'false'}"
-                    class="arrival-locker-chip w-full min-h-[48px] min-w-[48px] px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition inline-flex items-center justify-start gap-2"
-                  >
-                    <span aria-hidden="true">${isChecked ? '✓' : '○'}</span>
-                    <span>${item.shortLabel}</span>
-                  </button>
-                `;
-              }).join('')}
+            <button
+              type="button"
+              id="gym-prep-drawer-toggle-btn"
+              data-testid="gym-prep-drawer-toggle-btn"
+              aria-expanded="${gymPrepDrawerSpec.ariaExpanded}"
+              aria-controls="gym-prep-drawer-body"
+              class="gym-prep-drawer-toggle-btn w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold"
+            >
+              <span id="gym-prep-drawer-toggle-label">${gymPrepDrawerSpec.toggleLabel}</span>
+              <span id="gym-prep-drawer-chevron" class="text-xs font-bold shrink-0" aria-hidden="true">${gymPrepDrawerSpec.chevron}</span>
+            </button>
+            <div
+              id="gym-prep-drawer-body"
+              data-testid="gym-prep-drawer-body"
+              class="${gymPrepDrawerSpec.isOpen ? '' : 'hidden '}gym-prep-drawer-body rounded-xl p-3 space-y-2.5"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-amber-300">Arrival &amp; Locker Checklist</span>
+                <button
+                  type="button"
+                  id="banner-gym-locker-btn"
+                  class="min-h-[48px] min-w-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center text-center ${
+                    hasLockerSaved
+                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/65 shadow-sm'
+                      : 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-slate-600'
+                  }"
+                  title="Save your gym locker number or snap a quick photo"
+                >
+                  ${lockerPillText}
+                </button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="group" aria-label="Gym arrival and locker readiness checklist">
+                ${arrivalItems.map(item => {
+                  const checkKey = `${arrivalDayKey}_${item.id}`;
+                  const isChecked = Boolean(state.arrivalChecklistByDay[checkKey]);
+                  return `
+                    <button
+                      type="button"
+                      data-arrival-check-key="${checkKey}"
+                      aria-pressed="${isChecked ? 'true' : 'false'}"
+                      class="arrival-locker-chip w-full min-h-[48px] min-w-[48px] px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition inline-flex items-center justify-start gap-2"
+                    >
+                      <span aria-hidden="true">${isChecked ? '✓' : '○'}</span>
+                      <span>${item.shortLabel}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
             </div>
           `;
+          const prepToggleBtn = document.getElementById('gym-prep-drawer-toggle-btn');
+          const prepDrawerBody = document.getElementById('gym-prep-drawer-body');
+          const prepToggleLabel = document.getElementById('gym-prep-drawer-toggle-label');
+          const prepChevron = document.getElementById('gym-prep-drawer-chevron');
+          if (prepToggleBtn && prepDrawerBody) {
+            prepToggleBtn.addEventListener('click', () => {
+              const nextSpec = typeof window.toggleGymPrepDrawerForDay === 'function'
+                ? window.toggleGymPrepDrawerForDay(window.__gymPrepDrawerOpenByDay, arrivalDayKey)
+                : (() => {
+                    const nextOpen = !(window.__gymPrepDrawerOpenByDay[arrivalDayKey] === true);
+                    const nextMap = { ...window.__gymPrepDrawerOpenByDay, [arrivalDayKey]: nextOpen };
+                    return {
+                      nextMap,
+                      isOpen: nextOpen,
+                      toggleLabel: nextOpen ? 'Tap to hide gym prep checklist' : 'Tap to show gym prep checklist',
+                      chevron: nextOpen ? '▲' : '▼',
+                      ariaExpanded: nextOpen ? 'true' : 'false'
+                    };
+                  })();
+              window.__gymPrepDrawerOpenByDay = nextSpec.nextMap;
+              prepToggleBtn.setAttribute('aria-expanded', nextSpec.ariaExpanded);
+              if (prepToggleLabel) prepToggleLabel.textContent = nextSpec.toggleLabel;
+              if (prepChevron) prepChevron.textContent = nextSpec.chevron;
+              if (nextSpec.isOpen) {
+                prepDrawerBody.classList.remove('hidden');
+              } else {
+                prepDrawerBody.classList.add('hidden');
+              }
+            });
+          }
           warmupLockerSlot.querySelectorAll('.arrival-locker-chip').forEach(btn => {
             btn.addEventListener('click', () => {
               const key = btn.getAttribute('data-arrival-check-key') || '';
@@ -18919,6 +19036,8 @@
               } else {
                 state.arrivalChecklistByDay[key] = !Boolean(state.arrivalChecklistByDay[key]);
               }
+              // Keep gym prep drawer open while user is actively tapping items inside it
+              window.__gymPrepDrawerOpenByDay[arrivalDayKey] = true;
               saveState();
               renderWorkoutView();
             });
@@ -33353,10 +33472,15 @@
         showToast('Cable Abdominal Crunch set to All 5 Lifting Days (Days 1–5)!');
       });
 
-      // Warmup Accordion Toggle
-      document.getElementById('toggle-warmup-btn').addEventListener('click', () => {
+      // Warmup Mobility Drills Drawer Toggle (wired to both dedicated toggle below timer & main header fallback)
+      const toggleWarmupDrillsPanel = () => {
         const panel = document.getElementById('warmup-panel');
         const chev = document.getElementById('warmup-chevron');
+        const headerBtn = document.getElementById('toggle-warmup-btn');
+        const drillsBtn = document.getElementById('warmup-drills-drawer-toggle');
+        const drillsLabel = document.getElementById('warmup-drills-toggle-label');
+        const drillsChev = document.getElementById('warmup-drills-toggle-chevron');
+        if (!panel) return;
         const isHidden = panel.classList.contains('hidden');
         const week = state.selectedWeek || state.currentWeek || 1;
         const dayIdx = state.selectedDayIndex || 0;
@@ -33364,17 +33488,32 @@
         if (!state.warmupClosedByDay || typeof state.warmupClosedByDay !== 'object') {
           state.warmupClosedByDay = {};
         }
-        if (isHidden) {
+        const nextOpen = isHidden;
+        if (nextOpen) {
           panel.classList.remove('hidden');
-          chev.textContent = '▲';
           state.warmupClosedByDay[dayKey] = 'forced_open';
         } else {
           panel.classList.add('hidden');
-          chev.textContent = '▼';
           state.warmupClosedByDay[dayKey] = true;
         }
+        const spec = typeof window.resolveMobilityDrillsToggleSpec === 'function'
+          ? window.resolveMobilityDrillsToggleSpec({ isOpen: nextOpen })
+          : {
+              toggleLabel: nextOpen ? 'Hide full mobility drills & warm-up sets' : 'Show full mobility drills & warm-up sets',
+              chevron: nextOpen ? '▲' : '▼',
+              ariaExpanded: nextOpen ? 'true' : 'false'
+            };
+        if (chev) chev.textContent = spec.chevron;
+        if (headerBtn) headerBtn.setAttribute('aria-expanded', spec.ariaExpanded);
+        if (drillsBtn) drillsBtn.setAttribute('aria-expanded', spec.ariaExpanded);
+        if (drillsLabel) drillsLabel.textContent = spec.toggleLabel;
+        if (drillsChev) drillsChev.textContent = spec.chevron;
         saveState();
-      });
+      };
+      const toggleWarmupHeaderEl = document.getElementById('toggle-warmup-btn');
+      if (toggleWarmupHeaderEl) toggleWarmupHeaderEl.addEventListener('click', toggleWarmupDrillsPanel);
+      const warmupDrillsDrawerBtnEl = document.getElementById('warmup-drills-drawer-toggle');
+      if (warmupDrillsDrawerBtnEl) warmupDrillsDrawerBtnEl.addEventListener('click', toggleWarmupDrillsPanel);
 
       // Smart Gym Shoe Tracker Accordion & Controls
       const toggleShoeBtn = document.getElementById('toggle-shoe-tracker-btn');

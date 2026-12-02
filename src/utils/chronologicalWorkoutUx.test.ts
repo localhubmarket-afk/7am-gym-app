@@ -69,8 +69,9 @@ describe('Strict 3-Phase Chronological DOM Architecture in index.html', () => {
     const microStartPos = html.indexOf('id="micro-start-slot"');
     const zoneBSetupPos = html.indexOf('id="gym-zone-b-setup-slot"');
     const warmupPos = html.indexOf('id="warmup-card-container"');
-    const lockerInsideWarmupPos = html.indexOf('id="warmup-locker-checklist-slot"');
+    const quickTipsPos = html.indexOf('id="warmup-quick-tips-strip"');
     const warmupTimerPos = html.indexOf('id="warmup-clock-timer-panel"');
+    const lockerInsideWarmupPos = html.indexOf('id="warmup-locker-checklist-slot"');
     const activeDayPos = html.indexOf('id="active-day-workout-container"');
     const dayBannerPos = html.indexOf('id="day-banner"');
     const zoneCWaterPos = html.indexOf('id="gym-zone-c-tracker-slot"');
@@ -85,8 +86,9 @@ describe('Strict 3-Phase Chronological DOM Architecture in index.html', () => {
     assert.ok(zoneBSetupPos > microStartPos);
     assert.ok(zoneBSetupPos < warmupPos, 'Phase 1 Day Management must precede Warm-Up');
 
-    // Phase 2 Middle: Warm-Up with Locker Checklist embedded directly inside it
-    assert.ok(lockerInsideWarmupPos > warmupPos && lockerInsideWarmupPos < warmupTimerPos, 'Locker checklist must be embedded directly inside Warm-Up card');
+    // Phase 2 Middle: Warm-Up with Quick Tips -> Warm-Up Timer -> Collapsed Arrival & Locker Drawer
+    assert.ok(quickTipsPos > warmupPos && quickTipsPos < warmupTimerPos, 'Quick Warm-Up Tips must sit directly below Warm-Up title and above Warm-Up Timer');
+    assert.ok(lockerInsideWarmupPos > warmupTimerPos && lockerInsideWarmupPos < activeDayPos, 'Arrival & Locker Checklist drawer must sit below Warm-Up Timer inside Warm-Up card before Phase 3');
     assert.ok(warmupPos < activeDayPos, 'Warm-Up must precede Active Day Container');
 
     // Phase 3 Active Day Container: Day Header -> Water Tracker -> Exercise #1 Pull-Ups -> Exercises #2+
