@@ -200,7 +200,7 @@ function inferPatternLabel(haystack: string, isCardio: boolean, isTimedHold: boo
   if (/\b(squat|deadlift|rdl|lunge|leg[\s_-]*press|leg[\s_-]*curl|leg[\s_-]*extension|glute|hip[\s_-]*thrust|bulgarian|abduction)\b/i.test(haystack)) {
     return 'Lower Body';
   }
-  if (/\b(curl|tricep|pushdown|pressdown|skullcrusher|hammer)\b/i.test(haystack)) {
+  if (/\b(curls?|triceps?|pushdowns?|pressdowns?|skullcrushers?|hammer)\b/i.test(haystack)) {
     return 'Arms';
   }
   if (/\b(row|pulldown|pull[\s_-]*up|chin[\s_-]*up|lat|back|shrug)\b/i.test(haystack)) {
@@ -248,7 +248,7 @@ export function resolveExerciseVisualProfile(
     familyLabel = /\b(cable|pulldown|pushdown|pressdown|rope|pulley|face[\s_-]*pulls?)\b/i.test(haystack)
       ? 'Cable Stack'
       : 'Machine';
-  } else if (/\b(dumbbell|db\b|kettlebell|kb\b)\b/i.test(haystack)) {
+  } else if (/\b(dumbbells?|db\b|kettlebells?|kb\b)\b/i.test(haystack)) {
     family = 'dumbbell';
     familyLabel = 'Dumbbell';
   } else if (
@@ -269,11 +269,14 @@ export function resolveExerciseVisualProfile(
   }
 
   const patternLabel = inferPatternLabel(nameHaystack, isCardio, isTimedHold);
+  const isPureIsolationMove = /\b(curls?|pushdowns?|pressdowns?|skullcrushers?|lateral[\s_-]*raises?|face[\s_-]*pulls?|fly(?:e|es|s)?|calf[\s_-]*raises?|leg[\s_-]*extensions?)\b/i.test(
+    nameHaystack
+  );
   const mechanicsLabel = isCardio
     ? 'Aerobic'
     : isTimedHold
       ? 'Isometric'
-      : isCompoundOrLowerExercise(haystack)
+      : !isPureIsolationMove && isCompoundOrLowerExercise(haystack)
         ? 'Compound'
         : 'Isolation';
 

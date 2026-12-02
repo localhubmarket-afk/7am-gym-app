@@ -620,6 +620,16 @@ import {
   resolveStrictDualMediaHierarchy,
   verifyDualMediaWcagAndEli12
 } from './utils/dualMediaAndMachineMatching';
+import {
+  SEQUENTIAL_SET_COLOR_PALETTE,
+  buildSameFamilyDividerHtml,
+  evaluateConsecutiveCardSeparation,
+  isTrainingSetPullupSession,
+  resolveBoundPullupSetReps,
+  resolveSequentialSetVisualSpec,
+  syncTrainingSetRepsAcrossUnloggedPullups,
+  verifySequentialSetPaletteWcagContrast
+} from './utils/visualHierarchyAndPullupBinding';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -2420,5 +2430,13 @@ if (typeof window !== 'undefined') {
   window.resolveGlobalFavoriteVideoUrl = resolveGlobalFavoriteVideoUrl;
   window.resolveStrictDualMediaHierarchy = resolveStrictDualMediaHierarchy;
   window.verifyDualMediaWcagAndEli12 = verifyDualMediaWcagAndEli12;
+  window.SEQUENTIAL_SET_COLOR_PALETTE = SEQUENTIAL_SET_COLOR_PALETTE;
+  window.buildSameFamilyDividerHtml = buildSameFamilyDividerHtml;
+  window.evaluateConsecutiveCardSeparation = evaluateConsecutiveCardSeparation;
+  window.isTrainingSetPullupSession = isTrainingSetPullupSession;
+  window.resolveBoundPullupSetReps = resolveBoundPullupSetReps;
+  window.resolveSequentialSetVisualSpec = resolveSequentialSetVisualSpec;
+  window.syncTrainingSetRepsAcrossUnloggedPullups = syncTrainingSetRepsAcrossUnloggedPullups;
+  window.verifySequentialSetPaletteWcagContrast = verifySequentialSetPaletteWcagContrast;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

@@ -971,14 +971,15 @@
     }
     .workout-set-tier {
       border-width: 2px !important;
-      border-left-width: 6px !important;
       border-style: solid !important;
       border-radius: 0.875rem;
     }
     .workout-set-tier-1 { background-color: #0C243E !important; border-color: #38BDF8 !important; }
-    .workout-set-tier-2 { background-color: #231542 !important; border-color: #C084FC !important; }
+    .workout-set-tier-2 { background-color: #191D42 !important; border-color: #818CF8 !important; }
     .workout-set-tier-3 { background-color: #362107 !important; border-color: #FBBF24 !important; }
-    .workout-set-tier-4plus { background-color: #0A2E2E !important; border-color: #2DD4BF !important; }
+    .workout-set-tier-4, .workout-set-tier-4plus { background-color: #0A2E2E !important; border-color: #2DD4BF !important; }
+    .workout-set-tier-5 { background-color: #0E2247 !important; border-color: #60A5FA !important; }
+    .workout-set-tier-6 { background-color: #241542 !important; border-color: #C084FC !important; }
     .workout-set-tier-done { background-color: #062E22 !important; border-color: #34D399 !important; }
     .workout-set-tier-skipped { background-color: #1F2937 !important; border-color: #9CA3AF !important; }
     .rest-day-sanctuary-shell {
@@ -13189,15 +13190,66 @@
         reps: dataObj.reps !== undefined ? dataObj.reps : (prevW.reps !== undefined && prevW.reps !== '' ? prevW.reps : (prevU.reps || '')),
         done: dataObj.done !== undefined ? !!dataObj.done : !!(prevW.done || prevU.done),
         skipped: dataObj.skipped !== undefined ? !!dataObj.skipped : !!(prevW.skipped || prevU.skipped),
+        manualRepOverride: dataObj.manualRepOverride !== undefined ? !!dataObj.manualRepOverride : !!(prevW.manualRepOverride || prevU.manualRepOverride),
         unit: dataObj.unit || prevW.unit || getExerciseUnit(mapInfo.exId)
       };
 
       state.workoutLogs[wKey] = Object.assign({}, prevW, merged);
       if (w === 1) {
         state.workoutLogs[`${mapInfo.dayIdx}_${mapInfo.exId}_${setIdx}`] = Object.assign({}, state.workoutLogs[wKey]);
-        state.pullupLogs[uLegacyKey] = { reps: merged.reps, done: merged.done, skipped: merged.skipped, weight: merged.weight };
+        state.pullupLogs[uLegacyKey] = { reps: merged.reps, done: merged.done, skipped: merged.skipped, manualRepOverride: merged.manualRepOverride, weight: merged.weight };
       }
-      state.pullupLogs[uWeekKey] = { reps: merged.reps, done: merged.done, skipped: merged.skipped, weight: merged.weight };
+      state.pullupLogs[uWeekKey] = { reps: merged.reps, done: merged.done, skipped: merged.skipped, manualRepOverride: merged.manualRepOverride, weight: merged.weight };
+      state.pullUpLogs = state.pullupLogs;
+    }
+
+    function syncAllUnloggedPullupTrainingSets(newTargetReps) {
+      const safeWeek = state.currentWeek || 1;
+      if (!state.workoutLogs || typeof state.workoutLogs !== 'object') state.workoutLogs = {};
+      if (!state.pullupLogs || typeof state.pullupLogs !== 'object') state.pullupLogs = {};
+      const day5Spec = typeof getEffectiveDay5PullupSpec === 'function' ? getEffectiveDay5PullupSpec(safeWeek) : null;
+      const day5SessionNum = day5Spec && day5Spec.optionSpec ? day5Spec.optionSpec.sessionNum : 0;
+      const sessionCalMap = typeof getPullupSessionCalendarDayMap === 'function' ? getPullupSessionCalendarDayMap(safeWeek) : {};
+
+      const trainingSessions = [];
+      for (const dayNum of [3, 4, 5]) {
+        const isTrainingDay = typeof window.isTrainingSetPullupSession === 'function'
+          ? window.isTrainingSetPullupSession({ dayNum, day5SelectedSessionNum: day5SessionNum })
+          : (dayNum === 3 || dayNum === 4 || (dayNum === 5 && (day5SessionNum === 3 || day5SessionNum === 4)));
+        if (!isTrainingDay) continue;
+        const mapInfo = PULLUP_DAY_TO_EX_ID[dayNum];
+        if (!mapInfo) continue;
+        const dSpec = dayNum === 5 ? day5Spec : PULLUP_DAYS_DATA.find(item => item.dayNum === dayNum);
+        const baseSets = dSpec && dSpec.setsCount ? dSpec.setsCount : (dayNum === 3 ? 9 : 5);
+        const effSets = typeof getEffectivePullupSetsCount === 'function'
+          ? getEffectivePullupSetsCount(safeWeek, dayNum, baseSets)
+          : baseSets;
+        trainingSessions.push({
+          dayNum,
+          dayIdx: sessionCalMap[dayNum] !== undefined ? sessionCalMap[dayNum] : mapInfo.dayIdx,
+          exId: mapInfo.exId,
+          setsCount: effSets
+        });
+      }
+
+      if (typeof window.syncTrainingSetRepsAcrossUnloggedPullups === 'function') {
+        window.syncTrainingSetRepsAcrossUnloggedPullups({
+          week: safeWeek,
+          trainingSetReps: newTargetReps,
+          workoutLogs: state.workoutLogs,
+          pullupLogs: state.pullupLogs,
+          trainingSessions
+        });
+      } else {
+        const targetStr = String(Math.max(1, Math.min(30, parseInt(newTargetReps, 10) || 3)));
+        trainingSessions.forEach(sess => {
+          for (let s = 1; s <= sess.setsCount; s++) {
+            const cur = getLogEntry(safeWeek, sess.dayIdx, sess.exId, s);
+            if (cur && (cur.done || cur.skipped)) continue;
+            syncPullupStateBothWays(safeWeek, sess.dayNum, s, { reps: targetStr, done: false, manualRepOverride: false });
+          }
+        });
+      }
       state.pullUpLogs = state.pullupLogs;
     }
 
@@ -15340,6 +15392,8 @@
             weight: (wEntry && wEntry.weight !== undefined && wEntry.weight !== '') ? wEntry.weight : ((uEntry && uEntry.weight) || '0'),
             reps: (wEntry && wEntry.reps !== undefined && wEntry.reps !== '') ? wEntry.reps : ((uEntry && uEntry.reps) || ''),
             done: !!(wEntry ? wEntry.done : (uEntry && uEntry.done)),
+            skipped: !!(wEntry ? wEntry.skipped : (uEntry && uEntry.skipped)),
+            manualRepOverride: !!(wEntry ? wEntry.manualRepOverride : (uEntry && uEntry.manualRepOverride)),
             unit: (wEntry && wEntry.unit) || getExerciseUnit(exId)
           };
         }
@@ -19353,6 +19407,12 @@
         bodyweight: [],
         cardio: []
       };
+      const prevFamilyByCategory = {
+        pullUpsLead: null,
+        weightlifting: null,
+        bodyweight: null,
+        cardio: null
+      };
 
       const exerciseCardsHtml = orderedExercisesToday.map((ex, exOrder) => {
         const exDisplayCategory = classifyExerciseCategoryInline(ex);
@@ -19655,24 +19715,16 @@
             setsHtml += getDay3PullupGripDividerHtml(s);
           }
 
-          const setTierClass = isDone
-            ? 'workout-set-tier workout-set-tier-done'
-            : (isSkippedSet
-                ? 'workout-set-tier workout-set-tier-skipped'
-                : (s === 1
-                    ? 'workout-set-tier workout-set-tier-1'
-                    : (s === 2
-                        ? 'workout-set-tier workout-set-tier-2'
-                        : (s === 3 ? 'workout-set-tier workout-set-tier-3' : 'workout-set-tier workout-set-tier-4plus'))));
-          const setBadgeClass = isDone
-            ? 'workout-set-badge workout-set-badge-done'
-            : (isSkippedSet
-                ? 'workout-set-badge workout-set-badge-skipped'
-                : (s === 1
-                    ? 'workout-set-badge workout-set-badge-1'
-                    : (s === 2
-                        ? 'workout-set-badge workout-set-badge-2'
-                        : (s === 3 ? 'workout-set-badge workout-set-badge-3' : 'workout-set-badge workout-set-badge-4plus'))));
+          const seqSetVisual = typeof window.resolveSequentialSetVisualSpec === 'function'
+            ? window.resolveSequentialSetVisualSpec({ setIndex: s, isDone, isSkipped: isSkippedSet })
+            : (() => {
+                if (isDone) return { tierClass: 'workout-set-tier workout-set-tier-done', badgeClass: 'workout-set-badge workout-set-badge-done' };
+                if (isSkippedSet) return { tierClass: 'workout-set-tier workout-set-tier-skipped', badgeClass: 'workout-set-badge workout-set-badge-skipped' };
+                const slot = ((Math.max(1, s) - 1) % 6) + 1;
+                return { tierClass: `workout-set-tier workout-set-tier-${slot}`, badgeClass: `workout-set-badge workout-set-badge-${slot}` };
+              })();
+          const setTierClass = seqSetVisual.tierClass;
+          const setBadgeClass = seqSetVisual.badgeClass;
 
           const isUnilateralEx = typeof window.isUnilateralExercise === 'function' ? window.isUnilateralExercise(ex) : false;
           const isLeftSideDone = Boolean(isUnilateralEx && state.unilateralLeftDoneByKey && state.unilateralLeftDoneByKey[logKey]);
@@ -20255,8 +20307,33 @@
           ? window.getMovementFamilyIconSvg(visualProfile.iconKey)
           : getEquipmentSvg(meta.equipType);
 
+        const targetCategoryKey = isPullUpsLeadEx
+          ? 'pullUpsLead'
+          : (categorizedExerciseCards[exDisplayCategory] ? exDisplayCategory : 'weightlifting');
+        const currentFamilyKey = visualProfile ? visualProfile.family : 'strength';
+        const prevFamilyInCategory = prevFamilyByCategory[targetCategoryKey];
+        const cardSeparationSpec = typeof window.evaluateConsecutiveCardSeparation === 'function'
+          ? window.evaluateConsecutiveCardSeparation({
+              prevFamily: prevFamilyInCategory,
+              currentFamily: currentFamilyKey,
+              familyLabel: visualProfile ? visualProfile.familyLabel : ''
+            })
+          : {
+              isSameFamilyAsPrev: Boolean(prevFamilyInCategory && currentFamilyKey && prevFamilyInCategory === currentFamilyKey),
+              cardExtraClass: (prevFamilyInCategory && currentFamilyKey && prevFamilyInCategory === currentFamilyKey) ? 'ex-card-same-family-next' : '',
+              showSubtleDivider: Boolean(prevFamilyInCategory && currentFamilyKey && prevFamilyInCategory === currentFamilyKey),
+              dataSameFamilyAttr: (prevFamilyInCategory && currentFamilyKey && prevFamilyInCategory === currentFamilyKey) ? 'true' : 'false'
+            };
+        prevFamilyByCategory[targetCategoryKey] = currentFamilyKey;
+        const sameFamilyDividerHtml = cardSeparationSpec.showSubtleDivider
+          ? (typeof window.buildSameFamilyDividerHtml === 'function'
+              ? window.buildSameFamilyDividerHtml(currentFamilyKey, visualProfile ? visualProfile.familyLabel : 'Exercise')
+              : `<div class="ex-card-same-family-divider ex-divider-${String(currentFamilyKey).replace(/_/g, '-')}" data-same-family-divider="${currentFamilyKey}" aria-hidden="true"><span class="ex-card-same-family-divider-line"></span><span class="ex-card-same-family-divider-tag">Next ${visualProfile ? visualProfile.familyLabel : 'Exercise'}</span><span class="ex-card-same-family-divider-line"></span></div>`)
+          : '';
+
         const cardHtml = `
-          <article id="ex-card-${ex.id}" data-exercise-index="${exOrder}" data-exercise-category="${exDisplayCategory}" data-movement-family="${visualProfile ? visualProfile.family : 'strength'}" data-canonical-ex-id="${canonicalExId}" data-ex-progress-state="${effectiveExComplete ? 'completed' : (isHighlightedActive ? 'active' : 'not_started')}" class="exercise-card-distinct-shell ${visualProfile ? visualProfile.cardFamilyClass : ''} ${
+          ${sameFamilyDividerHtml}
+          <article id="ex-card-${ex.id}" data-exercise-index="${exOrder}" data-exercise-category="${exDisplayCategory}" data-movement-family="${currentFamilyKey}" data-same-family-as-prev="${cardSeparationSpec.dataSameFamilyAttr}" data-canonical-ex-id="${canonicalExId}" data-ex-progress-state="${effectiveExComplete ? 'completed' : (isHighlightedActive ? 'active' : 'not_started')}" class="exercise-card-distinct-shell ${visualProfile ? visualProfile.cardFamilyClass : ''} ${cardSeparationSpec.cardExtraClass} ${
             effectiveExComplete
               ? 'exercise-card-completed neuro-card-completed bg-neutral-800 border-2 border-emerald-400'
               : (isHighlightedActive
@@ -25958,6 +26035,10 @@
         const assignedDayObj = getScheduledDayObject(week, assignedCalDayIdx);
         const isThreeGripsSession = isPullupSessionThreeGripsMode(d.dayNum, week);
         const isPyramidSession = isPullupSessionPyramidMode(d.dayNum, week);
+        const day5SelSessionNum = day5EffectiveSpec && day5EffectiveSpec.optionSpec ? day5EffectiveSpec.optionSpec.sessionNum : 0;
+        const isTrainingSetSession = typeof window.isTrainingSetPullupSession === 'function'
+          ? window.isTrainingSetPullupSession({ dayNum: d.dayNum, day5SelectedSessionNum: day5SelSessionNum })
+          : (d.dayNum === 3 || d.dayNum === 4 || (d.dayNum === 5 && (day5SelSessionNum === 3 || day5SelSessionNum === 4)));
         let doneSetsCount = 0;
         let setsRowHtml = '';
         let firstUnloggedFound = false;
@@ -25970,7 +26051,25 @@
           if (syncedEntry.done) doneSetsCount++;
           const isCurrentTarget = !syncedEntry.done && !firstUnloggedFound;
           if (isCurrentTarget) firstUnloggedFound = true;
-          const dynRest = getPullupSetRestSec(d.dayNum, s, syncedEntry.reps || defaultRepPlaceholder, d.restSec, week);
+          const boundPullupReps = typeof window.resolveBoundPullupSetReps === 'function'
+            ? window.resolveBoundPullupSetReps({
+                dayNum: d.dayNum,
+                setIndex: s,
+                trainingSetReps: state.pullupTrainingSetReps || 3,
+                isPyramidSession,
+                isTrainingSetSession,
+                savedEntry: syncedEntry
+              })
+            : (syncedEntry.done
+                ? String(syncedEntry.reps || defaultRepPlaceholder)
+                : (isTrainingSetSession
+                    ? (syncedEntry.manualRepOverride && syncedEntry.reps !== '' && syncedEntry.reps !== undefined
+                        ? String(syncedEntry.reps)
+                        : String(state.pullupTrainingSetReps || 3))
+                    : ((syncedEntry.reps !== '' && syncedEntry.reps !== undefined)
+                        ? String(syncedEntry.reps)
+                        : (isPyramidSession ? String(s) : ''))));
+          const dynRest = getPullupSetRestSec(d.dayNum, s, boundPullupReps || defaultRepPlaceholder, d.restSec, week);
 
           if (isThreeGripsSession && (s === 1 || s === 4 || s === 7)) {
             setsRowHtml += getDay3PullupGripDividerHtml(s);
@@ -25986,22 +26085,18 @@
           const pullupDisplayWeight = (syncedEntry.weight !== undefined && syncedEntry.weight !== '' && syncedEntry.weight !== null)
             ? String(syncedEntry.weight)
             : '';
-          const pTierClass = syncedEntry.done
-            ? 'workout-set-tier workout-set-tier-done'
-            : (s === 1
-                ? 'workout-set-tier workout-set-tier-1'
-                : (s === 2
-                    ? 'workout-set-tier workout-set-tier-2'
-                    : (s === 3 ? 'workout-set-tier workout-set-tier-3' : 'workout-set-tier workout-set-tier-4plus')));
-          const pBadgeClass = syncedEntry.done
-            ? 'workout-set-badge workout-set-badge-done'
-            : (s === 1
-                ? 'workout-set-badge workout-set-badge-1'
-                : (s === 2
-                    ? 'workout-set-badge workout-set-badge-2'
-                    : (s === 3 ? 'workout-set-badge workout-set-badge-3' : 'workout-set-badge workout-set-badge-4plus')));
+          const pSeqVisual = typeof window.resolveSequentialSetVisualSpec === 'function'
+            ? window.resolveSequentialSetVisualSpec({ setIndex: s, isDone: Boolean(syncedEntry.done), isSkipped: Boolean(syncedEntry.skipped) })
+            : (() => {
+                if (syncedEntry.done) return { slot: 0, colorName: 'Emerald', tierClass: 'workout-set-tier workout-set-tier-done', badgeClass: 'workout-set-badge workout-set-badge-done' };
+                if (syncedEntry.skipped) return { slot: 0, colorName: 'Slate', tierClass: 'workout-set-tier workout-set-tier-skipped', badgeClass: 'workout-set-badge workout-set-badge-skipped' };
+                const slot = ((Math.max(1, s) - 1) % 6) + 1;
+                return { slot, colorName: String(slot), tierClass: `workout-set-tier workout-set-tier-${slot}`, badgeClass: `workout-set-badge workout-set-badge-${slot}` };
+              })();
+          const pTierClass = pSeqVisual.tierClass;
+          const pBadgeClass = pSeqVisual.badgeClass;
           setsRowHtml += `
-            <div data-pullup-set-focus-id="${d.dayNum}_${s}" data-set-tier="${s}" class="py-2.5 px-2.5 rounded-xl transition-all ${pTierClass}">
+            <div data-pullup-set-focus-id="${d.dayNum}_${s}" data-set-tier="${s}" data-set-color="${pSeqVisual.colorName || ''}" class="py-2.5 px-2.5 rounded-xl transition-all ${pTierClass}">
               <div class="${showPullupWeightInputs ? 'set-row-uncrushable-grid' : 'set-row-weightless-grid'}">
                 <div class="set-row-meta-cell">
                   <span class="${pBadgeClass}">${rowLabel}</span>
@@ -26020,7 +26115,7 @@
                   <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-200 mb-1">Reps</span>
                   <div class="reps-stepper reps-stepper-light-gray" role="group" aria-label="Pull-Up Day ${d.dayNum} ${rowLabel} Reps Controls">
                     <button type="button" data-pullup-step-day="${d.dayNum}" data-set-idx="${s}" data-delta="-1" class="pullup-rep-step-btn reps-btn-neutral-gray" aria-label="Decrease Pull-Up Day ${d.dayNum} ${rowLabel} Reps">−</button>
-                    <input type="number" min="0" max="100" inputmode="numeric" autocomplete="off" data-lpignore="true" placeholder="${defaultRepPlaceholder}" value="${(syncedEntry.reps !== '' && syncedEntry.reps !== undefined) ? syncedEntry.reps : (isPyramidSession ? String(s) : '')}" data-pullup-key="${key}" data-day-num="${d.dayNum}" data-set-idx="${s}" aria-label="Pull-Up Day ${d.dayNum} ${rowLabel} Reps" class="pullup-rep-input focus:outline-none" />
+                    <input type="number" min="0" max="100" inputmode="numeric" autocomplete="off" data-lpignore="true" placeholder="${defaultRepPlaceholder}" value="${boundPullupReps}" data-pullup-key="${key}" data-day-num="${d.dayNum}" data-set-idx="${s}" aria-label="Pull-Up Day ${d.dayNum} ${rowLabel} Reps" class="pullup-rep-input focus:outline-none" />
                     <button type="button" data-pullup-step-day="${d.dayNum}" data-set-idx="${s}" data-delta="1" class="pullup-rep-step-btn reps-btn-neutral-gray" aria-label="Increase Pull-Up Day ${d.dayNum} ${rowLabel} Reps">+</button>
                   </div>
                 </div>
@@ -26220,7 +26315,7 @@
             ? window.stepRepsValue({ currentValue: inp ? inp.value : '', placeholderValue: defaultR, delta })
             : clampRepsInputLocal(String(Math.max(0, ((inp && inp.value !== '') ? parseInt(inp.value, 10) : defaultR) + delta)));
           if (inp) inp.value = nextVal;
-          syncPullupStateBothWays(week, dayNum, setIdx, { reps: nextVal });
+          syncPullupStateBothWays(week, dayNum, setIdx, { reps: nextVal, manualRepOverride: true });
           // Automatically cascade Set 2 -> Set 3 (and subsequent unlogged sets) on Pull-Ups too!
           const mapInfoForStep = PULLUP_DAY_TO_EX_ID[dayNum];
           const assignedIdxForStep = sessionCalendarDayMap[dayNum] !== undefined ? sessionCalendarDayMap[dayNum] : (dayNum - 1);
@@ -26230,7 +26325,7 @@
             for (let kNext = setIdx + 1; kNext <= totalSetsForStep; kNext++) {
               const exNext = mapInfoForStep ? getLogEntry(week, assignedIdxForStep, mapInfoForStep.exId, kNext) : null;
               if (!exNext || (!exNext.done && !exNext.skipped)) {
-                syncPullupStateBothWays(week, dayNum, kNext, { reps: nextVal, done: false });
+                syncPullupStateBothWays(week, dayNum, kNext, { reps: nextVal, done: false, manualRepOverride: true });
               }
             }
           }
@@ -26259,7 +26354,7 @@
           const setIdx = parseInt(inp.getAttribute('data-set-idx'), 10);
           const clampedReps = clampRepsInputLocal(inp.value);
           if (clampedReps !== inp.value) inp.value = clampedReps;
-          syncPullupStateBothWays(week, dayNum, setIdx, { reps: clampedReps });
+          syncPullupStateBothWays(week, dayNum, setIdx, { reps: clampedReps, manualRepOverride: true });
           if (isPullupSessionPyramidMode(dayNum, week) && inp.value !== '') {
             const dSpec = dayNum === 5 ? getEffectiveDay5PullupSpec(week) : PULLUP_DAYS_DATA.find(item => item.dayNum === dayNum);
             const totalSetsForDay = getEffectivePullupSetsCount(week, dayNum, dSpec ? dSpec.setsCount : 5);
@@ -26349,12 +26444,24 @@
           const isPyramidSession = isPullupSessionPyramidMode(dayNum, week);
           const dSpec = dayNum === 5 ? getEffectiveDay5PullupSpec(week) : PULLUP_DAYS_DATA.find(item => item.dayNum === dayNum);
           const totalSetsForDay = getEffectivePullupSetsCount(week, dayNum, dSpec ? dSpec.setsCount : 5);
+          const day5SelNumForLog = day5EffectiveSpec && day5EffectiveSpec.optionSpec ? day5EffectiveSpec.optionSpec.sessionNum : 0;
+          const isTrainingSetDayForLog = typeof window.isTrainingSetPullupSession === 'function'
+            ? window.isTrainingSetPullupSession({ dayNum, day5SelectedSessionNum: day5SelNumForLog })
+            : (dayNum === 3 || dayNum === 4 || (dayNum === 5 && (day5SelNumForLog === 3 || day5SelNumForLog === 4)));
           const fallbackDefaultNum = !isNaN(parseInt(defaultReps, 10))
             ? String(parseInt(defaultReps, 10))
             : (isPyramidSession ? String(setIdx) : String(state.pullupTrainingSetReps || 5));
-          const finalReps = (cur.reps !== undefined && cur.reps !== '')
-            ? cur.reps
-            : fallbackDefaultNum;
+          const resolvedBoundRepsForLog = typeof window.resolveBoundPullupSetReps === 'function'
+            ? window.resolveBoundPullupSetReps({
+                dayNum,
+                setIndex: setIdx,
+                trainingSetReps: state.pullupTrainingSetReps || 3,
+                isPyramidSession,
+                isTrainingSetSession: isTrainingSetDayForLog,
+                savedEntry: cur
+              })
+            : ((cur.reps !== undefined && cur.reps !== '') ? cur.reps : fallbackDefaultNum);
+          const finalReps = resolvedBoundRepsForLog !== '' ? resolvedBoundRepsForLog : fallbackDefaultNum;
 
           syncPullupStateBothWays(week, dayNum, setIdx, { reps: finalReps, done: nextDone });
           let autoLoggedPullupSets = [];
@@ -33372,15 +33479,17 @@
         });
       });
 
-      // Pull-Up Training Set Reps Controls (Synced with Daily Pull-Up Exercise #1)
+      // Pull-Up Training Set Reps Controls (Synced immediately across all unlogged Training Sets)
       document.getElementById('pullup-ts-minus').addEventListener('click', () => {
         state.pullupTrainingSetReps = Math.max(1, state.pullupTrainingSetReps - 1);
+        syncAllUnloggedPullupTrainingSets(state.pullupTrainingSetReps);
         saveState();
         renderPullupView();
         renderWorkoutView();
       });
       document.getElementById('pullup-ts-plus').addEventListener('click', () => {
         state.pullupTrainingSetReps = Math.min(30, state.pullupTrainingSetReps + 1);
+        syncAllUnloggedPullupTrainingSets(state.pullupTrainingSetReps);
         saveState();
         renderPullupView();
         renderWorkoutView();
