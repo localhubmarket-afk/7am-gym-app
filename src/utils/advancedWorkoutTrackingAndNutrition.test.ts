@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   ONE_RM_PR_DEFAULT_LIFTS,
   RIR_FEEDBACK_OPTIONS,
@@ -16,6 +18,7 @@ import {
   resolveDualMediaExercisePresentation,
   resolveMostRecentChronologicalSession,
   resolveMultiFrequencyFamilyKey,
+  resolveRirSegmentSelection,
   resolveWarmupExpandedAfterItemToggle,
   sortOneRmRecordsNewestFirst,
   syncUnilateralSwitchTimer,
@@ -322,3 +325,66 @@ test('8. Equipment-accurate Dual-Media resolver keeps silent loop on top and exp
 
   assert.equal(validateAdvancedTrackingEli12Copy(), true);
 });
+
+test('10. Compact horizontal RIR segmented control uses concise labels, supports instant 1-tap overwrite & clear, and Active Set Logger has zero duplicate media', () => {
+  assert.deepEqual(
+    RIR_FEEDBACK_OPTIONS.map((o) => o.shortLabel),
+    ['Max', 'Just Right', 'Too Light']
+  );
+
+  // Tap Too Light -> selected (+5 lbs on 135 lbs compound)
+  const step1 = resolveRirSegmentSelection(null, '3+');
+  assert.equal(step1.action, 'selected');
+  assert.equal(step1.nextBucket, '3+');
+  const w1 = calculateRirNextSessionWeight({ lastWeight: 135, unit: 'lbs', rirBucket: step1.nextBucket!, isCompoundOrLower: true });
+  assert.equal(w1.suggestedWeight, 140);
+
+  // Accidental tap recovery: tap Just Right directly -> instant overwrite & recalculate cleanly from 135 (not 140!)
+  const step2 = resolveRirSegmentSelection(step1.nextBucket, '1-2');
+  assert.equal(step2.action, 'overwritten');
+  assert.equal(step2.nextBucket, '1-2');
+  const w2 = calculateRirNextSessionWeight({ lastWeight: 135, unit: 'lbs', rirBucket: step2.nextBucket!, isCompoundOrLower: true });
+  assert.equal(w2.suggestedWeight, 135);
+  assert.equal(w2.deltaWeight, 0);
+
+  // Tap active Just Right again -> cleanly clears without requiring a separate Undo button
+  const step3 = resolveRirSegmentSelection(step2.nextBucket, '1-2');
+  assert.equal(step3.action, 'cleared');
+  assert.equal(step3.nextBucket, null);
+
+  // Verify index.html structure: zero duplicate media inside #sets-wrap, single-row horizontal RIR segmented control without subtext
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  const setsWrapStart = html.indexOf('id="sets-wrap-${panelKey}"');
+  const rirStripStart = html.indexOf('data-rir-strip-ex="${ex.id}"');
+  assert.ok(setsWrapStart > 0 && rirStripStart > setsWrapStart);
+  const activeSetLoggerSnippet = html.slice(setsWrapStart, rirStripStart);
+  assert.equal(
+    activeSetLoggerSnippet.includes('renderOpenCardDualMediaBlockHtml'),
+    false,
+    'Active Set Logger must NOT duplicate open-card media controls'
+  );
+  assert.equal(
+    activeSetLoggerSnippet.includes('toggle-img-btn'),
+    false,
+    'Active Set Logger must NOT render duplicate Machine Photo button'
+  );
+  assert.equal(
+    activeSetLoggerSnippet.includes('open-media-demo-btn'),
+    false,
+    'Active Set Logger must NOT render duplicate Demo Loop button'
+  );
+
+  // Parent Exercise Overview Card retains Machine Photo & Demo Loop + consolidated on-demand media drawer
+  assert.ok(html.includes('toggle-img-btn'), 'Parent Exercise Overview Card must keep Machine Photo button');
+  assert.ok(html.includes('open-media-demo-btn'), 'Parent Exercise Overview Card must keep Demo Loop button');
+  assert.ok(html.includes('renderOpenCardDualMediaBlockHtml(ex, meta,'), 'On-demand parent media drawer must preserve Match Machine & Loop controls');
+
+  // RIR segmented control renders horizontal track without subLabel paragraph bloat
+  const rirEnd = html.indexOf('data-exercise-gear-card="${ex.id}"', rirStripStart);
+  assert.ok(rirEnd > rirStripStart);
+  const rirSnippet = html.slice(rirStripStart, rirEnd);
+  assert.ok(rirSnippet.includes('rir-segmented-track'), 'RIR module must use horizontal .rir-segmented-track');
+  assert.ok(rirSnippet.includes('rir-segment-pill'), 'RIR buttons must use .rir-segment-pill');
+  assert.equal(rirSnippet.includes('opt.subLabel'), false, 'RIR segmented buttons must NOT render verbose subtext in default view');
+});
+

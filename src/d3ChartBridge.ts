@@ -565,6 +565,7 @@ import {
   UNILATERAL_SWITCH_SECONDS,
   WALL_CLOCK_TIMER_STORAGE_KEY,
   calculateRirNextSessionWeight,
+  resolveRirSegmentSelection,
   computeTotalDailyMealWeightGrams,
   computeWallClockRemainingSeconds,
   createTimestampedOneRmRecord,
@@ -1887,6 +1888,7 @@ declare global {
     UNILATERAL_SWITCH_SECONDS?: typeof UNILATERAL_SWITCH_SECONDS;
     WALL_CLOCK_TIMER_STORAGE_KEY?: typeof WALL_CLOCK_TIMER_STORAGE_KEY;
     calculateRirNextSessionWeight?: typeof calculateRirNextSessionWeight;
+    resolveRirSegmentSelection?: typeof resolveRirSegmentSelection;
     computeTotalDailyMealWeightGrams?: typeof computeTotalDailyMealWeightGrams;
     computeWallClockRemainingSeconds?: typeof computeWallClockRemainingSeconds;
     createTimestampedOneRmRecord?: typeof createTimestampedOneRmRecord;
@@ -2394,6 +2396,7 @@ if (typeof window !== 'undefined') {
   window.UNILATERAL_SWITCH_SECONDS = UNILATERAL_SWITCH_SECONDS;
   window.WALL_CLOCK_TIMER_STORAGE_KEY = WALL_CLOCK_TIMER_STORAGE_KEY;
   window.calculateRirNextSessionWeight = calculateRirNextSessionWeight;
+  window.resolveRirSegmentSelection = resolveRirSegmentSelection;
   window.computeTotalDailyMealWeightGrams = computeTotalDailyMealWeightGrams;
   window.computeWallClockRemainingSeconds = computeWallClockRemainingSeconds;
   window.createTimestampedOneRmRecord = createTimestampedOneRmRecord;

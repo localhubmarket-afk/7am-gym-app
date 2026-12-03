@@ -10851,6 +10851,7 @@
                   src="${l1.gifUrl}"
                   alt="${safeExNameAttr} silent movement loop"
                   data-layer1-silent-loop="${ex.id}"
+                  data-standardized-loop-img="${ex.id}"
                   data-loop-key="${l1.movementLoopKey}"
                   referrerpolicy="no-referrer"
                   class="w-full h-full object-contain block"
@@ -11211,125 +11212,8 @@
             </button>
           </div>
 
-          <!-- Pillar 3 Dual-Media TOP: Always-Visible Silent Equipment-Accurate Looping Animation -->
-          <div class="standardized-loop-demo-box space-y-2" data-exercise-media-box="${ex.id}" data-media-mode="dual_media" data-equipment-modality="${dualMedia.topLoopDemo.equipmentModality}">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-xs font-extrabold text-sky-300">${dualMedia.topLoopDemo.patternLabel}</div>
-                <p class="text-xs text-slate-200 leading-relaxed">${dualMedia.topLoopDemo.movementCue}</p>
-              </div>
-              <span class="text-[0.6875rem] font-extrabold px-2 py-1 rounded-lg bg-slate-900 border border-sky-400/50 text-sky-200 whitespace-nowrap">Silent Loop</span>
-            </div>
-
-            <div class="rounded-xl overflow-hidden border border-sky-500/40 bg-[#0B132B] p-2">
-              <img
-                src="${dualMedia.topLoopDemo.gifUrl}"
-                alt="${dualMedia.topLoopDemo.patternLabel} demonstration for ${safeExNameAttr}"
-                data-standardized-loop-img="${ex.id}"
-                referrerpolicy="no-referrer"
-                class="w-full max-h-52 object-contain mx-auto block rounded-lg"
-              />
-              <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1">
-                <span>${dualMedia.topLoopDemo.setupHint}</span>
-                <span class="font-bold text-emerald-300">Muted · Offline Ready</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Pillar 3 Dual-Media BOTTOM: Expandable Step-by-Step Video Tutorial (Honors Global custom_video_url Override) -->
-          <div class="dual-media-tutorial-drawer space-y-2.5" data-dual-media-tutorial-box="${baseExMediaKey}">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                data-toggle-video-tutorial-ex="${baseExMediaKey}"
-                data-testid="toggle-video-tutorial-${baseExMediaKey}"
-                aria-expanded="${isVideoTutorialDrawerOpen ? 'true' : 'false'}"
-                class="toggle-video-tutorial-btn flex-1 min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-100 text-xs font-extrabold text-left flex items-center justify-between gap-2 transition"
-              >
-                <span>▶ ${dualMedia.expandableVideoTutorial.toggleButtonLabel}</span>
-                <span class="text-xs font-black shrink-0">${isVideoTutorialDrawerOpen ? '▲ Hide' : '▼ Open'}</span>
-              </button>
-              <button
-                type="button"
-                data-open-custom-video-ex="${baseExMediaKey}"
-                data-custom-video-card-ex="${ex.id}"
-                aria-expanded="${isCustomVideoFormOpen ? 'true' : 'false'}"
-                class="open-custom-video-form-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-sky-400/70 text-sky-100 text-xs font-extrabold whitespace-nowrap transition"
-              >
-                ${dualMedia.expandableVideoTutorial.hasCustomOverride ? 'Edit Custom Link' : '+ Link Custom Tutorial'}
-              </button>
-            </div>
-
-            ${isVideoTutorialDrawerOpen ? `
-              <div class="space-y-2 pt-1" data-testid="video-tutorial-expanded-${baseExMediaKey}">
-                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span class="font-extrabold ${dualMedia.expandableVideoTutorial.hasCustomOverride ? 'text-emerald-300' : 'text-sky-200'}">${dualMedia.expandableVideoTutorial.sourceLabel}</span>
-                  ${dualMedia.expandableVideoTutorial.videoUrl ? `<a href="${dualMedia.expandableVideoTutorial.videoUrl}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-sky-300 font-bold hover:text-white transition">Open on YouTube ↗</a>` : ''}
-                </div>
-                ${dualMedia.expandableVideoTutorial.embedUrl ? (
-                  dualMedia.expandableVideoTutorial.isDirectVideo ? `
-                    <div class="rounded-xl overflow-hidden border-2 border-sky-400/70 bg-black">
-                      ${/\.gif(\?.*)?$/i.test(dualMedia.expandableVideoTutorial.embedUrl)
-                        ? `<img src="${dualMedia.expandableVideoTutorial.embedUrl}" alt="Custom movement demo for ${safeExNameAttr}" referrerpolicy="no-referrer" class="w-full max-h-60 object-contain mx-auto block" />`
-                        : `<video src="${dualMedia.expandableVideoTutorial.embedUrl}" controls loop muted playsinline class="w-full max-h-60 object-contain mx-auto block"></video>`}
-                    </div>
-                  ` : `
-                    <div class="rounded-xl overflow-hidden border-2 border-sky-400/70 bg-black aspect-video w-full">
-                      <iframe
-                        src="${dualMedia.expandableVideoTutorial.embedUrl}"
-                        title="Step-by-step video tutorial for ${safeExNameAttr}"
-                        class="w-full h-full border-0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowfullscreen
-                        loading="lazy"
-                        referrerpolicy="strict-origin-when-cross-origin"
-                      ></iframe>
-                    </div>
-                  `
-                ) : `
-                  <p class="text-xs text-slate-300">No default video link found. Tap "+ Link Custom Tutorial" above to save your favorite YouTube video.</p>
-                `}
-              </div>
-            ` : ''}
-
-            ${isCustomVideoFormOpen ? `
-              <div class="rounded-xl border border-sky-400/60 bg-slate-950/95 p-3 space-y-2" data-custom-video-form="${baseExMediaKey}">
-                <label for="custom-video-url-inp-${baseExMediaKey}" class="block text-xs font-extrabold text-sky-200">
-                  Paste your preferred YouTube link (replaces default tutorial across all weeks):
-                </label>
-                <div class="flex flex-col sm:flex-row gap-2">
-                  <input
-                    id="custom-video-url-inp-${baseExMediaKey}"
-                    type="url"
-                    name="gym_nonauth_custom_video_${baseExMediaKey}"
-                    autocomplete="off"
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    data-custom-video-input="${baseExMediaKey}"
-                    value="${safeCustomUrlAttr}"
-                    placeholder="https://www.youtube.com/watch?v=..."
-                    class="flex-1 min-h-[44px] rounded-xl border border-slate-600 bg-slate-900 px-3 py-2 text-xs font-bold text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"
-                  />
-                  <button
-                    type="button"
-                    data-save-custom-video-ex="${baseExMediaKey}"
-                    class="save-custom-video-btn min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold whitespace-nowrap transition"
-                  >
-                    Save Link
-                  </button>
-                  ${dualMedia.expandableVideoTutorial.hasCustomOverride ? `
-                    <button
-                      type="button"
-                      data-clear-custom-video-ex="${baseExMediaKey}"
-                      class="clear-custom-video-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-xs font-extrabold whitespace-nowrap transition"
-                    >
-                      Use Default Video
-                    </button>
-                  ` : ''}
-                </div>
-              </div>
-            ` : ''}
-          </div>
+          <!-- Unified On-Demand Exercise Media (Opened Exclusively via Parent Card Machine Photo / Demo Loop Buttons) -->
+          ${renderOpenCardDualMediaBlockHtml(ex, meta, (ex && ex.name) || 'Exercise')}
 
           <!-- Verified Local Machine Reference Photo with Automatic Offline Built-In Diagram Fallback -->
           <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-900/90">
@@ -20657,8 +20541,7 @@
             </button>
 
             <div id="sets-wrap-${panelKey}" class="${isCollapsedDone ? 'hidden' : 'space-y-3'}" style="display: ${isCollapsedDone ? 'none' : 'block'};">
-              <!-- Phase 3 Dual-Media Layout: Layer 1 Silent 3-5s Loop (Top) + Layer 2 Collapsed Video Tutorial & 1-Tap Machine Match (Below) -->
-              ${!isCardioEx ? renderOpenCardDualMediaBlockHtml(ex, meta, displayExName) : ''}
+              <!-- Active Set Logger: Focused strictly on Sets, Reps & Weight (Machine Photo & Demo Loop live exclusively on the parent Exercise Overview Card) -->
               <!-- Task 1: Deterministic Double Progression Target Banner (Objective Weight & Reps Only — Zero RPE/RIR Required) -->
               ${!isCardioEx && !isTimedHold && typeof window.evaluateExerciseDoubleProgressionFromGymState === 'function' ? (() => {
                 const dp = window.evaluateExerciseDoubleProgressionFromGymState({
@@ -21254,16 +21137,16 @@
               </div>
               `}
 
-              <!-- 3-BUTTON RIR PROGRESSIVE OVERLOAD FEEDBACK STRIP (Zero Text Inputs • ELI12 Next-Session Target) -->
+              <!-- COMPACT HORIZONTAL RIR SEGMENTED CONTROL (Single Row · Zero Subtext · Instant 1-Tap Overwrite) -->
               ${!isCardioEx && !isTimedHold ? (() => {
                 const rirSessionKey = `w${week}_d${dayIdx}_${ex.id}`;
                 const savedRirEntry = (state.rirFeedbackBySession && state.rirFeedbackBySession[rirSessionKey]) || null;
                 const activeRirBucket = savedRirEntry ? savedRirEntry.rirBucket : null;
                 const rirBaseWeight = Number(activeCalcEffectiveTotal || meta.defaultWeightLbs || 0) || 0;
                 const rirOptions = Array.isArray(window.RIR_FEEDBACK_OPTIONS) ? window.RIR_FEEDBACK_OPTIONS : [
-                  { bucket: '0', label: '0 RIR · Max', subLabel: 'No reps left', ariaLabel: '0 RIR Max effort' },
-                  { bucket: '1-2', label: '1–2 RIR · Just Right', subLabel: '1 to 2 reps left', ariaLabel: '1 to 2 RIR Just right' },
-                  { bucket: '3+', label: '3+ RIR · Too Light', subLabel: '3+ reps left', ariaLabel: '3 plus RIR Too light' }
+                  { bucket: '0', shortLabel: 'Max', ariaLabel: 'Max effort, 0 reps in reserve' },
+                  { bucket: '1-2', shortLabel: 'Just Right', ariaLabel: 'Just Right, 1 to 2 reps in reserve' },
+                  { bucket: '3+', shortLabel: 'Too Light', ariaLabel: 'Too Light, 3 or more reps in reserve' }
                 ];
                 const rirPreview = activeRirBucket && typeof window.calculateRirNextSessionWeight === 'function'
                   ? window.calculateRirNextSessionWeight({
@@ -21276,13 +21159,13 @@
                   : null;
                 return `
                   <div class="rir-effort-strip space-y-2" data-rir-strip-ex="${ex.id}" data-testid="rir-effort-strip-${ex.id}">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center justify-between gap-2">
                       <span class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-sky-200">How Hard Were Your Sets? (1-Tap RIR)</span>
-                      <span class="text-[0.6875rem] text-slate-400">Adjusts next session weight automatically</span>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="group" aria-label="Reps in Reserve effort feedback for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}">
+                    <div class="rir-segmented-track" role="group" aria-label="Reps in Reserve effort feedback for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}">
                       ${rirOptions.map(opt => {
                         const isSel = activeRirBucket === opt.bucket;
+                        const pillText = opt.shortLabel || (opt.bucket === '0' ? 'Max' : (opt.bucket === '1-2' ? 'Just Right' : 'Too Light'));
                         return `
                           <button
                             type="button"
@@ -21295,16 +21178,15 @@
                             data-rir-pin="${cableLogMode === 'pin_plate' ? '1' : '0'}"
                             aria-pressed="${isSel ? 'true' : 'false'}"
                             aria-label="${opt.ariaLabel}"
-                            class="rir-effort-btn ${isSel ? 'is-selected' : ''} px-3 py-2 text-left flex flex-col justify-center"
+                            class="rir-effort-btn rir-segment-pill ${isSel ? 'is-selected' : ''}"
                           >
-                            <span class="text-xs font-extrabold leading-tight">${opt.label}</span>
-                            <span class="text-[0.6875rem] font-semibold opacity-85 mt-0.5">${opt.subLabel}</span>
+                            <span>${pillText}</span>
                           </button>
                         `;
                       }).join('')}
                     </div>
                     ${rirPreview ? `
-                      <div data-testid="rir-next-session-msg-${ex.id}" class="rounded-lg border border-emerald-500/40 bg-emerald-950/35 px-3 py-2 text-xs font-bold text-emerald-200 leading-snug">
+                      <div data-testid="rir-next-session-msg-${ex.id}" class="rir-next-session-confirmation" role="status" aria-live="polite">
                         ✓ ${rirPreview.eli12Summary}
                       </div>
                     ` : ''}
@@ -24974,28 +24856,51 @@
         });
       });
 
-      // Pillar 2: 3-Button RIR Effort Feedback (Saves RIR & Computes Next-Session Weight Adjustment)
+      // Compact Horizontal RIR Segmented Control (1-Tap Instant Overwrite from Clean Base Weight + Tap Active Again to Clear)
       listEl.querySelectorAll('.rir-effort-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const exId = btn.getAttribute('data-rir-ex');
           const canonicalId = btn.getAttribute('data-rir-canonical') || exId;
           const exName = btn.getAttribute('data-rir-name') || 'Exercise';
-          const rirBucket = btn.getAttribute('data-rir-bucket');
+          const tappedBucket = btn.getAttribute('data-rir-bucket');
           const baseWeight = parseFloat(btn.getAttribute('data-rir-weight') || '0') || 0;
           const unit = btn.getAttribute('data-rir-unit') === 'kg' ? 'kg' : 'lbs';
           const isPin = btn.getAttribute('data-rir-pin') === '1';
-          if (!exId || !['0', '1-2', '3+'].includes(String(rirBucket))) return;
+          if (!exId || !['0', '1-2', '3+'].includes(String(tappedBucket))) return;
 
           if (!state.rirFeedbackBySession || typeof state.rirFeedbackBySession !== 'object') {
             state.rirFeedbackBySession = {};
           }
           const rirKey = `w${week}_d${dayIdx}_${exId}`;
+          const prevEntry = state.rirFeedbackBySession[rirKey] || null;
+          const prevBucket = prevEntry ? prevEntry.rirBucket : null;
+          const transition = typeof window.resolveRirSegmentSelection === 'function'
+            ? window.resolveRirSegmentSelection(prevBucket, tappedBucket)
+            : (prevBucket === tappedBucket
+                ? { nextBucket: null, action: 'cleared' }
+                : { nextBucket: tappedBucket, action: prevBucket ? 'overwritten' : 'selected' });
+
+          const cardAnchor = document.getElementById(`ex-card-${exId}`);
+
+          if (transition.action === 'cleared' || !transition.nextBucket) {
+            delete state.rirFeedbackBySession[rirKey];
+            saveState();
+            if (typeof window.withStableViewportScroll === 'function') {
+              window.withStableViewportScroll(cardAnchor, () => renderWorkoutView());
+            } else {
+              renderWorkoutView();
+            }
+            showToast(`Cleared effort rating for ${exName}.`);
+            return;
+          }
+
           const gymTagForRir = (state.gymLocationByEx && state.gymLocationByEx[exId]) || (state.gymLocationTagByEx && state.gymLocationTagByEx[exId]) || null;
           const familyKey = typeof window.resolveMultiFrequencyFamilyKey === 'function'
             ? window.resolveMultiFrequencyFamilyKey(exId, exName, gymTagForRir)
             : exId;
+          // Always recalculate from unmodified baseWeight so switching segments never compounds adjustments
           state.rirFeedbackBySession[rirKey] = {
-            rirBucket,
+            rirBucket: transition.nextBucket,
             week,
             dayIdx,
             exId,
@@ -25010,18 +24915,17 @@
             ? window.calculateRirNextSessionWeight({
                 lastWeight: baseWeight,
                 unit,
-                rirBucket,
+                rirBucket: transition.nextBucket,
                 isCablePinMode: isPin,
                 isCompoundOrLower: typeof window.isCompoundOrLowerExercise === 'function' ? window.isCompoundOrLowerExercise(`${exId} ${exName}`) : false
               })
             : null;
-          const cardAnchor = document.getElementById(`ex-card-${exId}`);
           if (typeof window.withStableViewportScroll === 'function') {
             window.withStableViewportScroll(cardAnchor, () => renderWorkoutView());
           } else {
             renderWorkoutView();
           }
-          showToast(adj ? adj.eli12Summary : `Saved ${rirBucket} RIR for ${exName}!`);
+          showToast(adj ? adj.eli12Summary : `Saved ${transition.nextBucket} RIR for ${exName}!`);
         });
       });
 

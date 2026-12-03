@@ -229,6 +229,7 @@ export type RirEffortBucket = '0' | '1-2' | '3+';
 
 export interface RirOptionSpec {
   bucket: RirEffortBucket;
+  shortLabel: 'Max' | 'Just Right' | 'Too Light';
   label: string;
   subLabel: string;
   shortBadge: string;
@@ -238,26 +239,53 @@ export interface RirOptionSpec {
 export const RIR_FEEDBACK_OPTIONS: readonly RirOptionSpec[] = [
   {
     bucket: '0',
+    shortLabel: 'Max',
     label: '0 RIR · Max',
     subLabel: 'No reps left',
     shortBadge: '0 RIR (Max)',
-    ariaLabel: 'Log 0 Reps in Reserve — Maximum effort, no reps left'
+    ariaLabel: 'Max effort, 0 reps in reserve'
   },
   {
     bucket: '1-2',
+    shortLabel: 'Just Right',
     label: '1–2 RIR · Just Right',
     subLabel: '1 to 2 reps left',
     shortBadge: '1–2 RIR (Just Right)',
-    ariaLabel: 'Log 1 to 2 Reps in Reserve — Target effort'
+    ariaLabel: 'Just Right, 1 to 2 reps in reserve'
   },
   {
     bucket: '3+',
+    shortLabel: 'Too Light',
     label: '3+ RIR · Too Light',
     subLabel: '3+ reps left',
     shortBadge: '3+ RIR (Too Light)',
-    ariaLabel: 'Log 3 or more Reps in Reserve — Weight felt light, bump next session'
+    ariaLabel: 'Too Light, 3 or more reps in reserve'
   }
 ] as const;
+
+export interface RirSegmentToggleResult {
+  nextBucket: RirEffortBucket | null;
+  action: 'selected' | 'overwritten' | 'cleared';
+}
+
+/**
+ * Frictionless 1-tap RIR Segmented Control state transition:
+ * - Tapping a different segment immediately overwrites the prior selection
+ *   so next-session weight recalculates cleanly from baseWeight (no Undo button needed).
+ * - Tapping the already-selected segment clears it back to unset.
+ */
+export function resolveRirSegmentSelection(
+  currentBucket: RirEffortBucket | null | undefined,
+  tappedBucket: RirEffortBucket
+): RirSegmentToggleResult {
+  if (currentBucket && currentBucket === tappedBucket) {
+    return { nextBucket: null, action: 'cleared' };
+  }
+  if (currentBucket && currentBucket !== tappedBucket) {
+    return { nextBucket: tappedBucket, action: 'overwritten' };
+  }
+  return { nextBucket: tappedBucket, action: 'selected' };
+}
 
 export interface RirWeightAdjustmentInput {
   lastWeight: number;
