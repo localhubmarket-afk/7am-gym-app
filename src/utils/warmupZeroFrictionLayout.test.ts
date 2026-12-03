@@ -129,4 +129,11 @@ test('index.html enforces concise drawer toggles, slim horizontal mobility rows 
   assert.ok(modalMatch, 'Expected #mobility-drill-detail-modal in index.html');
   assert.match(modalMatch[0], /role="dialog"/);
   assert.match(modalMatch[0], /aria-modal="true"/);
+
+  // Master Warm-Up header must be strictly static (no button, no yellow chevron, no click listener)
+  const staticHeaderMatch = html.match(/<div[^>]*id="warmup-static-header"[^>]*>/i);
+  assert.ok(staticHeaderMatch, 'Expected static #warmup-static-header div in index.html');
+  assert.equal(html.includes('id="toggle-warmup-btn"'), false, 'Master Warm-Up header must not be an interactive toggle button');
+  assert.equal(html.includes('id="warmup-chevron"'), false, 'Yellow dropdown chevron must be removed from master Warm-Up header');
+  assert.equal(html.includes("getElementById('toggle-warmup-btn')"), false, 'No JS click listener may remain attached to master Warm-Up header');
 });

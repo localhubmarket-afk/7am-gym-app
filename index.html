@@ -1409,9 +1409,9 @@
 
       <!-- PHASE 2: ZERO-FRICTION PHYSICAL WARM-UP (Title -> Quick Tips -> Timer -> Drills Drawer -> Collapsed Gym Prep Drawer) -->
       <div id="warmup-card-container" data-testid="warmup-card-container" class="bg-slate-900 border-2 border-amber-400/60 rounded-2xl overflow-hidden shadow-sm">
-        <button type="button" id="toggle-warmup-btn" aria-expanded="false" aria-controls="warmup-panel" class="w-full min-h-[52px] px-3.5 py-3 flex items-center justify-between text-left hover:bg-slate-800/50 transition">
+        <div id="warmup-static-header" data-testid="warmup-static-header" class="w-full px-3.5 py-3 flex items-center text-left">
           <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-8 h-8 rounded-xl bg-amber-500/25 border border-amber-400/60 flex items-center justify-center text-amber-300 shrink-0">
+            <span class="w-8 h-8 rounded-xl bg-amber-500/25 border border-amber-400/60 flex items-center justify-center text-amber-300 shrink-0" aria-hidden="true">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
             </span>
             <div class="min-w-0">
@@ -1421,8 +1421,7 @@
               </div>
             </div>
           </div>
-          <span id="warmup-chevron" class="text-amber-300 text-xs font-extrabold transition-transform shrink-0 ml-2" aria-hidden="true">▼</span>
-        </button>
+        </div>
 
         <!-- 1. ELEVATED PHYSICAL WARM-UP: Permanently Visible Quick Warm-Up Tips (Zero Taps) -->
         <div id="warmup-quick-tips-strip" data-testid="warmup-quick-tips-strip" class="warmup-prominent-tips-strip px-3.5 py-3 space-y-1.5">
@@ -16980,8 +16979,6 @@
     function renderWarmupCard(dayObj) {
       const titleEl = document.getElementById('warmup-title');
       const panelEl = document.getElementById('warmup-panel');
-      const chevEl = document.getElementById('warmup-chevron');
-      const headerToggleBtn = document.getElementById('toggle-warmup-btn');
       const drillsToggleBtn = document.getElementById('warmup-drills-drawer-toggle');
       const drillsToggleLabelEl = document.getElementById('warmup-drills-toggle-label');
       const drillsToggleChevEl = document.getElementById('warmup-drills-toggle-chevron');
@@ -17002,12 +16999,9 @@
       const isWarmupOpen = closedPref === 'forced_open';
       if (isWarmupOpen) {
         panelEl.classList.remove('hidden');
-        if (chevEl) chevEl.textContent = '▲';
       } else {
         panelEl.classList.add('hidden');
-        if (chevEl) chevEl.textContent = '▼';
       }
-      if (headerToggleBtn) headerToggleBtn.setAttribute('aria-expanded', isWarmupOpen ? 'true' : 'false');
 
       const hasPullupsInGlobalWarmup = Boolean(
         !dayAssignment.isRestDay &&
@@ -33513,11 +33507,9 @@
         showToast('Cable Abdominal Crunch set to All 5 Lifting Days (Days 1–5)!');
       });
 
-      // Warmup Mobility Drills Drawer Toggle (wired to both dedicated toggle below timer & main header fallback)
+      // Warmup Mobility Drills Drawer Toggle (wired exclusively to the dedicated drawer button below timer; master Warm-Up header is static)
       const toggleWarmupDrillsPanel = () => {
         const panel = document.getElementById('warmup-panel');
-        const chev = document.getElementById('warmup-chevron');
-        const headerBtn = document.getElementById('toggle-warmup-btn');
         const drillsBtn = document.getElementById('warmup-drills-drawer-toggle');
         const drillsLabel = document.getElementById('warmup-drills-toggle-label');
         const drillsChev = document.getElementById('warmup-drills-toggle-chevron');
@@ -33544,15 +33536,11 @@
               chevron: nextOpen ? '▲' : '▼',
               ariaExpanded: nextOpen ? 'true' : 'false'
             };
-        if (chev) chev.textContent = spec.chevron;
-        if (headerBtn) headerBtn.setAttribute('aria-expanded', spec.ariaExpanded);
         if (drillsBtn) drillsBtn.setAttribute('aria-expanded', spec.ariaExpanded);
         if (drillsLabel) drillsLabel.textContent = spec.toggleLabel;
         if (drillsChev) drillsChev.textContent = spec.chevron;
         saveState();
       };
-      const toggleWarmupHeaderEl = document.getElementById('toggle-warmup-btn');
-      if (toggleWarmupHeaderEl) toggleWarmupHeaderEl.addEventListener('click', toggleWarmupDrillsPanel);
       const warmupDrillsDrawerBtnEl = document.getElementById('warmup-drills-drawer-toggle');
       if (warmupDrillsDrawerBtnEl) warmupDrillsDrawerBtnEl.addEventListener('click', toggleWarmupDrillsPanel);
 

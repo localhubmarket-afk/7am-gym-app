@@ -277,6 +277,22 @@ export function validateWarmupZeroFrictionDomOrder(html: string): {
     reasons.push('Verbose gym prep drawer toggle label must be simplified to "Gym Prep Checklist"');
   }
 
+  // Ensure master Warm-Up header is strictly static (no button toggle, no yellow chevron, no nested drawer)
+  const staticHeaderMatch = html.match(/<div[^>]*id="warmup-static-header"[^>]*>/i);
+  if (!staticHeaderMatch) {
+    reasons.push('Master Warm-Up header must render as a static <div id="warmup-static-header"> container');
+  } else {
+    if (/aria-expanded=|aria-controls=|role="button"/i.test(staticHeaderMatch[0])) {
+      reasons.push('Master Warm-Up header must not carry interactive toggle or button ARIA attributes');
+    }
+  }
+  if (html.includes('id="toggle-warmup-btn"')) {
+    reasons.push('Interactive #toggle-warmup-btn must be removed to eliminate nested drawers');
+  }
+  if (html.includes('id="warmup-chevron"')) {
+    reasons.push('Yellow dropdown #warmup-chevron must be removed from the master Warm-Up header');
+  }
+
   // Ensure Quick Warm-Up Tips strip is not hidden by default
   const tipsTagMatch = html.match(/<div[^>]*id="warmup-quick-tips-strip"[^>]*>/i);
   if (tipsTagMatch && /\bhidden\b/.test(tipsTagMatch[0])) {
