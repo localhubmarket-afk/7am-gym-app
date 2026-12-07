@@ -1,5 +1,7 @@
 // Vercel Serverless Function: /api/state (root mirror)
 // Single Source of Truth handler with concurrent account deletion & cookie invalidation
+import { ensureParentChildArchitectureOnState } from './api/parentChildMigration.js';
+
 const SESSION_COOKIES_TO_EXPIRE = [
   'gym_session',
   'session',
@@ -117,15 +119,16 @@ export default async function handler(req, res) {
           chosenRow.updated_at ||
           baseData.updatedAt ||
           new Date().toISOString();
-        baseData.last_updated = authoritativeLastUpdated;
-        baseData.updatedAt = authoritativeLastUpdated;
+        const migratedData = ensureParentChildArchitectureOnState(baseData, authoritativeLastUpdated);
+        migratedData.last_updated = authoritativeLastUpdated;
+        migratedData.updatedAt = authoritativeLastUpdated;
         return res.status(200).json({
           configured: true,
           accountId: recordId,
           sourceRowId: chosenRow.id,
           last_updated: authoritativeLastUpdated,
           updatedAt: authoritativeLastUpdated,
-          data: baseData
+          data: migratedData
         });
       }
 
@@ -145,7 +148,10 @@ export default async function handler(req, res) {
       const serverMs = Date.parse(nowIso) || Date.now();
       const effectiveIso = clientMs > serverMs ? clientTsRaw : nowIso;
 
-      const payloadToStore = { ...bodyObj, last_updated: effectiveIso, updatedAt: effectiveIso };
+      const payloadToStore = ensureParentChildArchitectureOnState(
+        { ...bodyObj, last_updated: effectiveIso, updatedAt: effectiveIso },
+        effectiveIso
+      );
       const upsertRows = [{ id: recordId, data: payloadToStore, updated_at: effectiveIso }];
       if (recordId !== 'default') {
         upsertRows.push({ id: 'default', data: payloadToStore, updated_at: effectiveIso });

@@ -1,5 +1,7 @@
 // Vercel Serverless Function: /api/state
 // Single Source of Truth handler with concurrent account deletion & cookie invalidation
+import { ensureParentChildArchitectureOnState } from './parentChildMigration.js';
+
 const SESSION_COOKIES_TO_EXPIRE = [
   'gym_session',
   'session',
@@ -118,15 +120,16 @@ export default async function handler(req, res) {
           chosenRow.updated_at ||
           baseData.updatedAt ||
           new Date().toISOString();
-        baseData.last_updated = authoritativeLastUpdated;
-        baseData.updatedAt = authoritativeLastUpdated;
+        const migratedData = ensureParentChildArchitectureOnState(baseData, authoritativeLastUpdated);
+        migratedData.last_updated = authoritativeLastUpdated;
+        migratedData.updatedAt = authoritativeLastUpdated;
         return res.status(200).json({
           configured: true,
           accountId: recordId,
           sourceRowId: chosenRow.id,
           last_updated: authoritativeLastUpdated,
           updatedAt: authoritativeLastUpdated,
-          data: baseData
+          data: migratedData
         });
       }
 
@@ -157,7 +160,7 @@ export default async function handler(req, res) {
       delete cleanBody.forceOverwrite;
       delete cleanBody.resetReason;
 
-      const payloadToStore = isStartFreshOverwrite
+      const rawPayloadToStore = isStartFreshOverwrite
         ? {
             ...cleanBody,
             selectedDayIndex: 0,
@@ -169,6 +172,7 @@ export default async function handler(req, res) {
             cardioLogs: {},
             warmupLogs: {},
             exerciseHistory: {},
+            parentChildArchitecture: undefined,
             completedWeeks: {},
             fuelLogs: {},
             checkedMeals: {},
@@ -206,6 +210,8 @@ export default async function handler(req, res) {
             updatedAt: effectiveIso
           }
         : { ...cleanBody, last_updated: effectiveIso, updatedAt: effectiveIso };
+
+      const payloadToStore = ensureParentChildArchitectureOnState(rawPayloadToStore, effectiveIso);
 
       const upsertRows = [{ id: recordId, data: payloadToStore, updated_at: effectiveIso }];
       if (recordId !== 'default') {
