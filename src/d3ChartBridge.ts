@@ -323,6 +323,28 @@ import {
   purgeSupabaseAuthStorageKeys
 } from './utils/hardDeleteAccount';
 import {
+  PARENT_CHILD_SCHEMA_VERSION,
+  PROGRAMMED_EXERCISE_SLOT_TAXONOMY,
+  ParentSlotLoggingForbiddenError,
+  assertStrictlyBoundToChildVariant,
+  buildCustomChildVariantId,
+  buildDefaultChildVariantId,
+  buildParentSlotId,
+  buildVariantSetLogKey,
+  getIsolatedProgressionForChildVariant,
+  isChildVariantId,
+  isParentSlotId,
+  logSetForChildVariant,
+  migrateDatabaseToParentChildArchitecture,
+  registerChildVariantUnderParentSlot
+} from './utils/parentChildMachineSchema';
+import {
+  applyAiVerifiedMachineVariantToSlot,
+  computeIsolatedChildVariantProgression,
+  resetParentSlotToDefaultChildVariant,
+  switchActiveChildVariantForParentSlot
+} from './utils/isolatedVariantProgression';
+import {
   ALLOWED_PLAYBACK_RATES,
   BARBELL_SQUAT_MEDIA_SAMPLES,
   DEFAULT_ACCESSIBLE_VIDEO_SETTINGS,
@@ -2463,5 +2485,23 @@ if (typeof window !== 'undefined') {
   window.resolveMobilityDrillsToggleSpec = resolveMobilityDrillsToggleSpec;
   window.toggleGymPrepDrawerForDay = toggleGymPrepDrawerForDay;
   window.verifyGymPrepLabelHasNoNumbers = verifyGymPrepLabelHasNoNumbers;
+  window.PARENT_CHILD_SCHEMA_VERSION = PARENT_CHILD_SCHEMA_VERSION;
+  window.PROGRAMMED_EXERCISE_SLOT_TAXONOMY = PROGRAMMED_EXERCISE_SLOT_TAXONOMY;
+  window.ParentSlotLoggingForbiddenError = ParentSlotLoggingForbiddenError;
+  window.assertStrictlyBoundToChildVariant = assertStrictlyBoundToChildVariant;
+  window.buildCustomChildVariantId = buildCustomChildVariantId;
+  window.buildDefaultChildVariantId = buildDefaultChildVariantId;
+  window.buildParentSlotId = buildParentSlotId;
+  window.buildVariantSetLogKey = buildVariantSetLogKey;
+  window.getIsolatedProgressionForChildVariant = getIsolatedProgressionForChildVariant;
+  window.isChildVariantId = isChildVariantId;
+  window.isParentSlotId = isParentSlotId;
+  window.logSetForChildVariant = logSetForChildVariant;
+  window.migrateDatabaseToParentChildArchitecture = migrateDatabaseToParentChildArchitecture;
+  window.registerChildVariantUnderParentSlot = registerChildVariantUnderParentSlot;
+  window.applyAiVerifiedMachineVariantToSlot = applyAiVerifiedMachineVariantToSlot;
+  window.computeIsolatedChildVariantProgression = computeIsolatedChildVariantProgression;
+  window.resetParentSlotToDefaultChildVariant = resetParentSlotToDefaultChildVariant;
+  window.switchActiveChildVariantForParentSlot = switchActiveChildVariantForParentSlot;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

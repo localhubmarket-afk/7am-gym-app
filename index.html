@@ -5794,20 +5794,71 @@
       return `https://www.youtube.com/results?search_query=${encodeURIComponent(readable + ' proper form tutorial')}`;
     }
 
+    function normalizeInlineVariantSlug(rawId) {
+      return String(rawId || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]+/g, '_')
+        .replace(/^_+|_+$/g, '') || 'unknown_exercise';
+    }
+
+    function ensureParentChildStateInline() {
+      if (!state || typeof state !== 'object') return null;
+      if (typeof window.migrateDatabaseToParentChildArchitecture === 'function') {
+        if (!state.parentChildArchitecture || !state.parentChildArchitecture.parentSlotsById) {
+          const res = window.migrateDatabaseToParentChildArchitecture(state);
+          state.parentChildArchitecture = res.migratedState.parentChildArchitecture;
+        }
+        return state.parentChildArchitecture;
+      }
+      if (!state.parentChildArchitecture || typeof state.parentChildArchitecture !== 'object') {
+        state.parentChildArchitecture = {
+          schemaVersion: 1,
+          migratedAt: new Date().toISOString(),
+          parentSlotsById: {},
+          parentSlotIdByLegacyExerciseId: {},
+          variantWorkoutLogs: {},
+          variantHistoryByChildId: {}
+        };
+      }
+      return state.parentChildArchitecture;
+    }
+
+    function getActiveChildVariantIdForExerciseInline(exId) {
+      const baseClean = normalizeInlineVariantSlug(String(exId || '').replace(/__[a-z0-9_]+$/i, ''));
+      const defaultChildId = `var_${baseClean}__default`;
+      const arch = ensureParentChildStateInline();
+      if (!arch || !arch.parentSlotsById) return defaultChildId;
+      const slotId = (arch.parentSlotIdByLegacyExerciseId && arch.parentSlotIdByLegacyExerciseId[baseClean]) || `slot_${baseClean}`;
+      const slot = arch.parentSlotsById[slotId];
+      if (slot && slot.activeChildVariantId && slot.childVariants && slot.childVariants[slot.activeChildVariantId]) {
+        return slot.activeChildVariantId;
+      }
+      return defaultChildId;
+    }
+
     function recordExerciseHistorySetInline(week, dayIdx, exId, exName, setIdx, weight, reps, unit) {
       if (!state) return;
       if (!state.exerciseHistory || typeof state.exerciseHistory !== 'object') {
         state.exerciseHistory = {};
       }
       const canonicalId = resolveCanonicalExerciseIdInline(exId, exName);
+      const activeChildVariantId = getActiveChildVariantIdForExerciseInline(exId);
       if (!Array.isArray(state.exerciseHistory[canonicalId])) {
         state.exerciseHistory[canonicalId] = [];
       }
       const list = state.exerciseHistory[canonicalId];
-      let sess = list.find(s => s && Number(s.week) === Number(week) && Number(s.dayIdx) === Number(dayIdx));
+      let sess = list.find(
+        s =>
+          s &&
+          Number(s.week) === Number(week) &&
+          Number(s.dayIdx) === Number(dayIdx) &&
+          (!s.childVariantId || s.childVariantId === activeChildVariantId)
+      );
       if (!sess) {
         sess = {
           exerciseID: canonicalId,
+          childVariantId: activeChildVariantId,
           timestamp: Date.now(),
           week: Number(week),
           dayIdx: Number(dayIdx),
@@ -5815,6 +5866,7 @@
         };
         list.push(sess);
       } else {
+        sess.childVariantId = activeChildVariantId;
         sess.timestamp = Date.now();
       }
       const existingIdx = sess.sets.findIndex(st => Number(st.setIdx) === Number(setIdx));
@@ -5822,14 +5874,34 @@
         setIdx: Number(setIdx),
         weight: String(weight ?? ''),
         reps: String(reps ?? ''),
-        unit: unit || 'lbs'
+        unit: unit || 'lbs',
+        childVariantId: activeChildVariantId
       };
       if (existingIdx >= 0) sess.sets[existingIdx] = rec;
       else sess.sets.push(rec);
       sess.sets.sort((a, b) => Number(a.setIdx) - Number(b.setIdx));
+
+      // Strictly bind set log to active Child Variant ID in parentChildArchitecture
+      const arch = ensureParentChildStateInline();
+      if (arch && typeof window.logSetForChildVariant === 'function') {
+        try {
+          state.parentChildArchitecture = window.logSetForChildVariant(arch, {
+            childVariantId: activeChildVariantId,
+            week: Number(week),
+            dayIdx: Number(dayIdx),
+            setNumber: Number(setIdx),
+            weight: String(weight ?? '0'),
+            reps: String(reps ?? '0'),
+            unit: unit === 'kg' ? 'kg' : 'lbs',
+            done: true
+          });
+        } catch (err) {
+          // Keep local workout logging uninterrupted
+        }
+      }
     }
 
-    function getLastKnownExerciseSessionInline(canonicalId, currentWeek, currentDayIdx) {
+    function getLastKnownExerciseSessionInline(canonicalId, currentWeek, currentDayIdx, requiredChildVariantId) {
       const candidates = [];
       const historyList = (state && state.exerciseHistory && Array.isArray(state.exerciseHistory[canonicalId]))
         ? state.exerciseHistory[canonicalId]
@@ -5837,6 +5909,20 @@
       historyList.forEach(sess => {
         if (!sess || !Array.isArray(sess.sets) || sess.sets.length === 0) return;
         if (Number(sess.week) === Number(currentWeek) && Number(sess.dayIdx) === Number(currentDayIdx)) return;
+        if (
+          requiredChildVariantId &&
+          sess.childVariantId &&
+          sess.childVariantId !== requiredChildVariantId
+        ) {
+          return;
+        }
+        if (
+          requiredChildVariantId &&
+          !/__default$/i.test(requiredChildVariantId) &&
+          !sess.childVariantId
+        ) {
+          return;
+        }
         const completedSets = sess.sets.filter(st =>
           st &&
           st.done !== false &&
@@ -5851,13 +5937,27 @@
         }
       });
 
-      // Also scan state.workoutLogs across ALL weeks & days by strict canonical exerciseID (completed sets only!)
+      // Also scan state.workoutLogs across ALL weeks & days by strict canonical exerciseID & Child Variant ID
       if (state && state.workoutLogs && typeof state.workoutLogs === 'object') {
         const groupedBySlot = {};
         Object.keys(state.workoutLogs).forEach(k => {
           const entry = state.workoutLogs[k];
           if (!entry || entry.done !== true || entry.isLogged === false) return;
           if (String(entry.weight || '').trim() === '' && String(entry.reps || '').trim() === '') return;
+          if (
+            requiredChildVariantId &&
+            entry.childVariantId &&
+            entry.childVariantId !== requiredChildVariantId
+          ) {
+            return;
+          }
+          if (
+            requiredChildVariantId &&
+            !/__default$/i.test(requiredChildVariantId) &&
+            !entry.childVariantId
+          ) {
+            return;
+          }
           const m = /^w(\d+)_(\d+)_(.+)_(\d+)$/.exec(k);
           if (!m) return;
           const wNum = parseInt(m[1], 10);
@@ -5870,6 +5970,7 @@
           if (!groupedBySlot[slotTag]) {
             groupedBySlot[slotTag] = {
               exerciseID: canonicalId,
+              childVariantId: entry.childVariantId || requiredChildVariantId || null,
               timestamp: Number(entry.updatedAt) || (wNum * 100 + dNum),
               week: wNum,
               dayIdx: dNum,
@@ -12967,11 +13068,14 @@
       renderWorkoutView();
 
       try {
+        const baseCleanSlotSlug = normalizeInlineVariantSlug(String(exObj.originalId || exObj.id || '').replace(/__[a-z0-9_]+$/i, ''));
         const resp = await fetch('/api/gemini', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'machine_photo_match',
+            parentSlotId: `slot_${baseCleanSlotSlug}`,
+            legacyExerciseId: baseCleanSlotSlug,
             exerciseName: exName,
             imageBase64: photoDataUrl,
             mimeType,
@@ -12985,17 +13089,43 @@
           })
         });
         const data = await resp.json().catch(() => ({}));
+        const verification = (data && data.verification) || null;
+        if (verification && verification.verificationStatus === 'invalid_image') {
+          state.pendingMachinePhotoMatchByEx[canonicalKey] = {
+            ...state.pendingMachinePhotoMatchByEx[canonicalKey],
+            status: 'error',
+            verification,
+            errorMessage: verification.verificationMessage || 'No gym machine was detected in this photo. Take a clear photo or pick below.',
+            showPicker: true
+          };
+          saveState();
+          renderWorkoutView();
+          return;
+        }
         if (resp.ok && data && data.ok && data.match && typeof window.buildPendingProposalFromVisionResponse === 'function') {
-          state.pendingMachinePhotoMatchByEx[canonicalKey] = window.buildPendingProposalFromVisionResponse({
+          const builtProposal = window.buildPendingProposalFromVisionResponse({
             canonicalExId: canonicalKey,
             exId: exObj.id,
             exerciseName: exName,
             photoDataUrl,
             visionPayload: data.match
           });
+          if (verification) {
+            builtProposal.verification = verification;
+            if (verification.verificationStatus === 'mismatch_warning') {
+              builtProposal.confidenceLabel = 'Mismatch Warning';
+              builtProposal.errorMessage = verification.verificationMessage;
+              builtProposal.showPicker = true;
+            }
+          }
+          state.pendingMachinePhotoMatchByEx[canonicalKey] = builtProposal;
           saveState();
           renderWorkoutView();
-          showToast('Machine detected! Tap Confirm Machine Match to update loop & video.');
+          showToast(
+            verification && verification.verificationStatus === 'mismatch_warning'
+              ? verification.verificationMessage
+              : 'Machine verified! Tap Confirm Machine Match to activate its isolated progression.'
+          );
           return;
         }
         const errMsg = (data && data.error) || 'Could not read the machine photo automatically. Pick your machine below with 1 tap.';
@@ -15631,8 +15761,61 @@
     }
 
     function getPreviousWeekSuggestion(currentWeek, dayIdx, exId, setIdx, exName) {
-      // Pillar 2: Chronological Multi-Frequency Historical Progression + 3-Button RIR Auto-Adjustment
+      // Phase 2: Enforce Strict Child-Variant Progression Isolation
       const canonicalId = resolveCanonicalExerciseIdInline(exId, exName || '');
+      const activeChildVariantId = getActiveChildVariantIdForExerciseInline(exId);
+      const isNonDefaultVariantActive = !/__default$/i.test(activeChildVariantId);
+
+      if (
+        isNonDefaultVariantActive &&
+        state.parentChildArchitecture &&
+        typeof window.computeIsolatedChildVariantProgression === 'function'
+      ) {
+        try {
+          const isolatedProg = window.computeIsolatedChildVariantProgression(
+            state.parentChildArchitecture,
+            {
+              childVariantId: activeChildVariantId,
+              currentWeek,
+              currentDayIdx: dayIdx,
+              preferredUnit: getExerciseUnit(exId)
+            }
+          );
+          if (!isolatedProg.hasPriorHistory) {
+            return null;
+          }
+          return {
+            week: isolatedProg.lastSessionWeek || currentWeek,
+            sourceLabel:
+              isolatedProg.lastSessionWeek === currentWeek
+                ? `Day ${(isolatedProg.lastSessionDayIdx || 0) + 1} • ${isolatedProg.variantName}`
+                : `Wk ${isolatedProg.lastSessionWeek} • ${isolatedProg.variantName}`,
+            isDailyPrev: true,
+            exerciseID: canonicalId,
+            childVariantId: activeChildVariantId,
+            weight: isolatedProg.suggestedWeight !== null ? String(isolatedProg.suggestedWeight) : '',
+            reps: String(isolatedProg.suggestedReps || ''),
+            unit: isolatedProg.unit || getExerciseUnit(exId),
+            explanationText: isolatedProg.explanation
+          };
+        } catch (err) {
+          // Fall through safely to filtered variant lookup
+        }
+      }
+
+      // Filter workoutLogs strictly to the active Child Variant ID so sibling machine sets never bleed across variants
+      const variantScopedWorkoutLogs = {};
+      if (state.workoutLogs && typeof state.workoutLogs === 'object') {
+        Object.keys(state.workoutLogs).forEach((lk) => {
+          const item = state.workoutLogs[lk];
+          if (!item || typeof item !== 'object') return;
+          if (item.childVariantId && item.childVariantId !== activeChildVariantId) return;
+          if (isNonDefaultVariantActive && !item.childVariantId) return;
+          variantScopedWorkoutLogs[lk] = item;
+        });
+      }
+
+      // Pillar 2: Chronological Multi-Frequency Historical Progression + 3-Button RIR Auto-Adjustment
       const activeGymTag = (state.gymLocationByEx && state.gymLocationByEx[exId]) || null;
       const isPinMode = Boolean(state.cableLogModeByEx && state.cableLogModeByEx[exId] === 'pin_plate');
       if (typeof window.resolveMostRecentChronologicalSession === 'function') {
@@ -15643,7 +15826,7 @@
           gymLocationTag: activeGymTag,
           currentWeek,
           currentDayIdx: dayIdx,
-          workoutLogs: state.workoutLogs || {},
+          workoutLogs: variantScopedWorkoutLogs,
           rirFeedbackBySession: state.rirFeedbackBySession || {},
           targetUnit: getExerciseUnit(exId),
           isCablePinMode: isPinMode
@@ -15659,6 +15842,7 @@
               : chrono.sourceLabel,
             isDailyPrev: true,
             exerciseID: canonicalId,
+            childVariantId: activeChildVariantId,
             weight: chrono.suggestedWeight > 0 ? String(chrono.suggestedWeight) : '',
             reps: chrono.reps,
             unit: chrono.unit || getExerciseUnit(exId),
@@ -15671,8 +15855,8 @@
         }
       }
 
-      // Fallback: Existing Smart Progressive Overload — use the LAST set weight from the most recent completed session
-      const lastKnownSession = getLastKnownExerciseSessionInline(canonicalId, currentWeek, dayIdx);
+      // Fallback: Existing Smart Progressive Overload — scoped strictly to active Child Variant ID
+      const lastKnownSession = getLastKnownExerciseSessionInline(canonicalId, currentWeek, dayIdx, activeChildVariantId);
       const lastSet = getLastSetFromSessionInline(lastKnownSession);
       if (lastKnownSession && lastSet && (String(lastSet.weight || '').trim() !== '' || String(lastSet.reps || '').trim() !== '')) {
         return {
@@ -15682,10 +15866,14 @@
             : `Wk ${lastKnownSession.week} • Day ${lastKnownSession.dayIdx + 1}`,
           isDailyPrev: true,
           exerciseID: canonicalId,
+          childVariantId: activeChildVariantId,
           weight: lastSet.weight,
           reps: lastSet.reps,
           unit: lastSet.unit || getExerciseUnit(exId)
         };
+      }
+      if (isNonDefaultVariantActive) {
+        return null;
       }
       if (exId === 'cable_ab_crunch') {
         return getPreviousDayAbSuggestion(currentWeek, dayIdx, setIdx);
@@ -24399,6 +24587,7 @@
             }
           }
           state.workoutLogs[key].unit = exUnit;
+          state.workoutLogs[key].childVariantId = getActiveChildVariantIdForExerciseInline(exId);
           state.workoutLogs[key].updatedAt = Date.now();
           state.workoutLogs[key].done = !state.workoutLogs[key].done;
           if (state.workoutLogs[key].done) {
@@ -24451,6 +24640,7 @@
                     done: true,
                     skipped: false,
                     unit: exUnit,
+                    childVariantId: getActiveChildVariantIdForExerciseInline(exId),
                     updatedAt: Date.now(),
                     autoLoggedFromLaterSet: true
                   });
@@ -25228,7 +25418,7 @@
         });
       });
 
-      // Phase 3: 1-Tap Confirm Machine Photo Match -> Updates Layer 1 Loop, Movement Family & Layer 2 Tutorial
+      // Phase 2 & 3: 1-Tap Confirm Machine Photo Match -> Registers & Activates Isolated Child Variant + Updates Dual Media
       listEl.querySelectorAll('.confirm-machine-match-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const canonicalKey = btn.getAttribute('data-confirm-machine-match-ex');
@@ -25251,10 +25441,45 @@
             state.machineMediaByEx[canonicalKey] = confirmed;
             if (baseKey && baseKey !== canonicalKey) state.machineMediaByEx[baseKey] = confirmed;
           }
+          const arch = ensureParentChildStateInline();
+          if (arch && typeof window.applyAiVerifiedMachineVariantToSlot === 'function') {
+            try {
+              const targetExKey = baseKey || proposal.exId || canonicalKey;
+              const vPayload = proposal.verification || {
+                isValidGymEquipment: true,
+                matchesParentSlot: true,
+                verificationStatus: 'verified',
+                confidenceScore: 0.9,
+                matchedCatalogKey: proposal.detectedCatalogKey || '',
+                machineName: proposal.machineName || 'Gym Machine',
+                equipmentType:
+                  proposal.loadMode === 'plate_2sides'
+                    ? 'plate_loaded_machine'
+                    : proposal.loadMode === 'cable_stack'
+                      ? 'cable_machine'
+                      : 'pin_stack_machine',
+                loadMode: proposal.loadMode || 'pin_stack',
+                detectedMovementPattern: proposal.movementLoopKey || 'push',
+                detectedTargetMuscle: 'Target Muscle',
+                setupCue: proposal.setupCue || '',
+                verificationMessage: `Verified ${proposal.machineName}`
+              };
+              const applied = window.applyAiVerifiedMachineVariantToSlot(arch, {
+                parentSlotIdOrExerciseId: targetExKey,
+                machinePhoto: proposal.photoDataUrl || '',
+                fallbackVideoUrl: proposal.tutorialVideoUrl || '',
+                verification: vPayload,
+                forceManualOverride: true
+              });
+              if (applied && applied.applied) {
+                state.parentChildArchitecture = applied.updatedArch;
+              }
+            } catch (err) {}
+          }
           delete state.pendingMachinePhotoMatchByEx[canonicalKey];
           saveState();
           renderWorkoutView();
-          showToast(`Matched loop & video to ${proposal.machineName} across all weeks!`);
+          showToast(`Activated isolated variant "${proposal.machineName}"! Original exercise logs stay protected.`);
         });
       });
 
@@ -25285,10 +25510,46 @@
             if (!state.machineMediaByEx || typeof state.machineMediaByEx !== 'object') state.machineMediaByEx = {};
             state.machineMediaByEx[canonicalKey] = confirmed;
             if (baseKey && baseKey !== canonicalKey) state.machineMediaByEx[baseKey] = confirmed;
+
+            const arch = ensureParentChildStateInline();
+            if (arch && typeof window.applyAiVerifiedMachineVariantToSlot === 'function') {
+              try {
+                const targetExKey = baseKey || (pending && pending.exId) || canonicalKey;
+                const applied = window.applyAiVerifiedMachineVariantToSlot(arch, {
+                  parentSlotIdOrExerciseId: targetExKey,
+                  machinePhoto: (pending && pending.photoDataUrl) || '',
+                  fallbackVideoUrl: confirmed.tutorialVideoUrl || '',
+                  verification: {
+                    isValidGymEquipment: true,
+                    matchesParentSlot: true,
+                    verificationStatus: 'verified',
+                    confidenceScore: 1,
+                    matchedCatalogKey: catalogKey,
+                    machineName: confirmed.machineName,
+                    equipmentType:
+                      confirmed.loadMode === 'plate_2sides'
+                        ? 'plate_loaded_machine'
+                        : confirmed.loadMode === 'cable_stack'
+                          ? 'cable_machine'
+                          : 'pin_stack_machine',
+                    loadMode: confirmed.loadMode || 'pin_stack',
+                    detectedMovementPattern: confirmed.movementLoopKey || 'push',
+                    detectedTargetMuscle: 'Target Muscle',
+                    setupCue: confirmed.setupCue || '',
+                    verificationMessage: `Selected ${confirmed.machineName}`
+                  },
+                  forceManualOverride: true
+                });
+                if (applied && applied.applied) {
+                  state.parentChildArchitecture = applied.updatedArch;
+                }
+              } catch (err) {}
+            }
+
             if (state.pendingMachinePhotoMatchByEx) delete state.pendingMachinePhotoMatchByEx[canonicalKey];
             saveState();
             renderWorkoutView();
-            showToast(`Matched loop & video to ${confirmed.machineName} across all weeks!`);
+            showToast(`Activated isolated variant "${confirmed.machineName}"!`);
           }
         });
       });
@@ -25312,9 +25573,18 @@
             if (canonicalKey) delete state.machineMediaByEx[canonicalKey];
             if (baseKey) delete state.machineMediaByEx[baseKey];
           }
+          const arch = ensureParentChildStateInline();
+          if (arch && typeof window.resetParentSlotToDefaultChildVariant === 'function') {
+            try {
+              state.parentChildArchitecture = window.resetParentSlotToDefaultChildVariant(
+                arch,
+                baseKey || canonicalKey
+              );
+            } catch (err) {}
+          }
           saveState();
           renderWorkoutView();
-          showToast('Restored original equipment loop and video tutorial.');
+          showToast('Switched back to Default Variant. Both variants keep their isolated set history!');
         });
       });
 

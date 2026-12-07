@@ -11,6 +11,12 @@ import {
   buildVerifiedWholeFoodDailyPlan,
   enforceCompleteNutritionPayload
 } from './nutritionSchema.js';
+import {
+  MACHINE_VERIFICATION_SYSTEM_INSTRUCTION,
+  buildGeminiMachineVerificationResponseSchema,
+  normalizeMachineVerificationPayload,
+  resolveParentSlotContext
+} from './machineVerificationSchema.js';
 
 const PRIMARY_MODEL = 'gemini-4-hydrogen';
 const RETRY_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
@@ -171,8 +177,10 @@ export default async function handler(req, res) {
       : req.body || {};
   const initialAction = String(parsedInitialBody.action || '').trim().toLowerCase();
 
+  const injectedTestClient =
+    req && typeof req === 'object' && req.__testGeminiClient ? req.__testGeminiClient : null;
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  if (!apiKey && !injectedTestClient) {
     if (initialAction === 'nutrition_plan') {
       const fallbackPlan = buildVerifiedWholeFoodDailyPlan(
         parsedInitialBody.diet || parsedInitialBody.baseDiet || 'vegan'
@@ -190,7 +198,7 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-    const ai = createServerGeminiClient(apiKey);
+    const ai = injectedTestClient || createServerGeminiClient(apiKey);
     const action = String(body.action || '').trim().toLowerCase();
 
     // 1. Bounded Plain-Language Coach (Task 2)
@@ -324,8 +332,8 @@ export default async function handler(req, res) {
       return res.status(200).json(enforced.payload);
     }
 
-    // 4. Equipment-Accurate Machine Photo Match (Phase 3 Server-Side Vision)
-    if (action === 'machine_photo_match') {
+    // 4. Phase 2 AI Image Verification & Equipment-Accurate Machine Variant Match
+    if (action === 'machine_photo_match' || action === 'verify_machine_variant_photo') {
       const imageBase64Raw = String(body.imageBase64 || '').trim();
       if (!imageBase64Raw) {
         return res.status(400).json({
@@ -337,7 +345,8 @@ export default async function handler(req, res) {
       const mimeMatch = imageBase64Raw.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/);
       const mimeType = String(body.mimeType || (mimeMatch && mimeMatch[1]) || 'image/jpeg');
       const cleanB64 = imageBase64Raw.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
-      const exerciseName = String(body.exerciseName || 'Exercise').slice(0, 100);
+      const slotContext = resolveParentSlotContext(body);
+      const exerciseName = String(body.exerciseName || slotContext.slotName || 'Exercise').slice(0, 100);
       const candidates = Array.isArray(body.candidateMachines)
         ? body.candidateMachines.slice(0, 8)
         : [];
@@ -349,11 +358,15 @@ export default async function handler(req, res) {
         .join('\n');
 
       const visionPrompt = [
-        `Identify the gym machine or exercise equipment shown in this photo for the exercise "${exerciseName}".`,
-        'Inspect the seat angle, pads, cables, handles, pulley height, and whether weight uses a pin stack, cable stack, or plates loaded on horns.',
-        candidateLines ? `Best matching curated catalog choices:\n${candidateLines}` : '',
-        'Pick the closest matching catalogKey from the curated list when it fits, or describe the exact gym machine clearly in plain Grade 6-8 English.',
-        'Write a short 1-sentence plain-English setupCue (under 20 words) with zero medical or fitness jargon.'
+        `Verify the gym machine or exercise equipment in this photo against Parent Slot "${slotContext.parentSlotId}" (${slotContext.slotName}).`,
+        `Expected Movement Pattern: "${slotContext.movementPatternLabel}" (${slotContext.movementPattern}).`,
+        `Expected Target Muscle: "${slotContext.targetMuscle}".`,
+        `Programmed Exercise Label: "${exerciseName}".`,
+        'Inspect the seat angle, pads, cables, handles, pulley height, and whether weight uses a barbell, dumbbells, pin stack, cable stack, or weight plates on horns.',
+        'Check 1: Does this photo actually show gym exercise equipment? Set isValidGymEquipment=false if not.',
+        'Check 2: Does this machine biomechanically train the expected Parent Slot movement pattern and target muscle? Set matchesParentSlot=false if it trains a different muscle group.',
+        candidateLines ? `Curated machine catalog candidates:\n${candidateLines}` : '',
+        'Write setupCue and verificationMessage in clear Grade 6-8 plain English (under 20 words each).'
       ]
         .filter(Boolean)
         .join('\n');
@@ -369,51 +382,9 @@ export default async function handler(req, res) {
           }
         ],
         config: {
-          systemInstruction:
-            'You are a gym equipment recognition expert helping an accessible fitness app match a user machine photo to the exact demo loop and video tutorial. Return clean JSON matching the schema.',
+          systemInstruction: MACHINE_VERIFICATION_SYSTEM_INSTRUCTION,
           responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              matchedCatalogKey: {
-                type: Type.STRING,
-                description: 'Closest catalogKey from candidateMachines, or empty string if custom.'
-              },
-              machineName: {
-                type: Type.STRING,
-                description: 'Clear gym machine name, e.g. Seated Chest Press Machine.'
-              },
-              equipmentModality: {
-                type: Type.STRING,
-                enum: ['barbell', 'dumbbell', 'cable', 'machine', 'bodyweight', 'cardio_machine']
-              },
-              movementLoopKey: {
-                type: Type.STRING,
-                enum: ['push', 'pull', 'squat', 'isolation', 'cardio']
-              },
-              loadMode: {
-                type: Type.STRING,
-                enum: ['pin_stack', 'plate_2sides', 'cable_stack', 'bodyweight']
-              },
-              confidenceLabel: {
-                type: Type.STRING,
-                enum: ['High Match', 'Good Match', 'Best Guess']
-              },
-              setupCue: {
-                type: Type.STRING,
-                description: 'One short ELI12 setup tip under 20 words.'
-              }
-            },
-            required: [
-              'matchedCatalogKey',
-              'machineName',
-              'equipmentModality',
-              'movementLoopKey',
-              'loadMode',
-              'confidenceLabel',
-              'setupCue'
-            ]
-          }
+          responseSchema: buildGeminiMachineVerificationResponseSchema(Type)
         }
       });
 
@@ -429,18 +400,31 @@ export default async function handler(req, res) {
         });
       }
 
+      const verification = normalizeMachineVerificationPayload(parsed, {
+        ...body,
+        exerciseName
+      });
+
       return res.status(200).json({
         ok: true,
         configured: true,
         model: modelUsed,
+        verification,
         match: {
-          matchedCatalogKey: String(parsed.matchedCatalogKey || '').trim(),
-          machineName: String(parsed.machineName || '').trim(),
-          equipmentModality: String(parsed.equipmentModality || 'machine').trim(),
-          movementLoopKey: String(parsed.movementLoopKey || 'push').trim(),
-          loadMode: String(parsed.loadMode || 'pin_stack').trim(),
-          confidenceLabel: String(parsed.confidenceLabel || 'Good Match').trim(),
-          setupCue: String(parsed.setupCue || '').trim()
+          matchedCatalogKey: verification.matchedCatalogKey,
+          machineName: verification.machineName,
+          equipmentType: verification.equipmentType,
+          equipmentModality: verification.equipmentModality,
+          movementLoopKey: verification.movementLoopKey,
+          loadMode: verification.loadMode,
+          confidenceLabel: verification.confidenceLabel,
+          confidenceScore: verification.confidenceScore,
+          setupCue: verification.setupCue,
+          isValidGymEquipment: verification.isValidGymEquipment,
+          matchesParentSlot: verification.matchesParentSlot,
+          verificationStatus: verification.verificationStatus,
+          verificationMessage: verification.verificationMessage,
+          proposedChildVariantId: verification.proposedChildVariantId
         }
       });
     }
