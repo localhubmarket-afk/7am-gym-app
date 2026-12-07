@@ -33718,6 +33718,30 @@
       if (shopBrandCustomPriceInput) {
         shopBrandCustomPriceInput.addEventListener('input', updateShopBrandDeltaPreview);
       }
+      if (shopBrandSwapModal) {
+        shopBrandSwapModal.querySelectorAll('.shop-price-step-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (!shopBrandCustomPriceInput || !activeShopBrandSwapItem) return;
+            const delta = parseFloat(btn.getAttribute('data-shop-price-step') || '0');
+            if (!Number.isFinite(delta) || delta === 0) return;
+            const basePrice = parseShopDollar(activeShopBrandSwapItem.baseWeeklyCost || activeShopBrandSwapItem.weeklyCost);
+            const curRaw = parseFloat(shopBrandCustomPriceInput.value);
+            const curPrice = Number.isFinite(curRaw) && curRaw >= 0 ? curRaw : basePrice;
+            const nextPrice = Math.max(0, +(curPrice + delta).toFixed(2));
+            shopBrandCustomPriceInput.value = nextPrice.toFixed(2);
+            updateShopBrandDeltaPreview();
+          });
+        });
+        const resetPriceToBudgetBtn = shopBrandSwapModal.querySelector('[data-shop-price-reset="true"]');
+        if (resetPriceToBudgetBtn) {
+          resetPriceToBudgetBtn.addEventListener('click', () => {
+            if (!shopBrandCustomPriceInput || !activeShopBrandSwapItem) return;
+            const basePrice = parseShopDollar(activeShopBrandSwapItem.baseWeeklyCost || activeShopBrandSwapItem.weeklyCost);
+            shopBrandCustomPriceInput.value = basePrice.toFixed(2);
+            updateShopBrandDeltaPreview();
+          });
+        }
+      }
       if (applyShopBrandPresetBtn) {
         applyShopBrandPresetBtn.addEventListener('click', () => {
           if (!activeShopBrandSwapItem || !activeShopBrandPreset) return;
@@ -39130,7 +39154,7 @@
           <h3 id="shop-brand-swap-title" class="text-base font-extrabold text-slate-50">⇄ Swap Brand / Quality</h3>
           <p id="shop-brand-swap-item-name" class="text-xs text-slate-300 mt-0.5">Override budget price with a premium or custom brand.</p>
         </div>
-        <button type="button" id="close-shop-brand-swap-modal-btn" aria-label="Close" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0">✕</button>
+        <button type="button" id="close-shop-brand-swap-modal-btn" aria-label="Close brand swap modal" class="min-h-[48px] min-w-[48px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0">✕</button>
       </div>
 
       <!-- Budget Baseline Strip -->
@@ -39147,7 +39171,7 @@
         </div>
         <div id="shop-brand-preset-name" class="text-xs font-bold text-slate-100">Organic Premium Option</div>
         <p id="shop-brand-preset-note" class="text-[0.6875rem] text-slate-300 leading-snug"></p>
-        <button type="button" id="apply-shop-brand-preset-btn" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-slate-50 text-xs font-extrabold transition">
+        <button type="button" id="apply-shop-brand-preset-btn" class="min-h-[48px] w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-slate-50 text-xs font-extrabold transition">
           Use Recommended Premium Swap
         </button>
       </div>
@@ -39157,22 +39181,31 @@
         <div class="text-xs font-extrabold text-slate-100">Or Enter Your Own Brand &amp; Price</div>
         <div class="space-y-1">
           <label for="shop-brand-custom-name-input" class="block text-[0.6875rem] font-bold text-slate-300">Brand / Quality Name</label>
-          <input id="shop-brand-custom-name-input" name="gym_nonauth_shop_brand_name" type="text" autocomplete="off" autocorrect="on" spellcheck="true" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" data-non-auth-input="true" placeholder="e.g., Organic Sprouted Tofu" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 placeholder-slate-300 focus:outline-none focus:border-indigo-400" />
+          <input id="shop-brand-custom-name-input" name="gym_nonauth_shop_brand_name" type="text" autocomplete="off" autocorrect="on" spellcheck="true" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" data-non-auth-input="true" placeholder="e.g., Organic Sprouted Tofu" class="min-h-[48px] w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 placeholder-slate-300 focus:outline-none focus:border-indigo-400" />
         </div>
-        <div class="space-y-1">
+        <div class="space-y-2">
           <label for="shop-brand-custom-price-input" class="block text-[0.6875rem] font-bold text-slate-300">Weekly Price ($/wk)</label>
-          <div class="flex items-center gap-2">
-            <input id="shop-brand-custom-price-input" type="number" step="0.05" min="0" placeholder="12.47" class="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-bold text-slate-100 placeholder-slate-300 focus:outline-none focus:border-indigo-400" />
-            <span id="shop-brand-delta-preview" class="text-[0.6875rem] font-extrabold px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-amber-200 whitespace-nowrap">+$0.00/wk</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex items-center gap-1.5 bg-slate-950 border border-slate-700 rounded-xl p-1 flex-1 min-w-[12rem]" role="group" aria-label="Weekly item price stepper">
+              <button type="button" data-shop-price-step="-0.5" aria-label="Decrease weekly price by 50 cents" class="shop-price-step-btn min-h-[44px] min-w-[44px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-extrabold transition">−$0.50</button>
+              <input id="shop-brand-custom-price-input" type="number" inputmode="decimal" step="0.05" min="0" placeholder="12.47" class="min-h-[44px] w-full min-w-[4rem] text-center rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-sm font-mono font-extrabold text-slate-100 placeholder-slate-300 focus:outline-none focus:border-indigo-400" />
+              <button type="button" data-shop-price-step="0.5" aria-label="Increase weekly price by 50 cents" class="shop-price-step-btn min-h-[44px] min-w-[44px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-extrabold transition">+$0.50</button>
+            </div>
+            <span id="shop-brand-delta-preview" class="min-h-[44px] inline-flex items-center text-xs font-extrabold px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-amber-200 whitespace-nowrap tabular-nums">+$0.00/wk</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Fine tune weekly price">
+            <button type="button" data-shop-price-step="-0.1" aria-label="Decrease weekly price by 10 cents" class="shop-price-step-btn min-h-[44px] px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-extrabold transition">−$0.10</button>
+            <button type="button" data-shop-price-step="0.1" aria-label="Increase weekly price by 10 cents" class="shop-price-step-btn min-h-[44px] px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-emerald-300 text-xs font-extrabold transition">+$0.10</button>
+            <button type="button" data-shop-price-reset="true" aria-label="Set price input back to budget baseline" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-sky-200 text-xs font-extrabold transition">↺ Budget Price</button>
           </div>
         </div>
       </div>
 
       <div class="grid grid-cols-2 gap-2 pt-1" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
-        <button type="button" id="reset-shop-brand-swap-btn" class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold transition">
+        <button type="button" id="reset-shop-brand-swap-btn" class="min-h-[48px] py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold transition">
           ↺ Reset to Budget
         </button>
-        <button type="button" id="save-shop-brand-swap-btn" class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-50 text-xs font-extrabold transition">
+        <button type="button" id="save-shop-brand-swap-btn" class="min-h-[48px] py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-50 text-xs font-extrabold transition">
           Save &amp; Recalculate
         </button>
       </div>
@@ -39187,17 +39220,17 @@
           <h3 id="diet-selector-modal-title" class="text-base font-extrabold text-slate-50">⚙️ Diet &amp; Intolerances</h3>
           <p class="text-xs text-slate-300 mt-0.5">Pick your base diet and any foods to avoid.</p>
         </div>
-        <button type="button" id="close-diet-selector-modal-btn" aria-label="Close" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0">✕</button>
+        <button type="button" id="close-diet-selector-modal-btn" aria-label="Close diet selector modal" class="min-h-[48px] min-w-[48px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0">✕</button>
       </div>
 
       <!-- Base Diet (Single Select) -->
       <div class="space-y-1.5">
         <div class="text-xs font-extrabold text-slate-50">What is your base diet?</div>
         <div class="grid grid-cols-2 gap-2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;" role="group" aria-label="Base Diet Selector">
-          <button type="button" data-modal-base-diet="Omnivore (Cheapest)" class="diet-modal-base-pill py-2.5 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Omnivore (Cheapest)</button>
-          <button type="button" data-modal-base-diet="Vegan" class="diet-modal-base-pill py-2.5 px-2.5 rounded-xl border text-xs font-extrabold bg-cyan-500/20 text-cyan-100 border-cyan-400">Vegan</button>
-          <button type="button" data-modal-base-diet="Vegetarian" class="diet-modal-base-pill py-2.5 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Vegetarian</button>
-          <button type="button" data-modal-base-diet="Keto" class="diet-modal-base-pill py-2.5 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Keto</button>
+          <button type="button" data-modal-base-diet="Omnivore (Cheapest)" class="diet-modal-base-pill min-h-[48px] py-2.5 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Omnivore (Cheapest)</button>
+          <button type="button" data-modal-base-diet="Vegan" class="diet-modal-base-pill min-h-[48px] py-2.5 px-2.5 rounded-xl border text-xs font-extrabold bg-cyan-500/20 text-cyan-100 border-cyan-400">Vegan</button>
+          <button type="button" data-modal-base-diet="Vegetarian" class="diet-modal-base-pill min-h-[48px] py-2.5 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Vegetarian</button>
+          <button type="button" data-modal-base-diet="Keto" class="diet-modal-base-pill min-h-[48px] py-2.5 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Keto</button>
         </div>
       </div>
 
@@ -39205,9 +39238,9 @@
       <div class="space-y-1.5">
         <div class="text-xs font-extrabold text-slate-50">Any intolerances?</div>
         <div class="grid grid-cols-3 gap-2" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;" role="group" aria-label="Dietary Intolerances">
-          <button type="button" data-modal-intol="Gluten-Free" aria-pressed="false" class="diet-modal-intol-pill py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-300 border-slate-700 inline-flex items-center justify-center gap-1.5"><span class="intol-check-box" aria-hidden="true">☐</span><span>Gluten-Free</span></button>
-          <button type="button" data-modal-intol="Nut-Free" aria-pressed="false" class="diet-modal-intol-pill py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-300 border-slate-700 inline-flex items-center justify-center gap-1.5"><span class="intol-check-box" aria-hidden="true">☐</span><span>Nut-Free</span></button>
-          <button type="button" data-modal-intol="Soy-Free" aria-pressed="false" class="diet-modal-intol-pill py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-300 border-slate-700 inline-flex items-center justify-center gap-1.5"><span class="intol-check-box" aria-hidden="true">☐</span><span>Soy-Free</span></button>
+          <button type="button" data-modal-intol="Gluten-Free" aria-pressed="false" class="diet-modal-intol-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700 inline-flex items-center justify-center gap-1.5"><span class="intol-check-box" aria-hidden="true">☐</span><span>Gluten-Free</span></button>
+          <button type="button" data-modal-intol="Nut-Free" aria-pressed="false" class="diet-modal-intol-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700 inline-flex items-center justify-center gap-1.5"><span class="intol-check-box" aria-hidden="true">☐</span><span>Nut-Free</span></button>
+          <button type="button" data-modal-intol="Soy-Free" aria-pressed="false" class="diet-modal-intol-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700 inline-flex items-center justify-center gap-1.5"><span class="intol-check-box" aria-hidden="true">☐</span><span>Soy-Free</span></button>
         </div>
       </div>
 
@@ -39215,7 +39248,7 @@
         Active selection: Vegan
       </div>
 
-      <button type="button" id="save-diet-selector-modal-btn" class="w-full py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition">
+      <button type="button" id="save-diet-selector-modal-btn" class="min-h-[48px] w-full py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition">
         Done
       </button>
     </div>
@@ -39234,7 +39267,7 @@
         <button
           type="button"
           id="diet-change-cancel-btn"
-          class="w-full py-2.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold shadow-md transition"
+          class="min-h-[48px] w-full py-2.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold shadow-md transition"
         >
           Cancel
         </button>
