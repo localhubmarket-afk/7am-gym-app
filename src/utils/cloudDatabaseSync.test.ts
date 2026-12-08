@@ -5,17 +5,29 @@ import test from 'node:test';
 
 import { createStateApiHandler } from '../../api/state.js';
 import {
+  CUSTOM_SYNC_URL_VALIDATION_ERROR,
   MAX_SYNC_STATUS_ERROR_CHARS,
+  canParseUrlWithFallback,
   createCloudStateSyncClient,
   formatConciseSyncErrorText,
+  isTransientRetryableSyncFailure,
   isValidSyncUrl,
   prepareCloudSyncJsonPayload,
   resolveSyncAccountEndpoint,
   resolveTimestampedCloudConflict,
   sanitizeStoredCustomSyncUrl,
+  sanitizeSyncUrl,
   validateCustomSyncUrlInput,
   type CloudSyncStatusSnapshot
 } from './cloudDatabaseSync.ts';
+import { importGymStateFromJsonText } from './dataMigrationAndPull.ts';
+import {
+  clearAllGymIndexedDbStores,
+  enqueueIndexedDbSyncItem,
+  getPendingIndexedDbSyncItems
+} from './gymIndexedDb.ts';
+import { flushIndexedDbSyncOutbox } from './offlineFirstSync.ts';
+import { createSupabaseRealtimeSyncManager } from './realtimeAutoSync.ts';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..', '..');
 const INDEX_HTML_PATH = path.join(ROOT_DIR, 'index.html');
@@ -484,32 +496,61 @@ const CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET = [
   '}'
 ].join('\n');
 
-test('5. Strict URL validator (isValidSyncUrl) allows only https:// URLs or /api/... paths and rejects JS snippets, whitespace, and non-HTTPS schemes', () => {
-  // Valid https:// and relative /api/... sync endpoints
+test('5. Centralized sanitizeSyncUrl & isValidSyncUrl (URL.canParse + new URL fallback) allow only /api/... or https:// URLs and default invalid values to /api/state', () => {
+  // Valid https:// and relative /api/... sync endpoints remain intact
+  assert.equal(
+    sanitizeSyncUrl('https://script.google.com/macros/s/AKfycbx1234567890/exec'),
+    'https://script.google.com/macros/s/AKfycbx1234567890/exec'
+  );
+  assert.equal(
+    sanitizeSyncUrl('https://7am-gym-app.vercel.app/api/state?account_key=default'),
+    'https://7am-gym-app.vercel.app/api/state?account_key=default'
+  );
+  assert.equal(sanitizeSyncUrl('/api/state'), '/api/state');
+  assert.equal(
+    sanitizeSyncUrl('/api/state?account_key=user_francois%407amgym.app'),
+    '/api/state?account_key=user_francois%407amgym.app'
+  );
+
+  // Empty or invalid inputs, pasted Apps Script code, whitespace/newlines, JS syntax (`//`, `function`, `{`, `}`), and non-HTTPS schemes return '/api/state'
+  assert.equal(sanitizeSyncUrl(''), '/api/state');
+  assert.equal(sanitizeSyncUrl('   '), '/api/state');
+  assert.equal(sanitizeSyncUrl(null), '/api/state');
+  assert.equal(sanitizeSyncUrl(undefined), '/api/state');
+  assert.equal(sanitizeSyncUrl(CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET), '/api/state');
+  assert.equal(sanitizeSyncUrl('// Paste in Google Sheets -> Extensions -> Apps Script'), '/api/state');
+  assert.equal(sanitizeSyncUrl('//evil.example.com/api/state'), '/api/state');
+  assert.equal(sanitizeSyncUrl('https://example.com/path//inline-comment'), '/api/state');
+  assert.equal(sanitizeSyncUrl('function doGet() { return "{}"; }'), '/api/state');
+  assert.equal(sanitizeSyncUrl('https://example.com/exec?fn=function(){}'), '/api/state');
+  assert.equal(sanitizeSyncUrl('https://example.com/exec?obj={a:1}'), '/api/state');
+  assert.equal(sanitizeSyncUrl(' https://script.google.com/macros/s/abc/exec'), '/api/state');
+  assert.equal(sanitizeSyncUrl('https://script.google.com/macros/s/abc/exec\nfunction doGet(){}'), '/api/state');
+  assert.equal(sanitizeSyncUrl('https://script.google.com/macros/s/abc def/exec'), '/api/state');
+  assert.equal(sanitizeSyncUrl('http://script.google.com/macros/s/abc/exec'), '/api/state');
+  assert.equal(sanitizeSyncUrl('javascript:alert(1)'), '/api/state');
+  assert.equal(sanitizeSyncUrl('data:application/json,{}'), '/api/state');
+  assert.equal(sanitizeSyncUrl('/other/endpoint'), '/api/state');
+
+  // Verify fallback constructor branch when URL.canParse is absent on older WebViews
+  const originalCanParse = (URL as any).canParse;
+  try {
+    (URL as any).canParse = undefined;
+    assert.equal(canParseUrlWithFallback('https://7am-gym-app.vercel.app/api/state'), true);
+    assert.equal(canParseUrlWithFallback('not a valid url'), false);
+    assert.equal(sanitizeSyncUrl(CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET), '/api/state');
+    assert.equal(
+      sanitizeSyncUrl('https://script.google.com/macros/s/AKfycbx1234567890/exec'),
+      'https://script.google.com/macros/s/AKfycbx1234567890/exec'
+    );
+  } finally {
+    (URL as any).canParse = originalCanParse;
+  }
+
   assert.equal(isValidSyncUrl('https://script.google.com/macros/s/AKfycbx1234567890/exec'), true);
-  assert.equal(isValidSyncUrl('https://7am-gym-app.vercel.app/api/state?account_key=default'), true);
-  assert.equal(isValidSyncUrl('https://my-project-default-rtdb.firebaseio.com/gym_state.json'), true);
   assert.equal(isValidSyncUrl('/api/state'), true);
-  assert.equal(isValidSyncUrl('/api/state?account_key=user_francois%407amgym.app'), true);
-
-  // Corrupted Google Apps Script snippet & single-line JS comments / protocol-relative URLs
   assert.equal(isValidSyncUrl(CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET), false);
-  assert.equal(isValidSyncUrl('// Paste in Google Sheets -> Extensions -> Apps Script'), false);
-  assert.equal(isValidSyncUrl('//evil.example.com/api/state'), false);
-  assert.equal(isValidSyncUrl('function doGet() { return "{}"; }'), false);
-  assert.equal(isValidSyncUrl('https://example.com/exec?cb=()=>{}'), false);
-
-  // Whitespace, newlines, insecure or dangerous protocols, and non-/api relative paths
-  assert.equal(isValidSyncUrl(' https://script.google.com/macros/s/abc/exec'), false);
-  assert.equal(isValidSyncUrl('https://script.google.com/macros/s/abc/exec\nfunction doGet(){}'), false);
-  assert.equal(isValidSyncUrl('https://script.google.com/macros/s/abc def/exec'), false);
-  assert.equal(isValidSyncUrl('http://script.google.com/macros/s/abc/exec'), false);
-  assert.equal(isValidSyncUrl('javascript:alert(1)'), false);
-  assert.equal(isValidSyncUrl('data:application/json,{}'), false);
-  assert.equal(isValidSyncUrl('/other/endpoint'), false);
   assert.equal(isValidSyncUrl(''), false);
-  assert.equal(isValidSyncUrl(null), false);
-  assert.equal(isValidSyncUrl(undefined), false);
 });
 
 test('6. Pasted Google Apps Script snippet in localStorage and sync_outbox is rejected, auto-cleared, and safely routed to /api/state', async () => {
@@ -586,7 +627,7 @@ test('6. Pasted Google Apps Script snippet in localStorage and sync_outbox is re
   assert.equal(cleanedSavedState.cloudDbUrl, '', 'Persisted localStorage cloudDbUrl must be auto-cleared');
 
   const cleanedOutbox = JSON.parse(mockLocalStorage.getItem(OUTBOX_KEY)!);
-  assert.equal(cleanedOutbox[0].endpoint, '', 'Corrupted outbox endpoint must be scrubbed');
+  assert.equal(cleanedOutbox[0].endpoint, '/api/state', 'Corrupted outbox endpoint must be rerouted to /api/state');
   assert.equal(JSON.parse(cleanedOutbox[0].payloadJson).cloudDbUrl, '', 'Corrupted outbox payload cloudDbUrl must be scrubbed');
 
   // Step B: Re-corrupt liveState right before sync requests to prove pre-request guard also auto-recovers cleanly
@@ -655,15 +696,19 @@ test('7. Sync Settings form validation blocks invalid URLs and concise error for
   assert.equal(validGasUrl.normalizedUrl, 'https://script.google.com/macros/s/AKfycbzValidDeployId/exec');
   assert.equal(validGasUrl.errorMessage, null);
 
-  // Pasted Google Apps Script code is rejected with specific Apps Script guidance
+  // Pasted Google Apps Script code & invalid URLs are rejected with exact concise inline message
   const pastedCodeValidation = validateCustomSyncUrlInput(CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET);
   assert.equal(pastedCodeValidation.valid, false);
-  assert.match(String(pastedCodeValidation.errorMessage), /Google Apps Script code, not a URL/i);
+  assert.equal(pastedCodeValidation.errorMessage, CUSTOM_SYNC_URL_VALIDATION_ERROR);
+  assert.equal(
+    pastedCodeValidation.errorMessage,
+    'Enter a valid https:// URL or leave blank for built-in cloud sync'
+  );
 
-  // Arbitrary invalid text or http:// URL is rejected with clear inline message
+  // Arbitrary invalid text or http:// URL is rejected with exact concise inline message
   const plainHttpValidation = validateCustomSyncUrlInput('http://insecure.example.com/sync');
   assert.equal(plainHttpValidation.valid, false);
-  assert.match(String(plainHttpValidation.errorMessage), /valid https:\/\/ URL/i);
+  assert.equal(plainHttpValidation.errorMessage, CUSTOM_SYNC_URL_VALIDATION_ERROR);
 
   // Concise error formatter collapses multi-line Window.fetch URL parse dumps into clean single-line <= 120 chars
   const rawBrowserFetchCrash = `TypeError: Failed to execute 'fetch' on 'Window': Failed to parse URL from ${CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET}`;
@@ -671,9 +716,10 @@ test('7. Sync Settings form validation blocks invalid URLs and concise error for
   assert.ok(conciseFetchErr.length <= MAX_SYNC_STATUS_ERROR_CHARS);
   assert.equal(/[\r\n]/.test(conciseFetchErr), false);
   assert.equal(conciseFetchErr.includes('function doGet'), false);
+  assert.equal(/https?:\/\//i.test(conciseFetchErr), false);
   assert.match(conciseFetchErr, /Invalid custom sync URL cleared/i);
 
-  // Long 350-char raw error with huge URL and stack trace is stripped & truncated to <= 120 chars
+  // Long 350-char raw error with huge URL and stack trace strips raw URLs & truncates to <= 120 chars
   const hugeStackError =
     'Sync Error (502): Upstream gateway timeout while requesting https://very-long-subdomain.supabase.co/rest/v1/gym_state?select=id,data,updated_at&id=eq.user_extremely_long_identifier_string_1234567890\n    at pushStateToCloud (https://7am-gym-app.vercel.app/index.html:3720:15)\n    at HTMLButtonElement.<anonymous> (https://7am-gym-app.vercel.app/index.html:39055:9)';
   const formattedHuge = formatConciseSyncErrorText(hugeStackError);
@@ -682,6 +728,7 @@ test('7. Sync Settings form validation blocks invalid URLs and concise error for
     `Expected <= ${MAX_SYNC_STATUS_ERROR_CHARS} chars, got ${formattedHuge.length}: ${formattedHuge}`
   );
   assert.equal(/[\r\n]/.test(formattedHuge), false);
+  assert.equal(/https?:\/\//i.test(formattedHuge), false, 'Raw URLs must be stripped from visible error banner');
 
   // Verify sanitizeStoredCustomSyncUrl ignores non-corrupted URLs and clears whitespace-only values cleanly
   const validStateObj = { cloudDbUrl: 'https://script.google.com/macros/s/AKfycb123/exec' };
@@ -689,13 +736,196 @@ test('7. Sync Settings form validation blocks invalid URLs and concise error for
   assert.equal(kept.wasInvalid, false);
   assert.equal(kept.activeCustomUrl, 'https://script.google.com/macros/s/AKfycb123/exec');
 
-  // Verify index.html Sync Settings inline validation message & mobile header indicator layout protection
+  // Verify index.html Advanced: Custom Sync Endpoint <details>, inline validation, & mobile header indicator clamp
   const html = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
+  assert.match(html, /id="advanced-custom-sync-details"/);
+  assert.match(html, /Advanced:\s*Custom Sync Endpoint/);
   assert.match(html, /id="cloud-db-url-validation-msg"/);
+  assert.match(html, /function sanitizeSyncUrlInline\(/);
   assert.match(html, /function isValidSyncUrlInline\(/);
   assert.match(html, /function sanitizeStoredCustomSyncUrlInline\(/);
   assert.match(html, /function formatConciseSyncErrorInline\(/);
   assert.match(html, /setCloudDbUrlInlineValidationError\(/);
   assert.match(html, /id="cloud-sync-status-indicator"[^>]*max-w-full[^>]*overflow-hidden/);
   assert.match(html, /id="cloud-sync-status-text"[^>]*break-words/);
+});
+
+test('8. Self-healing JSON backup import, 210 queued offline updates flush to /api/state, non-infinite-retry guard, and PWA cache bump', async () => {
+  await clearAllGymIndexedDbStores();
+  const harness = createInMemoryCloudHarness();
+
+  const strictBrowserFetch: typeof fetch = async (input, init) => {
+    const rawUrl = typeof input === 'string' ? input : input.toString();
+    if (!isValidSyncUrl(rawUrl)) {
+      throw new TypeError(`Failed to execute 'fetch' on 'Window': Failed to parse URL from ${rawUrl}`);
+    }
+    return harness.clientFetchToApi(rawUrl, init);
+  };
+
+  // (a) JSON backup import containing corrupted Google Apps Script snippet clears cloudDbUrl while keeping all workout & nutrition logs intact
+  const storeMap = new Map<string, string>();
+  const mockStorage: Pick<Storage, 'getItem' | 'setItem'> = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k)! : null),
+    setItem: (k, v) => {
+      storeMap.set(k, String(v));
+    }
+  };
+
+  const corruptedJsonBackup = JSON.stringify({
+    backupFormat: '7am-gym-app-backup',
+    schemaVersion: 1,
+    gym_state: {
+      currentWeek: 3,
+      selectedWeek: 3,
+      selectedDayIndex: 2,
+      cloudDbUrl: CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET,
+      userProfile: { name: 'François', email: 'francois@7amgym.app', isGuest: false },
+      workoutLogs: {
+        w3_2_thu_inc_db_1: { weight: '55', reps: '10', done: true, unit: 'lbs' }
+      },
+      checkedMeals: { w3_d2_breakfast: true, w3_d2_dinner: true },
+      updatedAt: '2026-12-08T06:00:00.000Z',
+      last_updated: '2026-12-08T06:00:00.000Z'
+    }
+  });
+
+  let appliedImportedState: Record<string, any> | null = null;
+  const realtimeMgr = createSupabaseRealtimeSyncManager({
+    getLocalState: () => appliedImportedState || {},
+    getRecordId: () => 'user_francois@7amgym.app',
+    // Simulate a caller accidentally returning the corrupted Apps Script snippet from getApiEndpoint()
+    getApiEndpoint: () => CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET,
+    storage: mockStorage,
+    supabaseClient: null,
+    fetchImpl: strictBrowserFetch,
+    onRemoteStateApplied: (next) => {
+      appliedImportedState = next;
+    }
+  });
+
+  const importRes = await importGymStateFromJsonText({
+    jsonText: corruptedJsonBackup,
+    storage: mockStorage,
+    storageKey: 'bws_vegan_7am_app_v1',
+    onApplyLocalState: (st) => {
+      appliedImportedState = st;
+    },
+    pushToSupabase: (st) => realtimeMgr.pushNow(st, 'json_migration_import')
+  });
+
+  assert.equal(importRes.ok, true);
+  assert.equal(importRes.pushedToCloud, true);
+  assert.equal(importRes.state?.cloudDbUrl, '', 'Imported JSON corrupted cloudDbUrl must be erased');
+  assert.equal(
+    importRes.state?.workoutLogs?.w3_2_thu_inc_db_1?.weight,
+    '55',
+    'Workout logs in imported JSON must be preserved intact'
+  );
+  assert.equal(
+    importRes.state?.checkedMeals?.w3_d2_breakfast,
+    true,
+    'Nutrition logs in imported JSON must be preserved intact'
+  );
+  const persistedAfterImport = JSON.parse(mockStorage.getItem('bws_vegan_7am_app_v1')!);
+  assert.equal(persistedAfterImport.cloudDbUrl, '');
+  realtimeMgr.destroy();
+
+  // (b) 210 queued offline updates originally enqueued with the corrupted Apps Script snippet reroute & flush cleanly to /api/state
+  await clearAllGymIndexedDbStores();
+  for (let i = 1; i <= 210; i += 1) {
+    await enqueueIndexedDbSyncItem({
+      id: `queued_offline_${i}`,
+      seq: i,
+      createdAtMs: 1765150000000 + i,
+      endpoint: CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET,
+      payloadJson: JSON.stringify({
+        currentWeek: 3,
+        selectedDayIndex: 2,
+        cloudDbUrl: CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET,
+        workoutLogs: {
+          [`w3_2_set_${i}`]: { weight: String(100 + i), reps: '8', done: true, unit: 'lbs' }
+        },
+        updatedAt: new Date(1765150000000 + i * 1000).toISOString(),
+        last_updated: new Date(1765150000000 + i * 1000).toISOString()
+      }),
+      reason: 'set_logged'
+    });
+  }
+
+  const pendingBefore = await getPendingIndexedDbSyncItems();
+  assert.equal(pendingBefore.length, 210);
+  assert.ok(
+    pendingBefore.every((item) => item.endpoint === '/api/state'),
+    'All 210 queued items must have their corrupted endpoints sanitized to /api/state'
+  );
+
+  const flush210 = await flushIndexedDbSyncOutbox({
+    fetchImpl: strictBrowserFetch,
+    onlineOverride: true
+  });
+  assert.equal(flush210.attempted, 210);
+  assert.equal(flush210.flushed, 210);
+  assert.equal(flush210.remaining, 0);
+  assert.equal(flush210.stoppedOnError, false);
+
+  // (c) Permanent 400 client validation error never traps the offline queue, while transient 503 error stays queued for retry
+  assert.equal(isTransientRetryableSyncFailure({ httpStatus: 400, online: true }), false);
+  assert.equal(isTransientRetryableSyncFailure({ httpStatus: 422, online: true }), false);
+  assert.equal(
+    isTransientRetryableSyncFailure({ error: new TypeError('Failed to parse URL'), online: true }),
+    false
+  );
+  assert.equal(isTransientRetryableSyncFailure({ httpStatus: 503, online: true }), true);
+  assert.equal(isTransientRetryableSyncFailure({ httpStatus: 429, online: true }), true);
+  assert.equal(isTransientRetryableSyncFailure({ online: false }), true);
+
+  await enqueueIndexedDbSyncItem({
+    id: 'bad_400_item',
+    seq: 1,
+    createdAtMs: 1765160000001,
+    endpoint: '/api/state',
+    payloadJson: JSON.stringify({ malformed: true })
+  });
+  await enqueueIndexedDbSyncItem({
+    id: 'transient_503_item',
+    seq: 2,
+    createdAtMs: 1765160000002,
+    endpoint: '/api/state',
+    payloadJson: JSON.stringify({ currentWeek: 3, workoutLogs: {} })
+  });
+
+  let callIdx = 0;
+  const mixedStatusFetch: typeof fetch = async () => {
+    callIdx += 1;
+    if (callIdx === 1) {
+      return new Response(JSON.stringify({ error: 'Permanent 400 client payload error' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response(JSON.stringify({ error: 'Transient 503 upstream outage' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  };
+
+  const mixedFlush = await flushIndexedDbSyncOutbox({
+    fetchImpl: mixedStatusFetch,
+    onlineOverride: true
+  });
+  assert.equal(mixedFlush.attempted, 2);
+  assert.equal(mixedFlush.remaining, 1, 'Permanent 400 item must be dropped while transient 503 item remains queued');
+  const remainingAfterMixed = await getPendingIndexedDbSyncItems();
+  assert.equal(remainingAfterMixed[0].id, 'transient_503_item');
+  await clearAllGymIndexedDbStores();
+
+  // (d) Verify PWA service worker cache versions were bumped so existing mobile installations fetch the updated bundle
+  const tsSw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'service-worker.ts'), 'utf8');
+  const pubSw = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+  const rootSw = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
+  assert.match(tsSw, /budget-gym-shell-v12/);
+  assert.match(tsSw, /budget-gym-assets-v12/);
+  assert.match(pubSw, /budget-gym-shell-v12/);
+  assert.match(pubSw, /budget-gym-assets-v12/);
+  assert.match(rootSw, /budget-gym-v8/);
 });

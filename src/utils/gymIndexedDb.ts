@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { sanitizeStateSyncUrlFields, sanitizeSyncUrl } from './cloudDatabaseSync';
 
 export const GYM_IDB_NAME = 'budget_gym_offline_db';
 export const GYM_IDB_VERSION = 1;
@@ -60,6 +61,24 @@ function allocateNextOutboxSeq(): number {
   return monotonicOutboxSeq;
 }
 
+function scrubPayloadJsonSyncUrls(rawPayloadJson: string): string {
+  if (typeof rawPayloadJson !== 'string' || !rawPayloadJson.includes('cloudDbUrl')) {
+    return rawPayloadJson;
+  }
+  try {
+    const parsed = JSON.parse(rawPayloadJson);
+    if (parsed && typeof parsed === 'object') {
+      const cleaned = sanitizeStateSyncUrlFields(parsed);
+      if (cleaned.wasInvalid) {
+        return JSON.stringify(parsed);
+      }
+    }
+  } catch {
+    // Keep original string if not JSON
+  }
+  return rawPayloadJson;
+}
+
 function normalizeOutboxRecord(raw: Partial<SyncOutboxRecord> & { id?: string }): SyncOutboxRecord {
   const createdAtMs =
     typeof raw.createdAtMs === 'number' && Number.isFinite(raw.createdAtMs)
@@ -68,6 +87,11 @@ function normalizeOutboxRecord(raw: Partial<SyncOutboxRecord> & { id?: string })
   const seq =
     typeof raw.seq === 'number' && Number.isFinite(raw.seq) ? raw.seq : 0;
   const nowIso = new Date(createdAtMs).toISOString();
+  const rawEndpoint = String(raw.endpoint || '').trim();
+  const safeEndpoint =
+    !rawEndpoint || rawEndpoint === 'pending_endpoint'
+      ? rawEndpoint
+      : sanitizeSyncUrl(rawEndpoint);
   return {
     id: String(raw.id || `fifo_${createdAtMs}_${allocateNextOutboxSeq()}`),
     seq,
@@ -76,8 +100,8 @@ function normalizeOutboxRecord(raw: Partial<SyncOutboxRecord> & { id?: string })
     actionType: String(raw.actionType || raw.reason || 'set_logged'),
     setKey: raw.setKey ?? null,
     exerciseId: raw.exerciseId ?? null,
-    endpoint: String(raw.endpoint || '').trim(),
-    payloadJson: String(raw.payloadJson || '{}'),
+    endpoint: safeEndpoint,
+    payloadJson: scrubPayloadJsonSyncUrls(String(raw.payloadJson || '{}')),
     reason: String(raw.reason || raw.actionType || 'local_write'),
     queuedAt: String(raw.queuedAt || nowIso),
     lastUpdated: String(raw.lastUpdated || raw.queuedAt || nowIso),
@@ -140,12 +164,17 @@ export async function getGymIndexedDb(): Promise<IDBPDatabase<BudgetGymDbSchema>
 export function cloneCleanGymStateForIdb(stateObj: Record<string, any>): Record<string, any> {
   try {
     const clean = JSON.parse(JSON.stringify(stateObj || {}));
-    if (clean && typeof clean === 'object' && 'fullStateUndoBackup' in clean) {
-      delete clean.fullStateUndoBackup;
+    if (clean && typeof clean === 'object') {
+      if ('fullStateUndoBackup' in clean) {
+        delete clean.fullStateUndoBackup;
+      }
+      sanitizeStateSyncUrlFields(clean);
     }
     return clean;
   } catch {
-    return { ...(stateObj || {}) };
+    const fallback = { ...(stateObj || {}) };
+    sanitizeStateSyncUrlFields(fallback);
+    return fallback;
   }
 }
 
@@ -188,6 +217,14 @@ export async function loadGymStateFromIndexedDB(
     try {
       const stored = await db.get(GYM_STATE_STORE, recordKey);
       if (stored && stored.gymState && typeof stored.gymState === 'object') {
+        const healed = sanitizeStateSyncUrlFields(stored.gymState);
+        if (healed.wasInvalid) {
+          try {
+            await db.put(GYM_STATE_STORE, stored);
+          } catch {
+            // Ignore write-back failure
+          }
+        }
         memoryFallback.gymStateRecords.set(recordKey, stored);
         return stored;
       }
@@ -195,7 +232,11 @@ export async function loadGymStateFromIndexedDB(
       // Fall through to memory fallback
     }
   }
-  return memoryFallback.gymStateRecords.get(recordKey) || null;
+  const mem = memoryFallback.gymStateRecords.get(recordKey) || null;
+  if (mem && mem.gymState && typeof mem.gymState === 'object') {
+    sanitizeStateSyncUrlFields(mem.gymState);
+  }
+  return mem;
 }
 
 /**
@@ -216,7 +257,11 @@ export async function enqueueIndexedDbSyncItem(item: {
   status?: SyncOutboxStatus;
   attempts?: number;
 }): Promise<SyncOutboxRecord> {
-  const endpoint = String(item.endpoint || '').trim();
+  const rawEndpoint = String(item.endpoint || '').trim();
+  const endpoint =
+    !rawEndpoint || rawEndpoint === 'pending_endpoint'
+      ? rawEndpoint
+      : sanitizeSyncUrl(rawEndpoint);
   const createdAtMs =
     typeof item.createdAtMs === 'number' && Number.isFinite(item.createdAtMs)
       ? item.createdAtMs
@@ -240,7 +285,7 @@ export async function enqueueIndexedDbSyncItem(item: {
     setKey: item.setKey ?? null,
     exerciseId: item.exerciseId ?? null,
     endpoint,
-    payloadJson: String(item.payloadJson || '{}'),
+    payloadJson: scrubPayloadJsonSyncUrls(String(item.payloadJson || '{}')),
     reason: String(item.reason || item.actionType || 'local_write'),
     queuedAt: nowIso,
     lastUpdated: String(item.lastUpdated || nowIso),

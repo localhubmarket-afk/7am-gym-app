@@ -14,7 +14,11 @@ import {
   isNetworkOnline
 } from './offlineSyncQueue';
 import { parseTimestampMs } from './workoutSyncEngine';
-import { isValidSyncUrl } from './cloudDatabaseSync';
+import {
+  isTransientRetryableSyncFailure,
+  sanitizeStateSyncUrlFields,
+  sanitizeSyncUrl
+} from './cloudDatabaseSync';
 
 export interface PersistLocalFirstOptions {
   stateObj: Record<string, any>;
@@ -84,6 +88,8 @@ export async function hydrateGymStateLocalFirst(options: {
     options.recordKey || DEFAULT_GYM_STATE_RECORD_KEY
   );
   const lsState = options.localStorageState || null;
+  if (idbRecord?.gymState) sanitizeStateSyncUrlFields(idbRecord.gymState);
+  if (lsState) sanitizeStateSyncUrlFields(lsState);
 
   if (!idbRecord && !lsState) {
     return { state: null, source: 'none' };
@@ -145,13 +151,14 @@ async function runFlushIndexedDbSyncOutbox(options?: {
   let stoppedOnError = false;
 
   // Strict FIFO processing: upload items one by one in creation order.
-  // If any upload fails, keep it pending and STOP immediately so newer writes never leapfrog it.
+  // Reroute any corrupted custom sync URL to `/api/state`, and ensure permanent client/URL
+  // validation errors never trap the offline queue in an infinite retry loop.
   for (const item of pending) {
     const rawItemEndpoint =
       item.endpoint && item.endpoint !== 'pending_endpoint' ? item.endpoint.trim() : '';
-    const validItemEndpoint = rawItemEndpoint && isValidSyncUrl(rawItemEndpoint) ? rawItemEndpoint : '';
-    const validDynamicEndpoint = dynamicEndpoint && isValidSyncUrl(dynamicEndpoint) ? dynamicEndpoint : '';
-    const targetEndpoint = validDynamicEndpoint || validItemEndpoint || (rawItemEndpoint ? '/api/state' : '');
+    const validDynamicEndpoint = dynamicEndpoint ? sanitizeSyncUrl(dynamicEndpoint) : '';
+    const validItemEndpoint = rawItemEndpoint ? sanitizeSyncUrl(rawItemEndpoint) : '';
+    const targetEndpoint = validDynamicEndpoint || validItemEndpoint;
     if (!targetEndpoint) {
       stoppedOnError = true;
       break;
@@ -172,8 +179,23 @@ async function runFlushIndexedDbSyncOutbox(options?: {
       });
 
       if (!res || !res.ok) {
+        // 409 Conflict (`remote_newer`) means server already holds newer state -> remove superseded item
+        if (res && res.status === 409) {
+          flushed += 1;
+          await removeIndexedDbSyncItem(item.id);
+          continue;
+        }
+        // Permanent 4xx client/validation error -> drop invalid item so queue never stalls indefinitely
+        if (
+          res &&
+          !isTransientRetryableSyncFailure({ httpStatus: res.status, online: onlineNow })
+        ) {
+          await removeIndexedDbSyncItem(item.id);
+          continue;
+        }
         await updateIndexedDbSyncItem({
           ...item,
+          endpoint: targetEndpoint,
           status: 'pending',
           attempts: (item.attempts || 0) + 1
         });
@@ -188,6 +210,7 @@ async function runFlushIndexedDbSyncOutbox(options?: {
       if (json && (json.configured === false || json.saved === false)) {
         await updateIndexedDbSyncItem({
           ...item,
+          endpoint: targetEndpoint,
           status: 'pending',
           attempts: (item.attempts || 0) + 1
         });
@@ -197,9 +220,14 @@ async function runFlushIndexedDbSyncOutbox(options?: {
 
       flushed += 1;
       await removeIndexedDbSyncItem(item.id);
-    } catch {
+    } catch (err) {
+      if (!isTransientRetryableSyncFailure({ error: err, online: onlineNow })) {
+        await removeIndexedDbSyncItem(item.id);
+        continue;
+      }
       await updateIndexedDbSyncItem({
         ...item,
+        endpoint: targetEndpoint,
         status: 'pending',
         attempts: (item.attempts || 0) + 1
       });
@@ -277,7 +305,8 @@ export async function persistGymStateLocalFirst(
     };
   }
 
-  const trimmedEndpoint = String(endpoint || '').trim();
+  const rawTrimmedEndpoint = String(endpoint || '').trim();
+  const trimmedEndpoint = rawTrimmedEndpoint ? sanitizeSyncUrl(rawTrimmedEndpoint) : '';
   // 2. Simultaneously append a pending FIFO record into sync_outbox
   const outboxItem = await enqueueIndexedDbSyncItem({
     endpoint: trimmedEndpoint || 'pending_endpoint',

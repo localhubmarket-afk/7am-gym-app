@@ -4,6 +4,7 @@ import {
   serializeStateForPersistence,
   type DelayedCloudPushController
 } from './workoutLogic';
+import { sanitizeStateSyncUrlFields, sanitizeSyncUrl } from './cloudDatabaseSync';
 
 export type AutoSyncTriggerReason =
   | 'set_logged'
@@ -241,11 +242,12 @@ export async function fetchLatestCloudStateAsSingleSourceOfTruth<T extends GymSt
   forceRemoteOnInit?: boolean;
   pushLocalIfNewer?: boolean;
 }): Promise<SingleSourceOfTruthResult<T>> {
-  const endpoint = String(options.endpoint || '').trim();
+  const rawEndpoint = String(options.endpoint || '').trim();
   const fetchFn = options.fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
-  if (!endpoint || !fetchFn) {
+  if (!rawEndpoint || !fetchFn) {
     return resolveSingleSourceOfTruthState(options.localState, null);
   }
+  const endpoint = sanitizeSyncUrl(rawEndpoint);
 
   const sep = endpoint.includes('?') ? '&' : '?';
   const cacheBustedUrl = `${endpoint}${sep}t=${Date.now()}`;
@@ -322,19 +324,21 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
   let pendingBgReason: AutoSyncTriggerReason | null = null;
 
   async function executePushNow(reason: AutoSyncTriggerReason): Promise<AutoSyncResult> {
-    const endpoint = String(options.getEndpoint() || '').trim();
-    if (!endpoint || !fetchFn) {
+    const rawEndpoint = String(options.getEndpoint() || '').trim();
+    if (!rawEndpoint || !fetchFn) {
       return {
         synced: false,
         blockedByUndoGuard: false,
         blockedByEmptyStateGuard: false,
         reason,
-        endpoint,
+        endpoint: rawEndpoint,
         lastUpdated: null
       };
     }
+    const endpoint = sanitizeSyncUrl(rawEndpoint);
 
     const currentState = options.getState() || {};
+    sanitizeStateSyncUrlFields(currentState);
     const localLoggedCount = countTotalLoggedSetsInState(currentState);
 
     // Prevent an unexpected blank local state from wiping populated cloud data during passive auto-sync.

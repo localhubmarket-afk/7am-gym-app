@@ -1,5 +1,10 @@
 import { serializeStateForPersistence } from './workoutLogic';
 import { stampGymStateLastUpdated } from './workoutSyncEngine';
+import {
+  isTransientRetryableSyncFailure,
+  sanitizeStateSyncUrlFields,
+  sanitizeSyncUrl
+} from './cloudDatabaseSync';
 
 export const OFFLINE_SYNC_QUEUE_STORAGE_KEY = 'budget_gym_offline_sync_queue_v1';
 
@@ -85,7 +90,9 @@ export function enqueueOfflineGymStateSync(options: {
 } {
   const store = options.storage ?? getDefaultStorage();
   const nowIso = new Date().toISOString();
-  const stamped = stampGymStateLastUpdated({ ...options.stateObj }, nowIso);
+  const cleanCopy = { ...options.stateObj };
+  sanitizeStateSyncUrlFields(cleanCopy);
+  const stamped = stampGymStateLastUpdated(cleanCopy, nowIso);
   const payloadJson = serializeStateForPersistence(stamped);
 
   let savedLocally = false;
@@ -98,8 +105,8 @@ export function enqueueOfflineGymStateSync(options: {
     }
   }
 
-  const endpoint = String(options.endpoint || '').trim();
-  if (!endpoint) {
+  const rawEndpoint = String(options.endpoint || '').trim();
+  if (!rawEndpoint) {
     return {
       savedLocally,
       queuedForCloud: false,
@@ -107,6 +114,7 @@ export function enqueueOfflineGymStateSync(options: {
       item: null
     };
   }
+  const endpoint = sanitizeSyncUrl(rawEndpoint);
 
   const queue = readOfflineSyncQueue(store);
   const filtered = queue.filter((entry) => entry.endpoint !== endpoint);
@@ -195,25 +203,57 @@ export async function flushOfflineGymStateQueue(options?: {
   let lastError: string | null = null;
 
   for (const item of queue) {
+    const targetEndpoint = sanitizeSyncUrl(item.endpoint);
+    let safePayloadJson = item.payloadJson;
+    if (typeof safePayloadJson === 'string' && safePayloadJson.includes('cloudDbUrl')) {
+      try {
+        const parsed = JSON.parse(safePayloadJson);
+        if (parsed && typeof parsed === 'object') {
+          const cleaned = sanitizeStateSyncUrlFields(parsed);
+          if (cleaned.wasInvalid) {
+            safePayloadJson = JSON.stringify(parsed);
+          }
+        }
+      } catch {
+        // Keep payloadJson as-is
+      }
+    }
     try {
-      const isSupabaseApi = item.endpoint.includes('/api/state');
-      const resp = await fetchFn(item.endpoint, {
+      const isSupabaseApi = targetEndpoint.includes('/api/state');
+      const resp = await fetchFn(targetEndpoint, {
         method: 'POST',
         cache: 'no-store',
         headers: {
           'Content-Type': isSupabaseApi ? 'application/json' : 'text/plain;charset=utf-8'
         },
-        body: item.payloadJson
+        body: safePayloadJson
       });
-      if (resp && resp.ok) {
+      if (resp && (resp.ok || resp.status === 409)) {
         flushedCount += 1;
       } else {
         lastError = `HTTP ${resp ? resp.status : 'error'}`;
-        remaining.push({ ...item, attempts: item.attempts + 1 });
+        if (
+          !resp ||
+          isTransientRetryableSyncFailure({ httpStatus: resp.status, online })
+        ) {
+          remaining.push({
+            ...item,
+            endpoint: targetEndpoint,
+            payloadJson: safePayloadJson,
+            attempts: item.attempts + 1
+          });
+        }
       }
     } catch (err) {
       lastError = err instanceof Error ? err.message : 'Network error';
-      remaining.push({ ...item, attempts: item.attempts + 1 });
+      if (isTransientRetryableSyncFailure({ error: err, online })) {
+        remaining.push({
+          ...item,
+          endpoint: targetEndpoint,
+          payloadJson: safePayloadJson,
+          attempts: item.attempts + 1
+        });
+      }
     }
   }
 

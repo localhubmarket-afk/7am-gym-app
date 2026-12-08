@@ -7,6 +7,11 @@ import {
   stampGymStateLastUpdated,
   type GymStateTimestamped
 } from './workoutSyncEngine';
+import {
+  sanitizeStateSyncUrlFields,
+  sanitizeStoredCustomSyncUrl,
+  sanitizeSyncUrl
+} from './cloudDatabaseSync';
 
 export const FORCE_PULL_CLOUD_LABEL = 'Force Pull from Cloud';
 export const FORCE_PULL_SUCCESS_TOAST =
@@ -239,6 +244,9 @@ export function validateGymStateBackupSchema<T extends GymStateTimestamped = Gym
   delete sanitized.schemaVersion;
   delete sanitized.exportedAt;
 
+  // Self-heal any corrupted custom sync URL (e.g., pasted Google Apps Script code) inside imported backups
+  sanitizeStateSyncUrlFields(sanitized);
+
   const sourceEmail =
     isPlainObject(sanitized.userProfile) &&
     typeof sanitized.userProfile.email === 'string' &&
@@ -394,7 +402,8 @@ export async function forcePullGymStateFromCloud<T extends GymStateTimestamped =
   }
 
   // 2. Fallback path: server-side `/api/state` endpoint (for Vercel server-side Supabase keys)
-  const endpoint = String(options.apiEndpoint || '').trim();
+  const rawEndpoint = String(options.apiEndpoint || '').trim();
+  const endpoint = rawEndpoint ? sanitizeSyncUrl(rawEndpoint) : '';
   if (!fetchedPayload && endpoint && fetchFn) {
     try {
       const sep = endpoint.includes('?') ? '&' : '?';
@@ -492,6 +501,7 @@ export function serializeGymStateForJsonExport<T extends GymStateTimestamped>(
   exportedAtIso: string = new Date().toISOString()
 ): string {
   const cleanPayload = JSON.parse(serializeStateForPersistence(gymState)) as Record<string, any>;
+  sanitizeStateSyncUrlFields(cleanPayload);
   const exportObject = {
     backupFormat: '7am-gym-app-backup',
     schemaVersion: BACKUP_SCHEMA_VERSION,
@@ -576,6 +586,7 @@ export async function importGymStateFromJsonText<T extends GymStateTimestamped =
   }
 
   const migratedState = JSON.parse(JSON.stringify(validation.normalizedState)) as T;
+  sanitizeStoredCustomSyncUrl(migratedState as Record<string, any>, { storage, storageKey });
 
   // When migrating data between accounts, keep the currently signed-in account's identity
   // so the immediate Supabase push writes to the active account's row!

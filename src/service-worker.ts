@@ -4,8 +4,8 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST?: Array<{ url: string; revision?: string | null } | string>;
 };
 
-export const APP_SHELL_CACHE = 'budget-gym-shell-v11';
-export const STATIC_ASSET_CACHE = 'budget-gym-assets-v11';
+export const APP_SHELL_CACHE = 'budget-gym-shell-v12';
+export const STATIC_ASSET_CACHE = 'budget-gym-assets-v12';
 export const GYM_SYNC_TAG = 'sync-gym-state';
 export const GYM_IDB_NAME = 'budget_gym_offline_db';
 export const GYM_IDB_VERSION = 1;
@@ -134,6 +134,65 @@ async function deleteIndexedDbOutboxItem(id: string): Promise<void> {
   }
 }
 
+function canParseUrlSw(rawUrl: string, base?: string): boolean {
+  if (typeof URL !== 'undefined' && typeof (URL as any).canParse === 'function') {
+    try {
+      return base !== undefined
+        ? Boolean((URL as any).canParse(rawUrl, base))
+        : Boolean((URL as any).canParse(rawUrl));
+    } catch {
+      // Fall through
+    }
+  }
+  try {
+    if (base !== undefined) {
+      new URL(rawUrl, base);
+    } else {
+      new URL(rawUrl);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeSyncUrlSw(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > 2048) {
+    return '/api/state';
+  }
+  if (/\s/.test(rawUrl) || rawUrl.startsWith('//') || rawUrl.replace(/^https:\/\//i, '').includes('//')) {
+    return '/api/state';
+  }
+  if (/[{}<>`\\;]/.test(rawUrl) || /\b(function\b|doGet\b|doPost\b|PropertiesService\b|ContentService\b)\b|=>|\/\*|\*\//.test(rawUrl)) {
+    return '/api/state';
+  }
+  if (rawUrl.startsWith('/')) {
+    if (rawUrl !== '/api/state' && !rawUrl.startsWith('/api/')) return '/api/state';
+    return canParseUrlSw(rawUrl, 'https://sync-validator.internal') ? rawUrl : '/api/state';
+  }
+  if (!/^https:\/\//i.test(rawUrl) || !canParseUrlSw(rawUrl)) return '/api/state';
+  try {
+    const u = new URL(rawUrl);
+    return u.protocol === 'https:' && Boolean(u.hostname) && !u.username && !u.password ? rawUrl : '/api/state';
+  } catch {
+    return '/api/state';
+  }
+}
+
+function isTransientSwFailure(httpStatus?: number | null, err?: unknown): boolean {
+  if (typeof httpStatus === 'number' && Number.isFinite(httpStatus)) {
+    if (httpStatus === 408 || httpStatus === 429 || httpStatus >= 500) return true;
+    if (httpStatus >= 400 && httpStatus < 500) return false;
+  }
+  if (err !== undefined && err !== null) {
+    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    if (/Failed to parse URL|Invalid URL|SyntaxError|Unexpected token/i.test(msg)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 async function pushPendingGymStateToSupabase(): Promise<{
   flushedCount: number;
   remainingCount: number;
@@ -145,12 +204,14 @@ async function pushPendingGymStateToSupabase(): Promise<{
 
   let flushedCount = 0;
 
-  // Strict FIFO processing: stop immediately on any failure to preserve exact order.
+  // Strict FIFO processing: reroute any corrupted endpoint to `/api/state`,
+  // drop permanent 4xx/URL errors so queue never stalls, and retry transient offline/5xx errors.
   for (const item of pending) {
-    const endpoint = String(item?.endpoint || '').trim();
-    if (!endpoint || endpoint === 'pending_endpoint') {
+    const rawEndpoint = String(item?.endpoint || '').trim();
+    if (!rawEndpoint || rawEndpoint === 'pending_endpoint') {
       break;
     }
+    const endpoint = sanitizeSyncUrlSw(rawEndpoint);
     try {
       const isApi = endpoint.includes('/api/state');
       const isFirebase = endpoint.includes('firebaseio.com') || endpoint.endsWith('.json');
@@ -163,8 +224,18 @@ async function pushPendingGymStateToSupabase(): Promise<{
         body: item.payloadJson
       });
       if (!response || !response.ok) {
+        if (response && response.status === 409) {
+          flushedCount += 1;
+          await deleteIndexedDbOutboxItem(item.id);
+          continue;
+        }
+        if (response && !isTransientSwFailure(response.status)) {
+          await deleteIndexedDbOutboxItem(item.id);
+          continue;
+        }
         await putIndexedDbOutboxItem({
           ...item,
+          endpoint,
           status: 'pending',
           attempts: Number(item.attempts || 0) + 1
         });
@@ -174,6 +245,7 @@ async function pushPendingGymStateToSupabase(): Promise<{
       if (json && (json.configured === false || json.saved === false)) {
         await putIndexedDbOutboxItem({
           ...item,
+          endpoint,
           status: 'pending',
           attempts: Number(item.attempts || 0) + 1
         });
@@ -181,9 +253,14 @@ async function pushPendingGymStateToSupabase(): Promise<{
       }
       flushedCount += 1;
       await deleteIndexedDbOutboxItem(item.id);
-    } catch {
+    } catch (err) {
+      if (!isTransientSwFailure(null, err)) {
+        await deleteIndexedDbOutboxItem(item.id);
+        continue;
+      }
       await putIndexedDbOutboxItem({
         ...item,
+        endpoint,
         status: 'pending',
         attempts: Number(item.attempts || 0) + 1
       });
@@ -269,7 +346,10 @@ self.addEventListener('message', (event) => {
       actionType: String(data.item.actionType || data.item.reason || 'set_logged'),
       setKey: data.item.setKey || null,
       exerciseId: data.item.exerciseId || null,
-      endpoint: String(data.item.endpoint || 'pending_endpoint'),
+      endpoint:
+        !data.item.endpoint || data.item.endpoint === 'pending_endpoint'
+          ? 'pending_endpoint'
+          : sanitizeSyncUrlSw(String(data.item.endpoint)),
       payloadJson: String(data.item.payloadJson || '{}'),
       reason: String(data.item.reason || 'sw_message'),
       queuedAt: nowIso,

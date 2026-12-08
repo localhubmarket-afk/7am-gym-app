@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'budget-gym-shell-v11';
-const STATIC_ASSET_CACHE = 'budget-gym-assets-v11';
+const APP_SHELL_CACHE = 'budget-gym-shell-v12';
+const STATIC_ASSET_CACHE = 'budget-gym-assets-v12';
 const GYM_SYNC_TAG = 'sync-gym-state';
 const GYM_IDB_NAME = 'budget_gym_offline_db';
 const GYM_IDB_VERSION = 1;
@@ -106,18 +106,69 @@ async function deleteIndexedDbOutboxItem(id) {
 
 let activeSwFlushPromise = null;
 
+function canParseUrlSw(rawUrl, base) {
+  if (typeof URL !== 'undefined' && typeof URL.canParse === 'function') {
+    try {
+      return base !== undefined ? Boolean(URL.canParse(rawUrl, base)) : Boolean(URL.canParse(rawUrl));
+    } catch {}
+  }
+  try {
+    if (base !== undefined) {
+      new URL(rawUrl, base);
+    } else {
+      new URL(rawUrl);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeSyncUrlSw(rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > 2048) return '/api/state';
+  if (/\s/.test(rawUrl) || rawUrl.startsWith('//') || rawUrl.replace(/^https:\/\//i, '').includes('//')) {
+    return '/api/state';
+  }
+  if (/[{}<>`\\;]/.test(rawUrl) || /\b(function\b|doGet\b|doPost\b|PropertiesService\b|ContentService\b)\b|=>|\/\*|\*\//.test(rawUrl)) {
+    return '/api/state';
+  }
+  if (rawUrl.startsWith('/')) {
+    if (rawUrl !== '/api/state' && !rawUrl.startsWith('/api/')) return '/api/state';
+    return canParseUrlSw(rawUrl, 'https://sync-validator.internal') ? rawUrl : '/api/state';
+  }
+  if (!/^https:\/\//i.test(rawUrl) || !canParseUrlSw(rawUrl)) return '/api/state';
+  try {
+    const u = new URL(rawUrl);
+    return u.protocol === 'https:' && Boolean(u.hostname) && !u.username && !u.password ? rawUrl : '/api/state';
+  } catch {
+    return '/api/state';
+  }
+}
+
+function isTransientSwFailure(httpStatus, err) {
+  if (typeof httpStatus === 'number' && Number.isFinite(httpStatus)) {
+    if (httpStatus === 408 || httpStatus === 429 || httpStatus >= 500) return true;
+    if (httpStatus >= 400 && httpStatus < 500) return false;
+  }
+  if (err !== undefined && err !== null) {
+    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    if (/Failed to parse URL|Invalid URL|SyntaxError|Unexpected token/i.test(msg)) return false;
+  }
+  return true;
+}
+
 async function runSwFifoFlush() {
   const pending = await readIndexedDbOutbox();
   if (!pending.length) return;
   let flushedCount = 0;
 
-  // Strict FIFO processing: upload oldest pending record first.
-  // Delete on verified Supabase upload; on any failure keep pending and STOP immediately.
+  // Strict FIFO processing: reroute corrupted URLs to `/api/state`, drop permanent 4xx/URL errors, retry transient offline/5xx.
   for (const item of pending) {
-    const endpoint = String((item && item.endpoint) || '').trim();
-    if (!endpoint || endpoint === 'pending_endpoint') {
+    const rawEndpoint = String((item && item.endpoint) || '').trim();
+    if (!rawEndpoint || rawEndpoint === 'pending_endpoint') {
       break;
     }
+    const endpoint = sanitizeSyncUrlSw(rawEndpoint);
     try {
       const isApi = endpoint.includes('/api/state');
       const isFirebase = endpoint.includes('firebaseio.com') || endpoint.endsWith('.json');
@@ -130,8 +181,18 @@ async function runSwFifoFlush() {
         body: item.payloadJson
       });
       if (!res || !res.ok) {
+        if (res && res.status === 409) {
+          flushedCount += 1;
+          await deleteIndexedDbOutboxItem(item.id);
+          continue;
+        }
+        if (res && !isTransientSwFailure(res.status, null)) {
+          await deleteIndexedDbOutboxItem(item.id);
+          continue;
+        }
         await putIndexedDbOutboxItem({
           ...item,
+          endpoint,
           status: 'pending',
           attempts: Number(item.attempts || 0) + 1
         });
@@ -141,6 +202,7 @@ async function runSwFifoFlush() {
       if (json && (json.configured === false || json.saved === false)) {
         await putIndexedDbOutboxItem({
           ...item,
+          endpoint,
           status: 'pending',
           attempts: Number(item.attempts || 0) + 1
         });
@@ -148,9 +210,14 @@ async function runSwFifoFlush() {
       }
       flushedCount += 1;
       await deleteIndexedDbOutboxItem(item.id);
-    } catch {
+    } catch (err) {
+      if (!isTransientSwFailure(null, err)) {
+        await deleteIndexedDbOutboxItem(item.id);
+        continue;
+      }
       await putIndexedDbOutboxItem({
         ...item,
+        endpoint,
         status: 'pending',
         attempts: Number(item.attempts || 0) + 1
       });
@@ -229,7 +296,10 @@ self.addEventListener('message', (event) => {
         actionType: String(data.item.actionType || data.item.reason || 'set_logged'),
         setKey: data.item.setKey || null,
         exerciseId: data.item.exerciseId || null,
-        endpoint: String(data.item.endpoint || 'pending_endpoint'),
+        endpoint:
+          !data.item.endpoint || data.item.endpoint === 'pending_endpoint'
+            ? 'pending_endpoint'
+            : sanitizeSyncUrlSw(String(data.item.endpoint)),
         payloadJson: String(data.item.payloadJson || '{}'),
         reason: String(data.item.reason || 'sw_message'),
         queuedAt: nowIso,

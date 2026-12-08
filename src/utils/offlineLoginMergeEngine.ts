@@ -17,7 +17,11 @@ import {
   parseTimestampMs,
   stampGymStateLastUpdated
 } from './workoutSyncEngine';
-import { isValidSyncUrl } from './cloudDatabaseSync';
+import {
+  isTransientRetryableSyncFailure,
+  sanitizeStateSyncUrlFields,
+  sanitizeSyncUrl
+} from './cloudDatabaseSync';
 
 export const SYNC_OUTBOX_STORAGE_KEY = 'sync_outbox';
 export const CONFLICT_BACKUP_SNAPSHOT_KEY = 'budget_gym_conflict_backup_snapshot_v1';
@@ -546,7 +550,9 @@ export async function enqueueSyncOutboxAction(options: {
         ? Date.parse(options.nowIso) || Date.now()
         : Date.now();
   const nowIso = options.nowIso || new Date(createdAtMs).toISOString();
-  const stamped = stampGymStateLastUpdated({ ...(options.stateObj || {}) }, nowIso);
+  const cleanCopy = { ...(options.stateObj || {}) };
+  sanitizeStateSyncUrlFields(cleanCopy);
+  const stamped = stampGymStateLastUpdated(cleanCopy, nowIso);
   const payloadJson = serializeStateForPersistence(stamped);
 
   // Action 1: Immediately persist local gym_state to localStorage + IndexedDB
@@ -560,7 +566,11 @@ export async function enqueueSyncOutboxAction(options: {
     }
   }
 
-  const endpoint = String(options.endpoint || '').trim();
+  const rawEndpoint = String(options.endpoint || '').trim();
+  const endpoint =
+    !rawEndpoint || rawEndpoint === 'pending_endpoint'
+      ? rawEndpoint
+      : sanitizeSyncUrl(rawEndpoint);
   const seq = allocateActionSeq();
   const sharedId = `fifo_${createdAtMs}_${seq}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -732,9 +742,9 @@ async function executeFifoFlushToSupabase(options?: {
     const item = remainingQueue[0];
     const rawItemEndpoint =
       item.endpoint && item.endpoint !== 'pending_endpoint' ? item.endpoint.trim() : '';
-    const validItemEndpoint = rawItemEndpoint && isValidSyncUrl(rawItemEndpoint) ? rawItemEndpoint : '';
-    const validDynamicEndpoint = dynamicEndpoint && isValidSyncUrl(dynamicEndpoint) ? dynamicEndpoint : '';
-    const targetEndpoint = validDynamicEndpoint || validItemEndpoint || (rawItemEndpoint ? '/api/state' : '');
+    const validDynamicEndpoint = dynamicEndpoint ? sanitizeSyncUrl(dynamicEndpoint) : '';
+    const validItemEndpoint = rawItemEndpoint ? sanitizeSyncUrl(rawItemEndpoint) : '';
+    const targetEndpoint = validDynamicEndpoint || validItemEndpoint;
 
     if (!targetEndpoint) {
       lastError = 'Waiting for cloud endpoint.';
@@ -742,12 +752,25 @@ async function executeFifoFlushToSupabase(options?: {
       break;
     }
 
-    const payloadToSend = item.payloadJson;
+    let payloadToSend = item.payloadJson;
     if (!payloadToSend) {
       remainingQueue.shift();
       writeSyncOutbox(remainingQueue, store);
       await removeIndexedDbSyncItem(item.id).catch(() => {});
       continue;
+    }
+    if (typeof payloadToSend === 'string' && payloadToSend.includes('cloudDbUrl')) {
+      try {
+        const parsed = JSON.parse(payloadToSend);
+        if (parsed && typeof parsed === 'object') {
+          const cleaned = sanitizeStateSyncUrlFields(parsed);
+          if (cleaned.wasInvalid) {
+            payloadToSend = JSON.stringify(parsed);
+          }
+        }
+      } catch {
+        // Keep payloadToSend untouched
+      }
     }
 
     attempted += 1;
@@ -765,8 +788,28 @@ async function executeFifoFlushToSupabase(options?: {
       });
 
       if (!res || !res.ok) {
+        if (res && res.status === 409) {
+          remainingQueue.shift();
+          writeSyncOutbox(remainingQueue, store);
+          await removeIndexedDbSyncItem(item.id).catch(() => {});
+          flushedCount += 1;
+          continue;
+        }
+        if (
+          res &&
+          !isTransientRetryableSyncFailure({ httpStatus: res.status, online })
+        ) {
+          // Permanent client/validation error: drop invalid entry so queue cannot get stuck forever
+          remainingQueue.shift();
+          writeSyncOutbox(remainingQueue, store);
+          await removeIndexedDbSyncItem(item.id).catch(() => {});
+          lastError = `HTTP ${res.status} (dropped permanent client error)`;
+          continue;
+        }
         const failedItem: SyncOutboxActionItem = {
           ...item,
+          endpoint: targetEndpoint,
+          payloadJson: payloadToSend,
           status: 'pending',
           attempts: (item.attempts || 0) + 1
         };
@@ -799,6 +842,8 @@ async function executeFifoFlushToSupabase(options?: {
       if (json && (json.configured === false || json.saved === false)) {
         const failedItem: SyncOutboxActionItem = {
           ...item,
+          endpoint: targetEndpoint,
+          payloadJson: payloadToSend,
           status: 'pending',
           attempts: (item.attempts || 0) + 1
         };
@@ -835,8 +880,17 @@ async function executeFifoFlushToSupabase(options?: {
         (json && typeof json.updatedAt === 'string' && json.updatedAt) ||
         new Date().toISOString();
     } catch (err) {
+      if (!isTransientRetryableSyncFailure({ error: err, online })) {
+        remainingQueue.shift();
+        writeSyncOutbox(remainingQueue, store);
+        await removeIndexedDbSyncItem(item.id).catch(() => {});
+        lastError = err instanceof Error ? err.message : 'Permanent URL validation error';
+        continue;
+      }
       const failedItem: SyncOutboxActionItem = {
         ...item,
+        endpoint: targetEndpoint,
+        payloadJson: payloadToSend,
         status: 'pending',
         attempts: (item.attempts || 0) + 1
       };

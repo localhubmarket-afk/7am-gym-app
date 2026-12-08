@@ -13,6 +13,12 @@ import {
   forcePullGymStateFromCloud,
   type ForcePullCloudResult
 } from './dataMigrationAndPull';
+import {
+  formatConciseSyncErrorText,
+  sanitizeStateSyncUrlFields,
+  sanitizeStoredCustomSyncUrl,
+  sanitizeSyncUrl
+} from './cloudDatabaseSync';
 
 export const AUTO_SYNC_STORAGE_KEY = 'budget_gym_auto_sync_enabled_v1';
 export const AUTO_SYNC_DEBOUNCE_MS = 2000;
@@ -341,6 +347,7 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
   }
 
   function persistLocalSnapshot(nextState: T) {
+    sanitizeStateSyncUrlFields(nextState as Record<string, any>);
     if (!storage) return;
     try {
       storage.setItem(storageKey, serializeStateForPersistence(nextState));
@@ -395,7 +402,9 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     }
 
     // 2. Fallback to existing /api/state endpoint (handles server-side Supabase credentials on Vercel)
-    const endpoint = String(options.getApiEndpoint() || '').trim();
+    sanitizeStoredCustomSyncUrl(stamped as Record<string, any>, { storage, storageKey });
+    const rawEndpoint = String(options.getApiEndpoint() || '').trim();
+    const endpoint = rawEndpoint ? sanitizeSyncUrl(rawEndpoint) : '';
     const activeFetch = resolveFetch();
     if (endpoint && activeFetch) {
       try {
@@ -420,15 +429,16 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
           );
           return { pushed: true, lastUpdated: serverTs, offlineFallback: false };
         }
-        const errDetail =
+        const errDetail = formatConciseSyncErrorText(
           (json && typeof json.error === 'string' && json.error.trim()) ||
-          `Cloud sync failed (HTTP ${resp.status}).`;
+            `Cloud sync failed (HTTP ${resp.status}).`
+        );
         updateStatus('disconnected', errDetail);
         return { pushed: false, lastUpdated: effectiveIso, offlineFallback: true };
       } catch (err) {
         const msg =
           err instanceof Error && err.message
-            ? `Sync error: ${err.message}`
+            ? formatConciseSyncErrorText(`Sync error: ${err.message}`)
             : 'Offline — saved safely on this device.';
         updateStatus('offline', msg);
         return { pushed: false, lastUpdated: effectiveIso, offlineFallback: true };
@@ -628,7 +638,9 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
         }
       }
     } else {
-      const endpoint = String(options.getApiEndpoint() || '').trim();
+      sanitizeStoredCustomSyncUrl(localState as Record<string, any>, { storage, storageKey });
+      const rawEndpoint = String(options.getApiEndpoint() || '').trim();
+      const endpoint = rawEndpoint ? sanitizeSyncUrl(rawEndpoint) : '';
       const activeFetch = resolveFetch();
       if (endpoint && activeFetch) {
         const truth = await fetchLatestCloudStateAsSingleSourceOfTruth<T>({
@@ -696,13 +708,15 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     const localState = options.getLocalState();
     const recordId = options.getRecordId() || resolveGymStateRecordId(localState?.userProfile?.email);
 
+    sanitizeStoredCustomSyncUrl(localState as Record<string, any>, { storage, storageKey });
+    const rawPullEndpoint = String(options.getApiEndpoint() || '').trim();
     const pullResult = await forcePullGymStateFromCloud<T>({
       userId: overrideUserId || null,
       userEmail: localState?.userProfile?.email || null,
       recordId,
       storageKey,
       storage,
-      apiEndpoint: options.getApiEndpoint(),
+      apiEndpoint: rawPullEndpoint ? sanitizeSyncUrl(rawPullEndpoint) : '',
       supabaseClient: resolveClient(),
       fetchImpl: resolveFetch() || undefined,
       isOnlineFn: checkOnline,

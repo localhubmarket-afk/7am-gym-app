@@ -600,18 +600,24 @@ import {
   scaleSideSaladRecipeForGoal
 } from './utils/nutritionEngineUpgrade';
 import {
+  CUSTOM_SYNC_URL_VALIDATION_ERROR,
   DEFAULT_CLOUD_SYNC_DEBOUNCE_MS,
+  DEFAULT_SYNC_API_ENDPOINT,
   MAX_SYNC_STATUS_ERROR_CHARS,
   MAX_UNLOAD_KEEPALIVE_BYTES,
+  canParseUrlWithFallback,
   createCloudStateSyncClient,
   formatConciseSyncErrorText,
+  isTransientRetryableSyncFailure,
   isValidSyncUrl,
   nextMonotonicUpdatedAtIso,
   normalizeSyncEmail,
   prepareCloudSyncJsonPayload,
   resolveSyncAccountEndpoint,
   resolveTimestampedCloudConflict,
+  sanitizeStateSyncUrlFields,
   sanitizeStoredCustomSyncUrl,
+  sanitizeSyncUrl,
   stampMonotonicStateUpdatedAt,
   validateCustomSyncUrlInput
 } from './utils/cloudDatabaseSync';
@@ -2012,9 +2018,15 @@ declare global {
     resolvePlannedSaladWeeklyFrequencies?: typeof resolvePlannedSaladWeeklyFrequencies;
     aggregateWeeklyShoppingWithSideSalads?: typeof aggregateWeeklyShoppingWithSideSalads;
     DEFAULT_CLOUD_SYNC_DEBOUNCE_MS?: typeof DEFAULT_CLOUD_SYNC_DEBOUNCE_MS;
+    DEFAULT_SYNC_API_ENDPOINT?: typeof DEFAULT_SYNC_API_ENDPOINT;
+    CUSTOM_SYNC_URL_VALIDATION_ERROR?: typeof CUSTOM_SYNC_URL_VALIDATION_ERROR;
     MAX_UNLOAD_KEEPALIVE_BYTES?: typeof MAX_UNLOAD_KEEPALIVE_BYTES;
     MAX_SYNC_STATUS_ERROR_CHARS?: typeof MAX_SYNC_STATUS_ERROR_CHARS;
+    canParseUrlWithFallback?: typeof canParseUrlWithFallback;
     isValidSyncUrl?: typeof isValidSyncUrl;
+    sanitizeSyncUrl?: typeof sanitizeSyncUrl;
+    isTransientRetryableSyncFailure?: typeof isTransientRetryableSyncFailure;
+    sanitizeStateSyncUrlFields?: typeof sanitizeStateSyncUrlFields;
     validateCustomSyncUrlInput?: typeof validateCustomSyncUrlInput;
     formatConciseSyncErrorText?: typeof formatConciseSyncErrorText;
     sanitizeStoredCustomSyncUrl?: typeof sanitizeStoredCustomSyncUrl;
@@ -2587,9 +2599,15 @@ if (typeof window !== 'undefined') {
   window.resolvePlannedSaladWeeklyFrequencies = resolvePlannedSaladWeeklyFrequencies;
   window.aggregateWeeklyShoppingWithSideSalads = aggregateWeeklyShoppingWithSideSalads;
   window.DEFAULT_CLOUD_SYNC_DEBOUNCE_MS = DEFAULT_CLOUD_SYNC_DEBOUNCE_MS;
+  window.DEFAULT_SYNC_API_ENDPOINT = DEFAULT_SYNC_API_ENDPOINT;
+  window.CUSTOM_SYNC_URL_VALIDATION_ERROR = CUSTOM_SYNC_URL_VALIDATION_ERROR;
   window.MAX_UNLOAD_KEEPALIVE_BYTES = MAX_UNLOAD_KEEPALIVE_BYTES;
   window.MAX_SYNC_STATUS_ERROR_CHARS = MAX_SYNC_STATUS_ERROR_CHARS;
+  window.canParseUrlWithFallback = canParseUrlWithFallback;
   window.isValidSyncUrl = isValidSyncUrl;
+  window.sanitizeSyncUrl = sanitizeSyncUrl;
+  window.isTransientRetryableSyncFailure = isTransientRetryableSyncFailure;
+  window.sanitizeStateSyncUrlFields = sanitizeStateSyncUrlFields;
   window.validateCustomSyncUrlInput = validateCustomSyncUrlInput;
   window.formatConciseSyncErrorText = formatConciseSyncErrorText;
   window.sanitizeStoredCustomSyncUrl = sanitizeStoredCustomSyncUrl;

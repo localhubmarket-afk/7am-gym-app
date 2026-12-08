@@ -1,4 +1,4 @@
-const CACHE_NAME = 'budget-gym-v7';
+const CACHE_NAME = 'budget-gym-v8';
 const SYNC_QUEUE_CACHE = 'budget-gym-sync-queue-v1';
 const SYNC_QUEUE_KEY = '/__offline_gym_state_queue__.json';
 const ASSETS = [
@@ -61,6 +61,30 @@ async function writeSwSyncQueue(items) {
   }
 }
 
+function sanitizeSyncUrlSw(rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > 2048) return '/api/state';
+  if (/\s/.test(rawUrl) || rawUrl.startsWith('//') || rawUrl.replace(/^https:\/\//i, '').includes('//')) return '/api/state';
+  if (/[{}<>`\\;]/.test(rawUrl) || /\b(function\b|doGet\b|doPost\b|PropertiesService\b|ContentService\b)\b|=>|\/\*|\*\//.test(rawUrl)) {
+    return '/api/state';
+  }
+  if (rawUrl.startsWith('/')) {
+    if (rawUrl !== '/api/state' && !rawUrl.startsWith('/api/')) return '/api/state';
+    try {
+      const rel = new URL(rawUrl, 'https://sync-validator.internal');
+      return rel.origin === 'https://sync-validator.internal' && rel.pathname.startsWith('/api/') ? rawUrl : '/api/state';
+    } catch {
+      return '/api/state';
+    }
+  }
+  if (!/^https:\/\//i.test(rawUrl)) return '/api/state';
+  try {
+    const abs = new URL(rawUrl);
+    return abs.protocol === 'https:' && Boolean(abs.hostname) && !abs.username && !abs.password ? rawUrl : '/api/state';
+  } catch {
+    return '/api/state';
+  }
+}
+
 async function flushSwSyncQueue() {
   const queue = await readSwSyncQueue();
   if (!queue.length) return;
@@ -68,9 +92,10 @@ async function flushSwSyncQueue() {
   let flushedCount = 0;
 
   for (const item of queue) {
+    const endpoint = sanitizeSyncUrlSw(item && item.endpoint);
     try {
-      const isApi = String(item.endpoint || '').includes('/api/state');
-      const res = await fetch(item.endpoint, {
+      const isApi = endpoint.includes('/api/state');
+      const res = await fetch(endpoint, {
         method: 'POST',
         cache: 'no-store',
         headers: {
@@ -78,13 +103,16 @@ async function flushSwSyncQueue() {
         },
         body: item.payloadJson
       });
-      if (res && res.ok) {
+      if (res && (res.ok || res.status === 409)) {
         flushedCount += 1;
-      } else {
-        remaining.push(item);
+      } else if (!res || res.status === 408 || res.status === 429 || res.status >= 500) {
+        remaining.push(Object.assign({}, item, { endpoint }));
       }
-    } catch {
-      remaining.push(item);
+    } catch (err) {
+      const msg = err && err.message ? String(err.message) : '';
+      if (!/Failed to parse URL|Invalid URL/i.test(msg)) {
+        remaining.push(Object.assign({}, item, { endpoint }));
+      }
     }
   }
 
@@ -104,9 +132,11 @@ self.addEventListener('message', event => {
   if (data.type === 'QUEUE_GYM_STATE_SYNC' && data.item && data.item.endpoint) {
     event.waitUntil(
       (async () => {
+        const safeEndpoint = sanitizeSyncUrlSw(data.item.endpoint);
+        const safeItem = Object.assign({}, data.item, { endpoint: safeEndpoint });
         const current = await readSwSyncQueue();
-        const deduped = current.filter(entry => entry.endpoint !== data.item.endpoint);
-        deduped.push(data.item);
+        const deduped = current.filter(entry => entry.endpoint !== safeEndpoint);
+        deduped.push(safeItem);
         await writeSwSyncQueue(deduped);
       })()
     );
