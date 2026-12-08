@@ -1,5 +1,7 @@
-const APP_SHELL_CACHE = 'budget-gym-shell-v13';
-const STATIC_ASSET_CACHE = 'budget-gym-assets-v13';
+// LEGACY / NOT REGISTERED: the single authoritative worker is vite-plugin-pwa's /service-worker.js (src/service-worker.ts).
+// Nothing registers /sw.js any more; index.html's boot self-heal unregisters it on clients that still have it.
+const APP_SHELL_CACHE = 'budget-gym-shell-v14';
+const STATIC_ASSET_CACHE = 'budget-gym-assets-v14';
 const GYM_SYNC_TAG = 'sync-gym-state';
 const GYM_IDB_NAME = 'budget_gym_offline_db';
 const GYM_IDB_VERSION = 1;

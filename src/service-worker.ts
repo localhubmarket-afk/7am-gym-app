@@ -4,8 +4,8 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST?: Array<{ url: string; revision?: string | null } | string>;
 };
 
-export const APP_SHELL_CACHE = 'budget-gym-shell-v13';
-export const STATIC_ASSET_CACHE = 'budget-gym-assets-v13';
+export const APP_SHELL_CACHE = 'budget-gym-shell-v14';
+export const STATIC_ASSET_CACHE = 'budget-gym-assets-v14';
 export const GYM_SYNC_TAG = 'sync-gym-state';
 export const GYM_IDB_NAME = 'budget_gym_offline_db';
 export const GYM_IDB_VERSION = 1;

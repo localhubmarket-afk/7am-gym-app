@@ -248,6 +248,6 @@ test('service workers: never cache /api or auth, network-first HTML shell, bumpe
     assert.match(sw, /self\.clients\.claim\(\)/, `${rel} must claim clients`);
   }
   const pub = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
-  assert.match(pub, /budget-gym-shell-v13/);
-  assert.doesNotMatch(pub, /budget-gym-shell-v12/);
+  assert.match(pub, /budget-gym-shell-v14/);
+  assert.doesNotMatch(pub, /budget-gym-shell-v13/);
 });

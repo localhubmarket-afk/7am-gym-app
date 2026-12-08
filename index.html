@@ -45,6 +45,140 @@
       };
     }
   </script>
+  <script id="boot-self-heal">
+    /*
+     * Boot self-heal (runs before auth / sync / app init):
+     *  1. Validates JSON + sync-URL localStorage keys; removes ONLY the corrupted key (valid workout data is untouched).
+     *  2. Unregisters any legacy `/sw.js` worker, purges obsolete `budget-gym-*` caches (< v14, plus legacy v8/v9),
+     *     and performs ONE sessionStorage-guarded reload if a legacy worker was controlling the page.
+     * `/service-worker.js` (vite-plugin-pwa) is the single authoritative worker.
+     */
+    (function () {
+      'use strict';
+      var MIN_CACHE_VERSION = 14;
+      var RELOAD_FLAG = 'gym_legacy_sw_reload_v14';
+      var OBJECT_KEYS = ['bws_vegan_7am_app_v1', 'bws_5day_gym_state_v1', 'budget_gym_active_session_v1', 'budget_gym_persistent_rest_timer_v1'];
+      var ARRAY_KEYS = ['sync_outbox', 'budget_gym_offline_sync_queue_v1'];
+      var URL_KEYS = ['cloudDbUrl', 'customSyncUrl', 'budget_gym_cloud_db_url', 'budget_gym_custom_sync_url'];
+      var AUTH_KEY_RE = /^sb-.+-auth-token$/;
+      var result = { removedKeys: [], unregistered: 0, deletedCaches: [], reloaded: false };
+
+      function getStore(name) {
+        try { return window[name] || null; } catch (_e) { return null; }
+      }
+
+      function isPlainObject(v) {
+        return !!v && typeof v === 'object' && !Array.isArray(v);
+      }
+
+      function isValidSyncUrl(raw) {
+        if (typeof raw !== 'string') return false;
+        var s = raw.trim();
+        if (!s || s.length > 2048 || /\s/.test(s) || /[{}<>`\\;]/.test(s)) return false;
+        if (s.indexOf('/api/') === 0) return true;
+        if (!/^https:\/\//i.test(s) || s.replace(/^https:\/\//i, '').indexOf('//') !== -1) return false;
+        try { return !!new URL(s).hostname; } catch (_e) { return false; }
+      }
+
+      function validateStorage() {
+        var store = getStore('localStorage');
+        if (!store) return;
+        var keys = [];
+        try {
+          for (var i = 0; i < store.length; i++) keys.push(store.key(i));
+        } catch (_e) {}
+        function drop(key) {
+          try { store.removeItem(key); } catch (_e) {}
+          result.removedKeys.push(key);
+        }
+        function check(key, kind) {
+          var raw;
+          try { raw = store.getItem(key); } catch (_e) { return; }
+          if (raw === null || raw === undefined) return;
+          try {
+            var parsed = JSON.parse(raw);
+            if (kind === 'array' ? !Array.isArray(parsed) : !isPlainObject(parsed)) drop(key);
+          } catch (_e) {
+            drop(key);
+          }
+        }
+        OBJECT_KEYS.forEach(function (k) { check(k, 'object'); });
+        ARRAY_KEYS.forEach(function (k) { check(k, 'array'); });
+        keys.forEach(function (k) {
+          if (typeof k === 'string' && (AUTH_KEY_RE.test(k) || k === 'supabase.auth.token')) check(k, 'object');
+        });
+        URL_KEYS.forEach(function (k) {
+          var raw;
+          try { raw = store.getItem(k); } catch (_e) { return; }
+          if (raw !== null && raw !== undefined && raw !== '' && !isValidSyncUrl(raw)) drop(k);
+        });
+      }
+
+      function isLegacyScript(url) {
+        return /\/sw\.js(?:[?#].*)?$/.test(String(url || ''));
+      }
+
+      function isObsoleteCache(name) {
+        var m = /^budget-gym-(?:shell|assets)-v(\d+)$/.exec(String(name || ''));
+        if (m) return parseInt(m[1], 10) < MIN_CACHE_VERSION;
+        return /^budget-gym-v\d+$/.test(String(name || ''));
+      }
+
+      function purgeObsoleteCaches() {
+        var cacheApi = getStore('caches');
+        if (!cacheApi || typeof cacheApi.keys !== 'function') return Promise.resolve();
+        return cacheApi.keys().then(function (names) {
+          return Promise.all(names.filter(isObsoleteCache).map(function (name) {
+            return cacheApi.delete(name).then(function () { result.deletedCaches.push(name); });
+          }));
+        });
+      }
+
+      function cleanupLegacyServiceWorkers() {
+        var sw = null;
+        try { sw = window.navigator && window.navigator.serviceWorker; } catch (_e) {}
+        var wasLegacyControlled = !!(sw && sw.controller && isLegacyScript(sw.controller.scriptURL));
+        var chain = Promise.resolve();
+        if (sw && typeof sw.getRegistrations === 'function') {
+          chain = sw.getRegistrations().then(function (regs) {
+            return Promise.all(regs.map(function (reg) {
+              var workers = [reg.active, reg.waiting, reg.installing].filter(Boolean);
+              var hasLegacy = workers.some(function (w) { return isLegacyScript(w.scriptURL); });
+              var hasCurrent = workers.some(function (w) { return !isLegacyScript(w.scriptURL); });
+              if (!hasLegacy || hasCurrent) return null;
+              return reg.unregister().then(function () { result.unregistered++; });
+            }));
+          }).then(function () {
+            if (result.unregistered > 0 && typeof sw.register === 'function') {
+              // Scope `/` was just freed: install the single authoritative worker right away.
+              return sw.register('/service-worker.js', { scope: '/' }).catch(function () {});
+            }
+          });
+        }
+        return chain.then(purgeObsoleteCaches).catch(function () {}).then(function () {
+          if (!wasLegacyControlled) return;
+          var ss = getStore('sessionStorage');
+          try {
+            if (ss && !ss.getItem(RELOAD_FLAG)) {
+              ss.setItem(RELOAD_FLAG, '1');
+              result.reloaded = true;
+              window.location.reload();
+            }
+          } catch (_e) {}
+        });
+      }
+
+      try { validateStorage(); } catch (_e) {}
+      var done;
+      try {
+        done = cleanupLegacyServiceWorkers();
+      } catch (_e) {
+        done = Promise.resolve();
+      }
+      window.__gymBootSelfHeal = result;
+      window.__gymBootSelfHealDone = done.catch(function () {}).then(function () { return result; });
+    })();
+  </script>
   <style>
     :root {
       --app-font-family: 'Atkinson Hyperlegible', 'Lexend', system-ui, -apple-system, sans-serif;
@@ -8887,14 +9021,9 @@
 
         const doRegister = () => {
           try {
-            // Respect existing VitePWA service worker registration; fallback to /sw.js and trigger fresh update check
-            navigator.serviceWorker.getRegistration('/').then((existing) => {
-              if (existing) return existing;
-              return navigator.serviceWorker.register('/sw.js', {
-                scope: '/',
-                updateViaCache: 'none'
-              });
-            }).then((reg) => {
+            // Single authoritative worker: vite-plugin-pwa's `/service-worker.js` (registered by /registerSW.js).
+            // This page never registers a second worker; it only nudges an existing registration to update.
+            navigator.serviceWorker.getRegistration('/').then((reg) => {
               if (!reg) return;
               if (reg.waiting && typeof reg.waiting.postMessage === 'function') {
                 reg.waiting.postMessage({ type: 'SKIP_WAITING' });
