@@ -1210,6 +1210,23 @@
         </nav>
       </div>
 
+      <!-- Visible Non-Intrusive Cloud Sync Status Indicator (`Synced`, `Syncing`, or Exact Error Reason — Zero Silent Failures) -->
+      <div
+        id="cloud-sync-status-indicator"
+        data-testid="cloud-sync-status-indicator"
+        data-sync-phase="syncing"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        class="flex items-center justify-between gap-2 rounded-lg border border-amber-400/45 bg-amber-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200"
+      >
+        <span class="inline-flex items-center gap-1.5 min-w-0">
+          <span id="cloud-sync-status-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+          <span id="cloud-sync-status-text" class="break-words leading-snug">Syncing</span>
+        </span>
+        <span id="cloud-sync-account-pill" class="text-[0.625rem] font-mono text-slate-200 shrink-0">Cloud DB</span>
+      </div>
+
       <!-- Contextual Interactive Rest Timer Bar (Idle-collapsed before Set 1; auto-expands on active set/timer) -->
       <div id="pinned-rest-timer-row" role="region" aria-label="Pinned rest timer controls" class="hidden bg-slate-900/95 border border-slate-700 rounded-xl px-2 py-1.5 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -3400,57 +3417,157 @@
     const SYNC_UNDO_TOAST_DURATION_MS_LOCAL = 10000;
 
     function serializeStateWithoutUndoBackupLocal(stateObj) {
-      if (typeof window.serializeStateForPersistence === 'function') {
-        return window.serializeStateForPersistence(stateObj);
+      if (typeof window.prepareCloudSyncJsonPayload === 'function') {
+        return window.prepareCloudSyncJsonPayload(stateObj).json;
       }
       if (!stateObj || typeof stateObj !== 'object') return '{}';
       const clean = {};
       Object.keys(stateObj).forEach((k) => {
-        if (k === 'undoBackup') return;
+        if (k === 'undoBackup' || k === 'pendingMachineSwapPreviews') return;
+        if (k === 'accountsByEmail' && stateObj.accountsByEmail && typeof stateObj.accountsByEmail === 'object') {
+          const slim = {};
+          Object.keys(stateObj.accountsByEmail).forEach((emailKey) => {
+            const entry = stateObj.accountsByEmail[emailKey];
+            if (entry && typeof entry === 'object') {
+              slim[emailKey] = {
+                profile: entry.profile || null,
+                currentWeek: entry.currentWeek || stateObj.currentWeek || 1,
+                completedWeeks: entry.completedWeeks || {}
+              };
+            }
+          });
+          clean.accountsByEmail = slim;
+          return;
+        }
         clean[k] = stateObj[k];
       });
       return JSON.stringify(clean);
     }
 
-    function updateCloudSyncBadgeUI(phase, message) {
+    function updateCloudSyncBadgeUI(phase, message, detailMessage) {
+      const normalizedPhase =
+        phase === 'saved' || phase === 'synced' || phase === 'connected'
+          ? 'synced'
+          : (phase === 'syncing' || phase === 'paused_undo' || phase === 'connecting'
+              ? 'syncing'
+              : 'error');
+
+      const displayLabel = normalizedPhase === 'synced'
+        ? 'Synced'
+        : normalizedPhase === 'syncing'
+          ? 'Syncing'
+          : (String(message || detailMessage || 'Sync Error: Unable to reach cloud database').trim());
+      const fullDetail = String(detailMessage || message || displayLabel).trim();
+
+      const indicatorEl = document.getElementById('cloud-sync-status-indicator');
+      const dotEl = document.getElementById('cloud-sync-status-dot');
+      const textEl = document.getElementById('cloud-sync-status-text');
+      const acctPillEl = document.getElementById('cloud-sync-account-pill');
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+
+      if (indicatorEl) {
+        indicatorEl.setAttribute('data-sync-phase', normalizedPhase);
+        indicatorEl.setAttribute('title', fullDetail);
+        if (normalizedPhase === 'synced') {
+          indicatorEl.className = 'flex items-center justify-between gap-2 rounded-lg border border-emerald-400/45 bg-emerald-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-emerald-200';
+        } else if (normalizedPhase === 'syncing') {
+          indicatorEl.className = 'flex items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-amber-950/65 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200';
+        } else {
+          indicatorEl.className = 'flex items-center justify-between gap-2 rounded-lg border border-rose-400/70 bg-rose-950/85 px-2.5 py-1 text-[0.6875rem] font-bold text-rose-100';
+        }
+      }
+      if (dotEl) {
+        dotEl.className = normalizedPhase === 'synced'
+          ? 'w-2 h-2 rounded-full bg-emerald-400 shrink-0'
+          : normalizedPhase === 'syncing'
+            ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0'
+            : 'w-2 h-2 rounded-full bg-rose-400 shrink-0';
+      }
+      if (textEl) {
+        textEl.textContent = normalizedPhase === 'error' ? fullDetail : displayLabel;
+      }
+      if (acctPillEl) {
+        acctPillEl.textContent = acctMeta.email ? acctMeta.email : 'Cloud DB';
+      }
+
+      const dbDot = document.getElementById('db-status-dot');
+      if (dbDot) {
+        dbDot.className = normalizedPhase === 'synced'
+          ? 'w-1.5 h-1.5 rounded-full bg-emerald-400'
+          : normalizedPhase === 'syncing'
+            ? 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse'
+            : 'w-1.5 h-1.5 rounded-full bg-rose-400';
+      }
+
       const badge = document.getElementById('cloud-sync-badge');
-      if (!badge) return;
-      badge.textContent = message;
-      if (phase === 'saved') {
-        badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
-      } else if (phase === 'paused_undo') {
-        badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300';
-      } else if (phase === 'syncing') {
-        badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300';
-      } else {
-        badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300';
+      if (badge) {
+        badge.textContent = normalizedPhase === 'error' ? fullDetail : displayLabel;
+        if (normalizedPhase === 'synced') {
+          badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
+        } else if (normalizedPhase === 'syncing') {
+          badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300';
+        } else {
+          badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-rose-500/25 text-rose-200';
+        }
       }
     }
 
     const PROD_CLOUD_API_ORIGIN = 'https://7am-gym-app.vercel.app';
 
-    function getActiveCloudEndpoint() {
-      const userEmail = (state && state.userProfile && state.userProfile.email) ? state.userProfile.email.trim().toLowerCase() : '';
-      if (state && state.cloudDbUrl && state.cloudDbUrl.trim()) {
-        return state.cloudDbUrl.trim();
-      }
-      // Module 1: Guest Sandbox runs 100% local-first with zero background cloud calls until user clicks "Save Account"
-      if (state && (state.isGuestMode || (state.userProfile && state.userProfile.isGuest) || !userEmail)) {
-        return '';
-      }
+    function resolveActiveSyncAccountMetaLocal() {
       const isNativeCapacitor = Boolean(
         (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
         (window.location && /^(capacitor|ionic|file):/i.test(window.location.protocol || '')) ||
         (window.location && window.location.origin === 'https://localhost')
       );
-      const querySuffix = userEmail ? ('?email=' + encodeURIComponent(userEmail)) : '';
-      if (isNativeCapacitor) {
-        return PROD_CLOUD_API_ORIGIN + '/api/state' + querySuffix;
+      const curOrigin = (window.location && window.location.origin && /^https?:/i.test(window.location.origin))
+        ? window.location.origin
+        : PROD_CLOUD_API_ORIGIN;
+
+      if (typeof window.resolveSyncAccountEndpoint === 'function') {
+        return window.resolveSyncAccountEndpoint({
+          state: typeof state === 'object' ? state : null,
+          liveSession: window.__liveSupabaseSession || null,
+          origin: curOrigin,
+          prodFallbackOrigin: PROD_CLOUD_API_ORIGIN,
+          isNativePlatform: isNativeCapacitor
+        });
       }
-      if (window.location && window.location.origin && /^https?:/i.test(window.location.origin)) {
-        return window.location.origin + '/api/state' + querySuffix;
+
+      const cleanEmailFn = (raw) => {
+        const s = String(raw || '').trim().toLowerCase();
+        if (!s || s === 'default' || s === 'guest' || s === 'anonymous') return '';
+        return s.includes('@') ? s : '';
+      };
+
+      const sessEmail = cleanEmailFn(
+        window.__liveSupabaseSession &&
+        window.__liveSupabaseSession.user &&
+        window.__liveSupabaseSession.user.email
+      );
+      const prof = (typeof state === 'object' && state && state.userProfile) ? state.userProfile : {};
+      const isPlaceholderGuest = Boolean(prof.isGuest || (state && state.isGuestMode)) &&
+        (prof.authProvider === 'guest_local' || !cleanEmailFn(prof.email));
+      const profEmail = isPlaceholderGuest ? '' : cleanEmailFn(prof.email);
+      const email = sessEmail || profEmail;
+      const accountKey = email ? ('user_' + email) : 'default';
+
+      if (typeof state === 'object' && state && state.cloudDbUrl && state.cloudDbUrl.trim()) {
+        return { accountKey, email, endpoint: state.cloudDbUrl.trim() };
       }
-      return PROD_CLOUD_API_ORIGIN + '/api/state' + querySuffix;
+
+      const baseOrigin = isNativeCapacitor ? PROD_CLOUD_API_ORIGIN : curOrigin;
+      const query = 'account_key=' + encodeURIComponent(accountKey) +
+        (email ? '&email=' + encodeURIComponent(email) : '');
+      return {
+        accountKey,
+        email,
+        endpoint: baseOrigin + '/api/state?' + query
+      };
+    }
+
+    function getActiveCloudEndpoint() {
+      return resolveActiveSyncAccountMetaLocal().endpoint;
     }
 
     function getAutoSupabaseSyncEngineLocal() {
@@ -3530,10 +3647,24 @@
     }
 
     function stampStateTimestampLocal(explicitIso) {
-      const iso = (typeof explicitIso === 'string' && explicitIso.trim()) ? explicitIso : new Date().toISOString();
-      state.last_updated = iso;
-      state.updatedAt = iso;
-      return iso;
+      if (typeof explicitIso === 'string' && explicitIso.trim()) {
+        const cleanIso = explicitIso.trim();
+        state.last_updated = cleanIso;
+        state.updatedAt = cleanIso;
+        return cleanIso;
+      }
+      if (typeof window.stampMonotonicStateUpdatedAt === 'function') {
+        return window.stampMonotonicStateUpdatedAt(state);
+      }
+      const prevMs = Math.max(
+        Date.parse(String((state && state.updatedAt) || '')) || 0,
+        Date.parse(String((state && state.last_updated) || '')) || 0
+      );
+      const nowMs = Date.now();
+      const nextIso = new Date(prevMs >= nowMs ? prevMs + 1 : nowMs).toISOString();
+      state.last_updated = nextIso;
+      state.updatedAt = nextIso;
+      return nextIso;
     }
 
     let isLoginMergeInProgress = false;
@@ -3637,7 +3768,10 @@
             }
           }).catch(() => {});
         }
-        updateCloudSyncBadgeUI('local_only', isOnlineNow ? 'Saved on this device' : 'Offline · Queued for sync');
+        const reasonText = !isOnlineNow
+          ? 'Offline: Saved locally (sync queued for reconnect)'
+          : (!activeEndpoint ? 'Sync Error: Cloud endpoint URL unavailable' : 'Syncing account sign-in...');
+        updateCloudSyncBadgeUI(!isOnlineNow || !activeEndpoint ? 'error' : 'syncing', reasonText, reasonText);
         if (typeof updateOfflineConnectivityBannerUI === 'function') {
           updateOfflineConnectivityBannerUI();
         }
@@ -3650,43 +3784,58 @@
         }));
       }
 
-      // Online with active endpoint: drain the FIFO sync_outbox to Supabase immediately in the background.
-      // Successful items are deleted from sync_outbox; failed items stay pending and pause FIFO until next online retry.
+      // Online with active endpoint: push state directly via verified `/api/state` POST and drain FIFO sync_outbox
+      updateCloudSyncBadgeUI('syncing', 'Syncing', 'Saving changes to cloud database...');
       return enqueuePromise
-        .then(() => flushSyncOutboxAndNotifyLocal({ silent: true }))
-        .then((flushedCount) => {
-          const remaining = getPendingSyncOutboxCountLocal();
-          const didSync = flushedCount > 0 && remaining === 0;
-          if (didSync) {
-            updateCloudSyncBadgeUI('saved', '✓ Synced to cloud');
-          } else if (remaining > 0) {
-            updateCloudSyncBadgeUI('local_only', 'Queued · Will retry automatically');
+        .then(() => pushStateToCloud(syncReason))
+        .then((pushRes) => {
+          if (pushRes && pushRes.saved === true) {
+            clearAllSyncOutboxesLocal();
+            return {
+              synced: true,
+              queuedToOutbox: false,
+              blockedByUndoGuard: false,
+              blockedByEmptyStateGuard: false,
+              reason: syncReason
+            };
           }
+          const errReason = (pushRes && pushRes.error) ? String(pushRes.error) : 'Sync Error: Cloud database rejected write';
+          updateCloudSyncBadgeUI('error', errReason, errReason);
           return {
-            synced: didSync,
-            queuedToOutbox: remaining > 0,
+            synced: false,
+            queuedToOutbox: true,
             blockedByUndoGuard: false,
             blockedByEmptyStateGuard: false,
-            reason: syncReason
+            reason: syncReason,
+            error: errReason
           };
         })
-        .catch(() => ({
-          synced: false,
-          queuedToOutbox: true,
-          blockedByUndoGuard: false,
-          blockedByEmptyStateGuard: false,
-          reason: syncReason
-        }));
+        .catch((err) => {
+          const errMsg = 'Sync Error: ' + (err && err.message ? err.message : 'Unexpected sync exception');
+          updateCloudSyncBadgeUI('error', errMsg, errMsg);
+          return {
+            synced: false,
+            queuedToOutbox: true,
+            blockedByUndoGuard: false,
+            blockedByEmptyStateGuard: false,
+            reason: syncReason,
+            error: errMsg
+          };
+        });
     }
     window.autoSyncWorkoutToSupabase = autoSyncWorkoutToSupabaseLocal;
 
-    function flushPendingCloudSyncNow() {
+    function flushPendingCloudSyncNow(unloadOpt) {
+      const isUnload = Boolean(unloadOpt === true || (unloadOpt && unloadOpt.type === 'pagehide') || (typeof document !== 'undefined' && document.visibilityState === 'hidden'));
       if (cloudSyncTimeout !== null) {
         clearTimeout(cloudSyncTimeout);
         cloudSyncTimeout = null;
         if (!isPullingCloudTruth && !isDestructiveCloudPushDelayedLocal() && getActiveCloudEndpoint()) {
-          pushStateToCloud('background_input');
+          pushStateToCloud('background_input', { unload: isUnload });
         }
+      }
+      if (window.__gymRealtimeSyncManager && typeof window.__gymRealtimeSyncManager.flushPendingPush === 'function' && !isDestructiveCloudPushDelayedLocal()) {
+        window.__gymRealtimeSyncManager.flushPendingPush();
       }
       const eng = getAutoSupabaseSyncEngineLocal();
       if (eng && typeof eng.flushPendingBackgroundPush === 'function' && !isDestructiveCloudPushDelayedLocal()) {
@@ -3695,9 +3844,14 @@
     }
     window.flushPendingCloudSyncNow = flushPendingCloudSyncNow;
 
-    function pushStateToCloud(pushReason) {
-      const url = getActiveCloudEndpoint();
-      if (!url) return Promise.resolve({ saved: false, configured: false });
+    function pushStateToCloud(pushReason, pushOpts) {
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+      const url = acctMeta.endpoint;
+      if (!url) {
+        const noUrlErr = 'Sync Error: Cloud endpoint URL is not configured.';
+        updateCloudSyncBadgeUI('error', noUrlErr, noUrlErr);
+        return Promise.resolve({ saved: false, configured: false, error: noUrlErr });
+      }
       if (
         isDestructiveCloudPushDelayedLocal() &&
         pushReason !== 'undo_restore' &&
@@ -3707,62 +3861,99 @@
         pushReason !== 'delete_all_weeks' &&
         pushReason !== 'start_fresh_reset'
       ) {
-        updateCloudSyncBadgeUI('paused_undo', 'Cloud push paused (5s undo window)...');
+        updateCloudSyncBadgeUI('syncing', 'Syncing', 'Cloud push paused (5s undo window)...');
         return Promise.resolve({ saved: false, paused: true });
       }
-      if (pushReason !== 'local_newer_sync' || (!state.last_updated && !state.updatedAt)) {
+      if (
+        pushReason !== 'local_newer_sync' &&
+        pushReason !== 'background_input' &&
+        pushReason !== 'state_mutation'
+      ) {
+        stampStateTimestampLocal();
+      } else if (!state.last_updated && !state.updatedAt) {
         stampStateTimestampLocal();
       } else {
-        stampStateTimestampLocal(state.last_updated || state.updatedAt);
+        stampStateTimestampLocal(state.updatedAt || state.last_updated);
       }
       const isFullResetPush = pushReason === 'start_fresh_reset' || pushReason === 'delete_all_weeks';
-      updateCloudSyncBadgeUI(
-        'syncing',
-        pushReason === 'undo_restore'
-          ? 'Restoring...'
-          : isFullResetPush
-            ? 'Saving fresh start...'
-            : (pushReason === 'day_reset' || pushReason === 'fuel_reset' ? 'Saving cleared day...' : 'Saving changes...')
-      );
+      updateCloudSyncBadgeUI('syncing', 'Syncing', 'Saving workout & nutrition changes to cloud...');
+
       const isFirebase = url.includes('firebaseio.com') || url.endsWith('.json');
       const isVercelApi = url.includes('/api/state');
       const stateForPush = isFullResetPush
         ? Object.assign({}, state, { forceOverwrite: true, resetReason: pushReason })
         : state;
       const payloadJson = serializeStateWithoutUndoBackupLocal(stateForPush);
+      const byteLength = typeof TextEncoder !== 'undefined'
+        ? new TextEncoder().encode(payloadJson).byteLength
+        : payloadJson.length;
+      const useUnloadKeepalive = Boolean(pushOpts && pushOpts.unload === true && byteLength < 60000);
+
+      const headers = {
+        'Content-Type': isVercelApi ? 'application/json' : 'text/plain;charset=utf-8'
+      };
+      if (isVercelApi && acctMeta.accountKey) {
+        headers['X-Account-Key'] = acctMeta.accountKey;
+      }
+
       return fetch(url, {
         method: isFirebase ? 'PUT' : 'POST',
         cache: 'no-store',
-        keepalive: payloadJson.length < 60000,
-        headers: { 'Content-Type': isVercelApi ? 'application/json' : 'text/plain;charset=utf-8' },
+        keepalive: useUnloadKeepalive,
+        headers,
         body: payloadJson
-      }).then(r => r.json().catch(() => ({}))).then(res => {
-        if (res && res.configured === false) {
-          updateCloudSyncBadgeUI('local_only', 'Saved on this device');
-        } else {
-          const serverTs = (res && typeof res.last_updated === 'string' && res.last_updated)
-            || (res && typeof res.updatedAt === 'string' && res.updatedAt)
-            || null;
-          if (serverTs) {
-            stampStateTimestampLocal(serverTs);
+      }).then(async (r) => {
+        const rawText = await r.text();
+        let res = {};
+        if (rawText) {
+          try {
+            res = JSON.parse(rawText);
+          } catch (_parseErr) {
+            res = { error: rawText.slice(0, 200) };
           }
-          const eng = getAutoSupabaseSyncEngineLocal();
-          if (eng && typeof window.countTotalLoggedSetsInState === 'function') {
-            eng.recordKnownCloudLoggedSetCount(window.countTotalLoggedSetsInState(state));
-          }
-          updateCloudSyncBadgeUI(
-            'saved',
-            pushReason === 'undo_restore'
-              ? '✓ Undo Restored'
-              : isFullResetPush
-                ? '✓ Complete Reset Saved'
-                : (pushReason === 'day_reset' || pushReason === 'fuel_reset' ? '✓ Day Reset Saved' : '✓ Changes Saved')
-          );
         }
-        return res;
-      }).catch(() => {
-        updateCloudSyncBadgeUI('local_only', 'Local Saved');
-        return { saved: false };
+
+        // Server detected strictly newer cloud state (`409 remote_newer`) -> hydrate remote instead of clobbering
+        if (r.status === 409 && res && res.conflict === 'remote_newer' && res.data && typeof res.data === 'object') {
+          const remoteTs = res.updatedAt || res.last_updated || new Date().toISOString();
+          applyAuthoritativeRemoteStateLocal(res.data, remoteTs, 'cloud_pull');
+          clearAllSyncOutboxesLocal();
+          updateCloudSyncBadgeUI('synced', 'Synced', 'Hydrated newer cloud progress from another device.');
+          return { saved: true, conflictResolved: 'remote_newer', updatedAt: remoteTs };
+        }
+
+        if (!r.ok || (res && (res.configured === false || res.saved === false))) {
+          const exactErr = (res && typeof res.error === 'string' && res.error.trim())
+            || (res && res.configured === false
+              ? 'Sync Error: Cloud DB not configured on server (missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).'
+              : `Sync Error: POST /api/state failed (HTTP ${r.status}).`);
+          updateCloudSyncBadgeUI('error', exactErr, exactErr);
+          return Object.assign({}, res, { saved: false, error: exactErr });
+        }
+
+        const serverTs = (res && typeof res.updatedAt === 'string' && res.updatedAt)
+          || (res && typeof res.last_updated === 'string' && res.last_updated)
+          || null;
+        if (serverTs) {
+          stampStateTimestampLocal(serverTs);
+          try {
+            localStorage.setItem(STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state));
+          } catch (_lsErr) {}
+        }
+        const eng = getAutoSupabaseSyncEngineLocal();
+        if (eng && typeof window.countTotalLoggedSetsInState === 'function') {
+          eng.recordKnownCloudLoggedSetCount(window.countTotalLoggedSetsInState(state));
+        }
+        clearAllSyncOutboxesLocal();
+        updateCloudSyncBadgeUI('synced', 'Synced', 'All workout & nutrition data synced to cloud.');
+        return Object.assign({}, res, { saved: true });
+      }).catch((err) => {
+        const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+        const exactNetErr = !isOnlineNow
+          ? 'Offline: Saved locally (will sync when online)'
+          : ('Sync Error: ' + (err && err.message ? err.message : 'Network failure contacting /api/state'));
+        updateCloudSyncBadgeUI('error', exactNetErr, exactNetErr);
+        return { saved: false, error: exactNetErr };
       });
     }
 
@@ -4026,96 +4217,197 @@
     }
     window.runPreLoginMergeGuard = runPreLoginMergeGuard;
 
+    function resolveTimestampedConflictInline(localObj, payloadEnvelope) {
+      if (typeof window.resolveTimestampedCloudConflict === 'function') {
+        return window.resolveTimestampedCloudConflict(localObj, payloadEnvelope);
+      }
+      const parseMs = (iso) => (typeof iso === 'string' && iso.trim() ? (Date.parse(iso) || 0) : 0);
+      const localIso = (localObj && (localObj.updatedAt || localObj.last_updated)) || null;
+      const localMs = Math.max(
+        parseMs(localObj && localObj.updatedAt),
+        parseMs(localObj && localObj.last_updated)
+      );
+
+      const remote = (payloadEnvelope && payloadEnvelope.data && typeof payloadEnvelope.data === 'object')
+        ? payloadEnvelope.data
+        : (payloadEnvelope && !('configured' in payloadEnvelope) && typeof payloadEnvelope === 'object' ? payloadEnvelope : null);
+      const hasValidRemote = Boolean(
+        remote &&
+        typeof remote === 'object' &&
+        (remote.workoutLogs || remote.fuelLogs || remote.checkedMeals || remote.selectedDayIndex !== undefined || remote.currentWeek !== undefined)
+      );
+
+      if (!hasValidRemote) {
+        const hasLocalTs = Boolean(localObj && localMs > 0);
+        return {
+          winner: hasLocalTs ? 'local' : 'equal',
+          shouldHydrateRemote: false,
+          shouldPushLocal: hasLocalTs,
+          localUpdatedAt: localIso,
+          remoteUpdatedAt: null,
+          localMs,
+          remoteMs: 0,
+          authoritativeState: localObj || null
+        };
+      }
+
+      const envMs = Math.max(
+        parseMs(payloadEnvelope && payloadEnvelope.updatedAt),
+        parseMs(payloadEnvelope && payloadEnvelope.last_updated)
+      );
+      const dataMs = Math.max(parseMs(remote.updatedAt), parseMs(remote.last_updated));
+      const remoteMs = Math.max(envMs, dataMs);
+      const remoteIso = (envMs >= dataMs
+        ? ((payloadEnvelope && (payloadEnvelope.updatedAt || payloadEnvelope.last_updated)) || remote.updatedAt || remote.last_updated)
+        : ((remote.updatedAt || remote.last_updated) || (payloadEnvelope && (payloadEnvelope.updatedAt || payloadEnvelope.last_updated)))) || new Date().toISOString();
+
+      if (remoteMs > localMs || localMs === 0) {
+        const cloned = JSON.parse(JSON.stringify(remote));
+        cloned.updatedAt = remoteIso;
+        cloned.last_updated = remoteIso;
+        return {
+          winner: 'remote',
+          shouldHydrateRemote: true,
+          shouldPushLocal: false,
+          localUpdatedAt: localIso,
+          remoteUpdatedAt: remoteIso,
+          localMs,
+          remoteMs,
+          authoritativeState: cloned
+        };
+      }
+
+      if (localMs > remoteMs) {
+        return {
+          winner: 'local',
+          shouldHydrateRemote: false,
+          shouldPushLocal: true,
+          localUpdatedAt: localIso,
+          remoteUpdatedAt: remoteIso,
+          localMs,
+          remoteMs,
+          authoritativeState: localObj
+        };
+      }
+
+      return {
+        winner: 'equal',
+        shouldHydrateRemote: false,
+        shouldPushLocal: false,
+        localUpdatedAt: localIso,
+        remoteUpdatedAt: remoteIso,
+        localMs,
+        remoteMs,
+        authoritativeState: localObj
+      };
+    }
+
     function pullStateFromCloud(pullOptions) {
-      const url = getActiveCloudEndpoint();
-      if (!url) return Promise.resolve(false);
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+      const url = acctMeta.endpoint;
+      if (!url) {
+        const noUrlMsg = 'Sync Error: Cloud endpoint URL is empty.';
+        updateCloudSyncBadgeUI('error', noUrlMsg, noUrlMsg);
+        return Promise.resolve(false);
+      }
       if (isLoginMergeInProgress && !(pullOptions && pullOptions.manualForcePull === true)) {
         return Promise.resolve(false);
       }
+      const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (!isOnlineNow) {
+        const offMsg = 'Offline: Displaying saved local data (sync queued).';
+        updateCloudSyncBadgeUI('error', offMsg, offMsg);
+        return Promise.resolve(false);
+      }
+
       // Cancel any queued local push so stale local state can never overwrite Supabase during hydration
       clearTimeout(cloudSyncTimeout);
       cloudSyncTimeout = null;
       isPullingCloudTruth = true;
-      // Only explicit manual "Force Pull from Cloud" bypasses Offline-First conflict protection.
+      updateCloudSyncBadgeUI('syncing', 'Syncing', 'Checking cloud for newer workouts & nutrition logs...');
+
       const isManualForcePull = Boolean(pullOptions && pullOptions.manualForcePull === true);
       const sep = url.includes('?') ? '&' : '?';
       const cacheBustedUrl = url + sep + 't=' + Date.now();
+      const headers = {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache'
+      };
+      if (url.includes('/api/state') && acctMeta.accountKey) {
+        headers['X-Account-Key'] = acctMeta.accountKey;
+      }
+
       return fetch(cacheBustedUrl, {
         method: 'GET',
         cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
+        headers
       })
-        .then(r => (r.ok ? r.json() : null))
-        .then(res => {
-          if (!res) return false;
-          const remote = (res && res.configured && res.data) ? res.data : (res && res.data ? res.data : res);
-          const remoteLastUpdated = (res && typeof res.last_updated === 'string' && res.last_updated)
-            || (res && typeof res.updatedAt === 'string' && res.updatedAt)
-            || (remote && typeof remote.last_updated === 'string' && remote.last_updated)
-            || (remote && typeof remote.updatedAt === 'string' && remote.updatedAt)
-            || null;
-
-          if (remote && typeof remote === 'object' && (remote.workoutLogs || remote.selectedDayIndex !== undefined)) {
-            if (isManualForcePull) {
-              if (typeof window.saveConflictBackupSnapshot === 'function') {
-                window.saveConflictBackupSnapshot({
-                  source: 'local_before_cloud_download',
-                  gymState: state,
-                  accountEmail: state && state.userProfile ? state.userProfile.email : null
-                });
-              }
-              const appliedManual = applyAuthoritativeRemoteStateLocal(remote, remoteLastUpdated, 'cloud_pull');
-              clearAllSyncOutboxesLocal();
-              return appliedManual;
+        .then(async (r) => {
+          const rawText = await r.text();
+          let res = null;
+          if (rawText) {
+            try {
+              res = JSON.parse(rawText);
+            } catch (_e) {
+              res = { ok: false, error: rawText.slice(0, 200) };
             }
-
-            const evaluation = evaluateSyncConflictOrMergeLocal(state, remote, remoteLastUpdated);
-
-            if (evaluation.decision === 'conflict_prompt') {
-              // Major conflict: pause and ask user instead of overwriting silently
-              if (typeof window.openSyncConflictSafetyModal === 'function') {
-                window.openSyncConflictSafetyModal({
-                  evaluation,
-                  cloudState: remote,
-                  cloudUpdatedAt: remoteLastUpdated,
-                  identity: state && state.userProfile ? state.userProfile : null
-                });
-              }
-              return false;
-            }
-
-            if (evaluation.decision === 'local_wins') {
-              if (!isDestructiveCloudPushDelayedLocal()) {
-                isPullingCloudTruth = false;
-                autoSyncWorkoutToSupabaseLocal('local_newer_sync');
-              }
-              return false;
-            }
-
-            if (evaluation.decision === 'cloud_wins') {
-              const authoritativeTs = evaluation.cloudUpdatedAt || remoteLastUpdated || remote.last_updated || remote.updatedAt || new Date().toISOString();
-              const applied = applyAuthoritativeRemoteStateLocal(remote, authoritativeTs, 'cloud_pull');
-              clearAllSyncOutboxesLocal();
-              return applied;
-            }
-
-            updateCloudSyncBadgeUI('saved', '✓ Synced with Supabase');
+          }
+          if (!r.ok || !res || res.configured === false || res.ok === false) {
+            const exactErr = (res && typeof res.error === 'string' && res.error.trim())
+              || (res && res.configured === false
+                ? 'Sync Error: Cloud DB not configured on server (missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).'
+                : `Sync Error: GET /api/state failed (HTTP ${r.status}).`);
+            updateCloudSyncBadgeUI('error', exactErr, exactErr);
             return false;
           }
-          // Cloud returned blank/null while local has workouts -> seed cloud without wiping local
-          if (!isManualForcePull) {
-            const evalBlank = evaluateSyncConflictOrMergeLocal(state, null, null);
-            if (evalBlank.decision === 'local_wins' && !isDestructiveCloudPushDelayedLocal()) {
-              isPullingCloudTruth = false;
-              autoSyncWorkoutToSupabaseLocal('local_newer_sync');
+
+          const remote = (res && res.data && typeof res.data === 'object') ? res.data : null;
+          const remoteLastUpdated = (res && typeof res.updatedAt === 'string' && res.updatedAt)
+            || (res && typeof res.last_updated === 'string' && res.last_updated)
+            || (remote && typeof remote.updatedAt === 'string' && remote.updatedAt)
+            || (remote && typeof remote.last_updated === 'string' && remote.last_updated)
+            || null;
+
+          if (isManualForcePull && remote && (remote.workoutLogs || remote.selectedDayIndex !== undefined)) {
+            if (typeof window.saveConflictBackupSnapshot === 'function') {
+              window.saveConflictBackupSnapshot({
+                source: 'local_before_cloud_download',
+                gymState: state,
+                accountEmail: state && state.userProfile ? state.userProfile.email : null
+              });
             }
+            const appliedManual = applyAuthoritativeRemoteStateLocal(remote, remoteLastUpdated, 'cloud_pull');
+            clearAllSyncOutboxesLocal();
+            return appliedManual;
           }
+
+          // Strict Timestamped Conflict Resolution: Newer `updatedAt` wins on load over stale localStorage!
+          const resolution = resolveTimestampedConflictInline(state, res);
+
+          if (resolution.shouldHydrateRemote && resolution.authoritativeState) {
+            const applied = applyAuthoritativeRemoteStateLocal(
+              resolution.authoritativeState,
+              resolution.remoteUpdatedAt || remoteLastUpdated || new Date().toISOString(),
+              'cloud_pull'
+            );
+            clearAllSyncOutboxesLocal();
+            return applied;
+          }
+
+          if (resolution.shouldPushLocal) {
+            if (!isDestructiveCloudPushDelayedLocal()) {
+              isPullingCloudTruth = false;
+              pushStateToCloud('local_newer_sync');
+            }
+            return false;
+          }
+
+          updateCloudSyncBadgeUI('synced', 'Synced', 'Up to date with cloud database.');
           return false;
         })
         .catch((err) => {
-          if (typeof console !== 'undefined' && console.warn) {
-            console.warn('[pullStateFromCloud]', err);
-          }
+          const exactErr = 'Sync Error: ' + (err && err.message ? err.message : 'Network error reading /api/state');
+          updateCloudSyncBadgeUI('error', exactErr, exactErr);
           return false;
         })
         .finally(() => {
@@ -4224,8 +4516,9 @@
         syncSmartLoginFormUI(false);
       }
       updateCloudSyncBadgeUI(
-        'saved',
-        sourceKind === 'realtime' ? '✓ Updated live from cloud' : '✓ Synced from Supabase'
+        'synced',
+        'Synced',
+        sourceKind === 'realtime' ? 'Updated live from cloud' : 'Synced from Supabase'
       );
       return true;
     }
@@ -4281,24 +4574,25 @@
         const resolvedReason = syncReason || 'state_mutation';
         if (!isOnlineNow) {
           queueStateToSyncOutboxLocal(resolvedReason, null);
+          const offMsg = 'Offline: Saved locally (will sync when online)';
+          updateCloudSyncBadgeUI('error', offMsg, offMsg);
           if (typeof updateOfflineConnectivityBannerUI === 'function') {
             updateOfflineConnectivityBannerUI();
           }
-        } else {
-          if (window.__gymRealtimeSyncManager && typeof window.__gymRealtimeSyncManager.scheduleDebouncedPush === 'function') {
-            clearTimeout(cloudSyncTimeout);
+        } else if (activeEndpoint) {
+          // Single authoritative debounced POST sync on EVERY state mutation (flushed on tab hide / pagehide)
+          clearTimeout(cloudSyncTimeout);
+          updateCloudSyncBadgeUI('syncing', 'Syncing', 'Changes queued — syncing to cloud...');
+          const debounceDelay = (typeof window.DEFAULT_CLOUD_SYNC_DEBOUNCE_MS === 'number' && window.DEFAULT_CLOUD_SYNC_DEBOUNCE_MS >= 0)
+            ? window.DEFAULT_CLOUD_SYNC_DEBOUNCE_MS
+            : 1200;
+          cloudSyncTimeout = setTimeout(() => {
             cloudSyncTimeout = null;
-            window.__gymRealtimeSyncManager.scheduleDebouncedPush(state, resolvedReason);
-          } else if (activeEndpoint) {
-            clearTimeout(cloudSyncTimeout);
-            const debounceDelay = (typeof window.AUTO_SYNC_DEBOUNCE_MS === 'number' && window.AUTO_SYNC_DEBOUNCE_MS >= 0)
-              ? window.AUTO_SYNC_DEBOUNCE_MS
-              : 2000;
-            cloudSyncTimeout = setTimeout(() => {
-              cloudSyncTimeout = null;
-              autoSyncWorkoutToSupabaseLocal(resolvedReason);
-            }, debounceDelay);
-          }
+            pushStateToCloud(resolvedReason);
+          }, debounceDelay);
+        } else {
+          const noEndpointErr = 'Sync Error: Cloud endpoint URL unavailable.';
+          updateCloudSyncBadgeUI('error', noEndpointErr, noEndpointErr);
         }
       }
     }
@@ -38956,11 +39250,13 @@
           });
       });
       window.addEventListener('offline', () => {
+        const offMsg = 'Offline: Saved locally (will sync when online)';
+        updateCloudSyncBadgeUI('error', offMsg, offMsg);
         if (typeof updateOfflineConnectivityBannerUI === 'function') {
           updateOfflineConnectivityBannerUI();
         }
       });
-      window.addEventListener('pagehide', flushPendingCloudSyncNow);
+      window.addEventListener('pagehide', () => flushPendingCloudSyncNow(true));
     }
 
     window.addEventListener('DOMContentLoaded', initApp);
@@ -40869,15 +41165,23 @@
       if (typeof window.hydrateGymStateLocalFirst !== 'function') return;
       window.__offlineFirstIdbRuntimeBound = true;
 
-      // Hydrate latest local-first gym_state from IndexedDB (if newer than localStorage)
+      // Hydrate latest local-first gym_state from IndexedDB (if newer than localStorage), then reconcile with cloud
       window.hydrateGymStateLocalFirst({ localStorageState: state }).then((res) => {
         if (res && res.source === 'indexeddb' && res.state && typeof res.state === 'object') {
-          const idbMs = typeof window.parseTimestampMs === 'function' ? window.parseTimestampMs(res.state.last_updated) : 0;
-          const curMs = typeof window.parseTimestampMs === 'function' ? window.parseTimestampMs(state && state.last_updated) : 0;
+          const idbMs = typeof window.parseTimestampMs === 'function'
+            ? window.parseTimestampMs(res.state.updatedAt || res.state.last_updated)
+            : 0;
+          const curMs = typeof window.parseTimestampMs === 'function'
+            ? window.parseTimestampMs(state && (state.updatedAt || state.last_updated))
+            : 0;
           if (idbMs > curMs) {
             Object.assign(state, res.state);
             if (typeof renderWorkoutView === 'function') renderWorkoutView();
-            if (typeof renderVeganNutritionView === 'function') renderVeganNutritionView();
+            if (typeof renderVeganView === 'function') renderVeganView();
+            if (typeof renderShoppingView === 'function') renderShoppingView();
+            if (getActiveCloudEndpoint() && !isDestructiveCloudPushDelayedLocal()) {
+              pullStateFromCloud({ forceRemoteTruth: false });
+            }
           }
         } else if (typeof window.saveGymStateToIndexedDB === 'function') {
           window.saveGymStateToIndexedDB(state).catch(() => {});
@@ -41083,29 +41387,24 @@
           debounceMs: typeof window.AUTO_SYNC_DEBOUNCE_MS === 'number' ? window.AUTO_SYNC_DEBOUNCE_MS : 2000,
           onRemoteStateApplied: (incomingState, incomingTs) => {
             if (isLoginMergeInProgress) return;
-            const rtEval = evaluateSyncConflictOrMergeLocal(state, incomingState, incomingTs);
-            if (rtEval.decision === 'conflict_prompt') {
-              if (typeof window.openSyncConflictSafetyModal === 'function') {
-                window.openSyncConflictSafetyModal({
-                  evaluation: rtEval,
-                  cloudState: incomingState,
-                  cloudUpdatedAt: incomingTs,
-                  identity: state && state.userProfile ? state.userProfile : null
-                });
-              }
-              return;
-            }
-            if (rtEval.decision === 'local_wins') {
-              if (!isDestructiveCloudPushDelayedLocal()) {
-                autoSyncWorkoutToSupabaseLocal('local_newer_sync');
-              }
-              return;
-            }
-            if (rtEval.decision === 'cloud_wins') {
-              applyAuthoritativeRemoteStateLocal(incomingState, incomingTs, 'realtime');
+            const rtResolution = resolveTimestampedConflictInline(state, {
+              configured: true,
+              ok: true,
+              updatedAt: incomingTs,
+              last_updated: incomingTs,
+              data: incomingState
+            });
+            if (rtResolution.shouldHydrateRemote && rtResolution.authoritativeState) {
+              applyAuthoritativeRemoteStateLocal(
+                rtResolution.authoritativeState,
+                rtResolution.remoteUpdatedAt || incomingTs,
+                'realtime'
+              );
               if (typeof showToast === 'function') {
                 showToast('Updated automatically from your other screen.');
               }
+            } else if (rtResolution.shouldPushLocal && !isDestructiveCloudPushDelayedLocal()) {
+              pushStateToCloud('local_newer_sync');
             }
           },
           onStatusChange: (nextStatus, nextMsg) => {

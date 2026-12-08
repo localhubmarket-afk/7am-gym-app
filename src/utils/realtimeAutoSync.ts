@@ -403,7 +403,6 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
         const resp = await activeFetch(endpoint, {
           method: 'POST',
           cache: 'no-store',
-          keepalive: payloadStr.length < 60000,
           headers: { 'Content-Type': 'application/json' },
           body: payloadStr
         });
@@ -421,8 +420,17 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
           );
           return { pushed: true, lastUpdated: serverTs, offlineFallback: false };
         }
-      } catch {
-        updateStatus('offline', 'Offline — saved safely on this device.');
+        const errDetail =
+          (json && typeof json.error === 'string' && json.error.trim()) ||
+          `Cloud sync failed (HTTP ${resp.status}).`;
+        updateStatus('disconnected', errDetail);
+        return { pushed: false, lastUpdated: effectiveIso, offlineFallback: true };
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? `Sync error: ${err.message}`
+            : 'Offline — saved safely on this device.';
+        updateStatus('offline', msg);
         return { pushed: false, lastUpdated: effectiveIso, offlineFallback: true };
       }
     }

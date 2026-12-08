@@ -600,6 +600,17 @@ import {
   scaleSideSaladRecipeForGoal
 } from './utils/nutritionEngineUpgrade';
 import {
+  DEFAULT_CLOUD_SYNC_DEBOUNCE_MS,
+  MAX_UNLOAD_KEEPALIVE_BYTES,
+  createCloudStateSyncClient,
+  nextMonotonicUpdatedAtIso,
+  normalizeSyncEmail,
+  prepareCloudSyncJsonPayload,
+  resolveSyncAccountEndpoint,
+  resolveTimestampedCloudConflict,
+  stampMonotonicStateUpdatedAt
+} from './utils/cloudDatabaseSync';
+import {
   MAX_EXPIRED_TIMER_ALERT_WINDOW_MS,
   ONE_RM_PR_DEFAULT_LIFTS,
   RIR_FEEDBACK_OPTIONS,
@@ -1995,6 +2006,15 @@ declare global {
     rebalanceRemainingDayMeals?: typeof rebalanceRemainingDayMeals;
     resolvePlannedSaladWeeklyFrequencies?: typeof resolvePlannedSaladWeeklyFrequencies;
     aggregateWeeklyShoppingWithSideSalads?: typeof aggregateWeeklyShoppingWithSideSalads;
+    DEFAULT_CLOUD_SYNC_DEBOUNCE_MS?: typeof DEFAULT_CLOUD_SYNC_DEBOUNCE_MS;
+    MAX_UNLOAD_KEEPALIVE_BYTES?: typeof MAX_UNLOAD_KEEPALIVE_BYTES;
+    normalizeSyncEmail?: typeof normalizeSyncEmail;
+    resolveSyncAccountEndpoint?: typeof resolveSyncAccountEndpoint;
+    nextMonotonicUpdatedAtIso?: typeof nextMonotonicUpdatedAtIso;
+    stampMonotonicStateUpdatedAt?: typeof stampMonotonicStateUpdatedAt;
+    prepareCloudSyncJsonPayload?: typeof prepareCloudSyncJsonPayload;
+    resolveTimestampedCloudConflict?: typeof resolveTimestampedCloudConflict;
+    createCloudStateSyncClient?: typeof createCloudStateSyncClient;
   }
 }
 
@@ -2556,5 +2576,14 @@ if (typeof window !== 'undefined') {
   window.rebalanceRemainingDayMeals = rebalanceRemainingDayMeals;
   window.resolvePlannedSaladWeeklyFrequencies = resolvePlannedSaladWeeklyFrequencies;
   window.aggregateWeeklyShoppingWithSideSalads = aggregateWeeklyShoppingWithSideSalads;
+  window.DEFAULT_CLOUD_SYNC_DEBOUNCE_MS = DEFAULT_CLOUD_SYNC_DEBOUNCE_MS;
+  window.MAX_UNLOAD_KEEPALIVE_BYTES = MAX_UNLOAD_KEEPALIVE_BYTES;
+  window.normalizeSyncEmail = normalizeSyncEmail;
+  window.resolveSyncAccountEndpoint = resolveSyncAccountEndpoint;
+  window.nextMonotonicUpdatedAtIso = nextMonotonicUpdatedAtIso;
+  window.stampMonotonicStateUpdatedAt = stampMonotonicStateUpdatedAt;
+  window.prepareCloudSyncJsonPayload = prepareCloudSyncJsonPayload;
+  window.resolveTimestampedCloudConflict = resolveTimestampedCloudConflict;
+  window.createCloudStateSyncClient = createCloudStateSyncClient;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

@@ -15,8 +15,8 @@ const isProduction = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '4mb' }));
-  app.use(express.text({ type: 'text/plain', limit: '4mb' }));
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.text({ type: 'text/plain', limit: '15mb' }));
 
   // Mount server-side Gemini API endpoints (Plain-Language Coach, Low-Spoons Triage, General)
   app.post('/api/gemini/coach-explain', (req, res) => {

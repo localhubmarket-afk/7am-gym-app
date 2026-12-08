@@ -1,5 +1,5 @@
-// Vercel Serverless Function: /api/state
-// Single Source of Truth handler with concurrent account deletion & cookie invalidation
+// Vercel / Express Serverless Function: /api/state
+// Authoritative Cloud State Handler with Verified Supabase Upserts, Timestamp Conflict Guard & Explicit Error Reporting
 import { ensureParentChildArchitectureOnState } from './parentChildMigration.js';
 
 const SESSION_COOKIES_TO_EXPIRE = [
@@ -15,9 +15,8 @@ const SESSION_COOKIES_TO_EXPIRE = [
 
 function buildExpiredSessionCookieHeaders(req) {
   const names = new Set(SESSION_COOKIES_TO_EXPIRE);
-  const rawCookieHeader = req && req.headers && typeof req.headers.cookie === 'string'
-    ? req.headers.cookie
-    : '';
+  const rawCookieHeader =
+    req && req.headers && typeof req.headers.cookie === 'string' ? req.headers.cookie : '';
 
   rawCookieHeader
     .split(';')
@@ -34,304 +33,660 @@ function buildExpiredSessionCookieHeaders(req) {
   );
 }
 
-export default async function handler(req, res) {
-  // Enable cross-origin requests from mobile apps & prevent stale browser caching
-  const requestOrigin = (req && req.headers && req.headers.origin) ? String(req.headers.origin) : '*';
-  res.setHeader('Access-Control-Allow-Origin', requestOrigin);
-  res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cache-Control, Pragma');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+function resolveSupabaseCredentials(env = process.env) {
+  const rawUrl = String(
+    env.SUPABASE_URL || env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
 
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end();
+  const rawKey = String(
+    env.SUPABASE_SERVICE_ROLE_KEY ||
+      env.SUPABASE_SECRET_KEY ||
+      env.SUPABASE_ANON_KEY ||
+      env.VITE_SUPABASE_ANON_KEY ||
+      env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      ''
+  ).trim();
+
+  if (
+    !rawUrl ||
+    !rawKey ||
+    rawUrl.includes('your-project-id') ||
+    rawKey.includes('your_supabase_') ||
+    rawKey.includes('your_server_only_')
+  ) {
+    return { supabaseUrl: '', supabaseKey: '' };
+  }
+  return { supabaseUrl: rawUrl, supabaseKey: rawKey };
+}
+
+function normalizeEmailCandidate(raw) {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (!clean || clean === 'default' || clean === 'guest' || clean === 'anonymous') return '';
+  if (clean.startsWith('user_')) {
+    const stripped = clean.slice(5).trim();
+    return stripped.includes('@') ? stripped : '';
+  }
+  return clean.includes('@') ? clean : '';
+}
+
+export function resolveAccountRecordIdentity(req, bodyObj) {
+  const query = (req && req.query) || {};
+  const headers = (req && req.headers) || {};
+  const headerAccountKey =
+    typeof headers['x-account-key'] === 'string' ? headers['x-account-key'].trim() : '';
+  const queryAccountKey =
+    typeof query.account_key === 'string'
+      ? query.account_key.trim()
+      : typeof query.accountId === 'string'
+        ? query.accountId.trim()
+        : '';
+  const bodyAccountKey =
+    bodyObj && typeof bodyObj.account_key === 'string' ? bodyObj.account_key.trim() : '';
+
+  const queryEmail = normalizeEmailCandidate(query.email || queryAccountKey || headerAccountKey);
+  const bodyProfileEmail =
+    bodyObj &&
+    bodyObj.userProfile &&
+    !bodyObj.userProfile.isGuest &&
+    bodyObj.userProfile.authProvider !== 'guest_local'
+      ? normalizeEmailCandidate(bodyObj.userProfile.email)
+      : '';
+  const bodyEmail = normalizeEmailCandidate(bodyObj?.email || bodyAccountKey || bodyProfileEmail);
+
+  const activeEmail = queryEmail || bodyEmail;
+  if (activeEmail) {
+    return { activeEmail, recordId: `user_${activeEmail}` };
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
-  const legacyPullupKey = ['u', 's', 'm', 'c', 'Logs'].join('');
+  const explicitKey = (queryAccountKey || headerAccountKey || bodyAccountKey).toLowerCase();
+  if (explicitKey && explicitKey.startsWith('user_') && explicitKey.length > 5) {
+    return { activeEmail: explicitKey.slice(5), recordId: explicitKey };
+  }
 
-  if (!supabaseUrl || !supabaseKey) {
-    if (req.method === 'DELETE') {
-      res.setHeader('Set-Cookie', buildExpiredSessionCookieHeaders(req));
-      return res.status(200).json({ configured: false, deleted: true, clearedDefaultMirror: false, clearedCookies: true });
+  return { activeEmail: '', recordId: 'default' };
+}
+
+function getRowTimestampMs(row) {
+  if (!row || typeof row !== 'object') return 0;
+  const candidates = [
+    row.data && row.data.updatedAt,
+    row.data && row.data.last_updated,
+    row.updated_at
+  ];
+  return candidates.reduce((best, raw) => {
+    const ms = typeof raw === 'string' && raw.trim() ? Date.parse(raw) || 0 : 0;
+    return ms > best ? ms : best;
+  }, 0);
+}
+
+function getRowTimestampIso(row) {
+  if (!row || typeof row !== 'object') return null;
+  const entries = [
+    row.data && row.data.updatedAt,
+    row.data && row.data.last_updated,
+    row.updated_at
+  ];
+  let bestIso = null;
+  let bestMs = 0;
+  for (const raw of entries) {
+    if (typeof raw === 'string' && raw.trim()) {
+      const ms = Date.parse(raw) || 0;
+      if (ms >= bestMs && ms > 0) {
+        bestMs = ms;
+        bestIso = new Date(ms).toISOString();
+      }
     }
-    return res.status(200).json({ configured: false });
+  }
+  return bestIso;
+}
+
+async function extractSupabaseErrorMessage(resp, fallbackMsg) {
+  if (!resp) return fallbackMsg;
+  try {
+    const text = await resp.text();
+    if (!text) return `${fallbackMsg} (HTTP ${resp.status})`;
+    try {
+      const parsed = JSON.parse(text);
+      const detail = [parsed.message, parsed.details, parsed.hint].filter(Boolean).join(' — ');
+      if (detail) {
+        return `Supabase HTTP ${resp.status}: ${detail}`;
+      }
+    } catch {
+      // Plain text error body
+    }
+    return `Supabase HTTP ${resp.status}: ${text.slice(0, 240)}`;
+  } catch {
+    return `${fallbackMsg} (HTTP ${resp.status})`;
+  }
+}
+
+function isMissingUpdatedAtColumnError(errMsg) {
+  const lower = String(errMsg || '').toLowerCase();
+  return lower.includes('updated_at') && (lower.includes('column') || lower.includes('42703') || lower.includes('schema cache'));
+}
+
+async function fetchCandidateRowsFromSupabase({ supabaseUrl, supabaseKey, recordId, fetchImpl }) {
+  const idsFilter =
+    recordId === 'default'
+      ? 'id=eq.default'
+      : `id=in.(${encodeURIComponent(`"${recordId}","default"`)})`;
+  const headers = {
+    apikey: supabaseKey,
+    Authorization: `Bearer ${supabaseKey}`
+  };
+
+  let resp = await fetchImpl(
+    `${supabaseUrl}/rest/v1/gym_state?${idsFilter}&select=id,data,updated_at`,
+    { method: 'GET', headers }
+  );
+
+  if (!resp.ok) {
+    const firstErr = await extractSupabaseErrorMessage(resp, 'Failed to read gym_state from Supabase');
+    if (resp.status === 400 && isMissingUpdatedAtColumnError(firstErr)) {
+      resp = await fetchImpl(`${supabaseUrl}/rest/v1/gym_state?${idsFilter}&select=id,data`, {
+        method: 'GET',
+        headers
+      });
+      if (!resp.ok) {
+        const retryErr = await extractSupabaseErrorMessage(resp, 'Failed to read gym_state from Supabase');
+        return { ok: false, status: resp.status, rows: [], error: retryErr };
+      }
+    } else {
+      return { ok: false, status: resp.status, rows: [], error: firstErr };
+    }
   }
 
-  const queryEmail = (req.query && req.query.email) ? String(req.query.email).trim().toLowerCase() : '';
-  const bodyObj = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body); } catch (e) { return {}; } })() : (req.body || {});
-  const bodyEmail = (bodyObj && bodyObj.userProfile && bodyObj.userProfile.email) ? String(bodyObj.userProfile.email).trim().toLowerCase() : '';
-  const activeEmail = (queryEmail && queryEmail !== 'default') ? queryEmail : bodyEmail;
-  const recordId = activeEmail ? ('user_' + activeEmail) : 'default';
+  const rows = await resp.json().catch(() => null);
+  if (!Array.isArray(rows)) {
+    return {
+      ok: false,
+      status: 502,
+      rows: [],
+      error: 'Invalid non-array response from Supabase gym_state query.'
+    };
+  }
+  return { ok: true, status: 200, rows, error: null };
+}
 
-  if (req.method === 'GET') {
-    try {
-      const rAll = await fetch(
-        supabaseUrl + '/rest/v1/gym_state?select=id,data,updated_at&order=updated_at.desc',
-        {
-          headers: { 'apikey': supabaseKey, 'Authorization': 'Bearer ' + supabaseKey }
+export function createStateApiHandler(deps = {}) {
+  const fetchImpl = deps.fetchImpl || fetch;
+  const getEnv = deps.getEnv || (() => process.env);
+
+  return async function handler(req, res) {
+    const rawOrigin = req && req.headers && req.headers.origin ? String(req.headers.origin) : '';
+    res.setHeader('Access-Control-Allow-Origin', rawOrigin || '*');
+    if (rawOrigin) {
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, Cache-Control, Pragma, X-Account-Key'
+    );
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    if (req.method === 'OPTIONS') {
+      return res.status(204).end();
+    }
+
+    const { supabaseUrl, supabaseKey } = resolveSupabaseCredentials(getEnv());
+    const legacyPullupKey = ['u', 's', 'm', 'c', 'Logs'].join('');
+
+    if (!supabaseUrl || !supabaseKey) {
+      if (req.method === 'DELETE') {
+        res.setHeader('Set-Cookie', buildExpiredSessionCookieHeaders(req));
+        return res.status(200).json({
+          configured: false,
+          deleted: true,
+          clearedDefaultMirror: false,
+          clearedCookies: true
+        });
+      }
+      return res.status(200).json({
+        configured: false,
+        saved: false,
+        error:
+          'Cloud sync not configured: missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY on server.'
+      });
+    }
+
+    let parseError = null;
+    const bodyObj = (() => {
+      if (req.body == null || req.body === '') return {};
+      if (typeof req.body === 'string') {
+        try {
+          return JSON.parse(req.body);
+        } catch (err) {
+          parseError = err instanceof Error ? err.message : 'Invalid JSON request body';
+          return null;
         }
-      );
-      const allRows = await rAll.json();
-      if (!Array.isArray(allRows) || allRows.length === 0) {
-        return res.status(200).json({ configured: true, accountId: recordId, updatedAt: null, data: null });
       }
-
-      const exactRow = allRows.find(row => row && row.id === recordId && row.data);
-      const defaultRow = allRows.find(row => row && row.id === 'default' && row.data);
-
-      const getRowTimestampMs = (row) => {
-        if (!row) return 0;
-        const candidates = [
-          row.data && row.data.last_updated,
-          row.updated_at,
-          row.data && row.data.updatedAt
-        ];
-        return candidates.reduce((best, raw) => {
-          const ms = typeof raw === 'string' && raw.trim() ? (Date.parse(raw) || 0) : 0;
-          return ms > best ? ms : best;
-        }, 0);
-      };
-
-      let chosenRow = exactRow || defaultRow || allRows[0];
-      if (exactRow && defaultRow) {
-        chosenRow = getRowTimestampMs(defaultRow) > getRowTimestampMs(exactRow) ? defaultRow : exactRow;
+      if (typeof req.body === 'object' && !Array.isArray(req.body)) {
+        return req.body;
       }
+      parseError = 'Expected a JSON object body';
+      return null;
+    })();
 
-      const baseData = chosenRow && chosenRow.data && typeof chosenRow.data === 'object'
-        ? JSON.parse(JSON.stringify(chosenRow.data))
-        : null;
+    if (req.method === 'POST' && (parseError || !bodyObj)) {
+      return res.status(400).json({
+        configured: true,
+        saved: false,
+        error: `Invalid state payload: ${parseError || 'Malformed JSON body'}`
+      });
+    }
 
-      if (baseData) {
+    const { activeEmail, recordId } = resolveAccountRecordIdentity(req, bodyObj || {});
+
+    if (req.method === 'GET') {
+      try {
+        const fetched = await fetchCandidateRowsFromSupabase({
+          supabaseUrl,
+          supabaseKey,
+          recordId,
+          fetchImpl
+        });
+
+        if (!fetched.ok) {
+          return res.status(502).json({
+            configured: true,
+            ok: false,
+            accountId: recordId,
+            last_updated: null,
+            updatedAt: null,
+            data: null,
+            error: fetched.error
+          });
+        }
+
+        const allRows = fetched.rows;
+        if (allRows.length === 0) {
+          return res.status(200).json({
+            configured: true,
+            ok: true,
+            accountId: recordId,
+            last_updated: null,
+            updatedAt: null,
+            data: null
+          });
+        }
+
+        const exactRow = allRows.find((row) => row && row.id === recordId && row.data);
+        const defaultRow = allRows.find((row) => row && row.id === 'default' && row.data);
+        const defaultRowEmail = normalizeEmailCandidate(defaultRow?.data?.userProfile?.email);
+        const defaultMatchesRequester =
+          recordId === 'default' || (Boolean(activeEmail) && defaultRowEmail === activeEmail);
+
+        let chosenRow = exactRow || (defaultMatchesRequester ? defaultRow : null);
+        if (exactRow && defaultRow && defaultMatchesRequester && recordId !== 'default') {
+          chosenRow =
+            getRowTimestampMs(defaultRow) > getRowTimestampMs(exactRow) ? defaultRow : exactRow;
+        }
+
+        const baseData =
+          chosenRow && chosenRow.data && typeof chosenRow.data === 'object'
+            ? JSON.parse(JSON.stringify(chosenRow.data))
+            : null;
+
+        if (!baseData) {
+          return res.status(200).json({
+            configured: true,
+            ok: true,
+            accountId: recordId,
+            last_updated: null,
+            updatedAt: null,
+            data: null
+          });
+        }
+
         if (!baseData.workoutLogs || typeof baseData.workoutLogs !== 'object') {
           baseData.workoutLogs = {};
         }
         if (!baseData.pullupLogs || typeof baseData.pullupLogs !== 'object') {
-          baseData.pullupLogs = (baseData[legacyPullupKey] && typeof baseData[legacyPullupKey] === 'object')
-            ? { ...baseData[legacyPullupKey] }
-            : {};
+          baseData.pullupLogs =
+            baseData[legacyPullupKey] && typeof baseData[legacyPullupKey] === 'object'
+              ? { ...baseData[legacyPullupKey] }
+              : {};
         }
+
         const authoritativeLastUpdated =
-          (typeof baseData.last_updated === 'string' && baseData.last_updated.trim() && baseData.last_updated) ||
-          chosenRow.updated_at ||
-          baseData.updatedAt ||
-          new Date().toISOString();
-        const migratedData = ensureParentChildArchitectureOnState(baseData, authoritativeLastUpdated);
+          getRowTimestampIso(chosenRow) || new Date().toISOString();
+        const migratedData = ensureParentChildArchitectureOnState(
+          baseData,
+          authoritativeLastUpdated
+        );
         migratedData.last_updated = authoritativeLastUpdated;
         migratedData.updatedAt = authoritativeLastUpdated;
+
         return res.status(200).json({
           configured: true,
+          ok: true,
           accountId: recordId,
           sourceRowId: chosenRow.id,
           last_updated: authoritativeLastUpdated,
           updatedAt: authoritativeLastUpdated,
           data: migratedData
         });
-      }
-
-      return res.status(200).json({ configured: true, accountId: recordId, last_updated: null, updatedAt: null, data: null });
-    } catch (e) {
-      return res.status(200).json({ configured: true, accountId: recordId, last_updated: null, updatedAt: null, data: null });
-    }
-  }
-
-  if (req.method === 'POST') {
-    try {
-      const nowIso = new Date().toISOString();
-      const clientTsRaw = (bodyObj && typeof bodyObj.last_updated === 'string' && bodyObj.last_updated.trim())
-        ? bodyObj.last_updated
-        : (bodyObj && typeof bodyObj.updatedAt === 'string' && bodyObj.updatedAt.trim() ? bodyObj.updatedAt : '');
-      const clientMs = clientTsRaw ? (Date.parse(clientTsRaw) || 0) : 0;
-      const serverMs = Date.parse(nowIso) || Date.now();
-      const effectiveIso = clientMs > serverMs ? clientTsRaw : nowIso;
-
-      const isStartFreshOverwrite = Boolean(
-        bodyObj &&
-        (bodyObj.forceOverwrite === true ||
-          bodyObj.resetReason === 'start_fresh_reset' ||
-          bodyObj.resetReason === 'delete_all_weeks')
-      );
-
-      const cleanBody = { ...bodyObj };
-      delete cleanBody.forceOverwrite;
-      delete cleanBody.resetReason;
-
-      const rawPayloadToStore = isStartFreshOverwrite
-        ? {
-            ...cleanBody,
-            selectedDayIndex: 0,
-            currentWeek: 1,
-            selectedWeek: 1,
-            maxUnlockedWeek: 1,
-            workoutLogs: {},
-            pullupLogs: {},
-            cardioLogs: {},
-            warmupLogs: {},
-            exerciseHistory: {},
-            parentChildArchitecture: undefined,
-            completedWeeks: {},
-            fuelLogs: {},
-            checkedMeals: {},
-            checkedMealIngredients: {},
-            waterIntakeLogs: {},
-            waterLogsMl: {},
-            quickAddCaloriesByDay: {},
-            flexMealOverridesByDay: {},
-            batchInventory: {
-              oatsJarsRemaining: 0,
-              riceBowlsRemaining: 0,
-              oatsPrepDay: null,
-              ricePrepDay: null
-            },
-            oatsPrepDay: null,
-            ricePrepDay: null,
-            recipePrepLogs: {},
-            checkedEssentials: {},
-            checkedGroceries: {},
-            customShoppingItems: [],
-            shopBrandOverrides: {},
-            hasStartedFresh: true,
-            startFreshResetAt: effectiveIso,
-            francoisWeek1RestoredV2: true,
-            clearedDaysMap: {
-              w1_d0: true,
-              w1_d1: true,
-              w1_d2: true,
-              w1_d3: true,
-              w1_d4: true,
-              w1_d5: true,
-              w1_d6: true
-            },
-            last_updated: effectiveIso,
-            updatedAt: effectiveIso
-          }
-        : { ...cleanBody, last_updated: effectiveIso, updatedAt: effectiveIso };
-
-      const payloadToStore = ensureParentChildArchitectureOnState(rawPayloadToStore, effectiveIso);
-
-      const upsertRows = [{ id: recordId, data: payloadToStore, updated_at: effectiveIso }];
-      if (recordId !== 'default') {
-        upsertRows.push({ id: 'default', data: payloadToStore, updated_at: effectiveIso });
-      }
-      await fetch(supabaseUrl + '/rest/v1/gym_state', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': supabaseKey,
-          'Authorization': 'Bearer ' + supabaseKey,
-          'Prefer': 'resolution=merge-duplicates'
-        },
-        body: JSON.stringify(upsertRows)
-      });
-      return res.status(200).json({
-        configured: true,
-        accountId: recordId,
-        saved: true,
-        overwrittenBaseline: isStartFreshOverwrite,
-        last_updated: effectiveIso,
-        updatedAt: effectiveIso
-      });
-    } catch (e) {
-      return res.status(200).json({ configured: true, accountId: recordId, saved: false, last_updated: null, updatedAt: null });
-    }
-  }
-
-  if (req.method === 'DELETE') {
-    try {
-      const requestedEmail = (
-        queryEmail ||
-        (bodyObj && typeof bodyObj.email === 'string' ? bodyObj.email.trim().toLowerCase() : '') ||
-        bodyEmail
-      ).trim().toLowerCase();
-
-      const disallowedIds = new Set(['', 'default', 'guest', 'anonymous', 'google', 'apple', 'member@gmail.com', 'athlete@gmail.com']);
-      if (!requestedEmail || disallowedIds.has(requestedEmail) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requestedEmail)) {
-        return res.status(400).json({
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unexpected cloud database read failure';
+        return res.status(502).json({
           configured: true,
-          deleted: false,
-          error: 'Valid signed-in account email is required to delete an account.'
+          ok: false,
+          accountId: recordId,
+          last_updated: null,
+          updatedAt: null,
+          data: null,
+          error: `Cloud GET failed: ${msg}`
         });
       }
+    }
 
-      const targetRecordId = 'user_' + requestedEmail;
-      const authHeaders = {
-        'apikey': supabaseKey,
-        'Authorization': 'Bearer ' + supabaseKey
-      };
+    if (req.method === 'POST') {
+      try {
+        const nowIso = new Date().toISOString();
+        const clientTsRaw =
+          typeof bodyObj.updatedAt === 'string' && bodyObj.updatedAt.trim()
+            ? bodyObj.updatedAt.trim()
+            : typeof bodyObj.last_updated === 'string' && bodyObj.last_updated.trim()
+              ? bodyObj.last_updated.trim()
+              : '';
+        const clientMs = clientTsRaw ? Date.parse(clientTsRaw) || 0 : 0;
+        const effectiveIso = clientMs > 0 ? new Date(clientMs).toISOString() : nowIso;
 
-      // Execute user record deletion and default-mirror inspection CONCURRENTLY
-      const [deleteUserResp, defaultRowResp] = await Promise.all([
-        fetch(
-          supabaseUrl + '/rest/v1/gym_state?id=eq.' + encodeURIComponent(targetRecordId),
-          {
-            method: 'DELETE',
-            headers: {
-              ...authHeaders,
-              'Prefer': 'return=representation'
+        const isStartFreshOverwrite = Boolean(
+          bodyObj.forceOverwrite === true ||
+            bodyObj.resetReason === 'start_fresh_reset' ||
+            bodyObj.resetReason === 'delete_all_weeks'
+        );
+
+        // Server-side stale-tab guard: prevent an older unrefreshed browser tab from clobbering newer cloud state
+        if (!isStartFreshOverwrite && clientMs > 0) {
+          const existingCheck = await fetchCandidateRowsFromSupabase({
+            supabaseUrl,
+            supabaseKey,
+            recordId,
+            fetchImpl
+          }).catch(() => null);
+
+          if (existingCheck && existingCheck.ok && existingCheck.rows.length > 0) {
+            const existingExact = existingCheck.rows.find((r) => r && r.id === recordId && r.data);
+            const existingTsMs = getRowTimestampMs(existingExact);
+            if (existingExact && existingTsMs > clientMs) {
+              const existingIso = getRowTimestampIso(existingExact) || nowIso;
+              const existingMigrated = ensureParentChildArchitectureOnState(
+                JSON.parse(JSON.stringify(existingExact.data)),
+                existingIso
+              );
+              existingMigrated.updatedAt = existingIso;
+              existingMigrated.last_updated = existingIso;
+              return res.status(409).json({
+                configured: true,
+                accountId: recordId,
+                saved: false,
+                conflict: 'remote_newer',
+                last_updated: existingIso,
+                updatedAt: existingIso,
+                data: existingMigrated,
+                error: 'Remote cloud state has a newer updatedAt timestamp than this write.'
+              });
             }
           }
-        ),
-        fetch(
-          supabaseUrl + '/rest/v1/gym_state?id=eq.default&select=id,data',
-          {
-            method: 'GET',
-            headers: authHeaders
-          }
-        ).catch(() => null)
-      ]);
+        }
 
-      if (!deleteUserResp.ok) {
-        return res.status(500).json({
+        const cleanBody = { ...bodyObj };
+        delete cleanBody.forceOverwrite;
+        delete cleanBody.resetReason;
+        delete cleanBody.undoBackup;
+        delete cleanBody.account_key;
+
+        const rawPayloadToStore = isStartFreshOverwrite
+          ? {
+              ...cleanBody,
+              selectedDayIndex: 0,
+              currentWeek: 1,
+              selectedWeek: 1,
+              maxUnlockedWeek: 1,
+              workoutLogs: {},
+              pullupLogs: {},
+              cardioLogs: {},
+              warmupLogs: {},
+              exerciseHistory: {},
+              parentChildArchitecture: undefined,
+              completedWeeks: {},
+              fuelLogs: {},
+              checkedMeals: {},
+              checkedMealIngredients: {},
+              waterIntakeLogs: {},
+              waterLogsMl: {},
+              quickAddCaloriesByDay: {},
+              flexMealOverridesByDay: {},
+              batchInventory: {
+                oatsJarsRemaining: 0,
+                riceBowlsRemaining: 0,
+                oatsPrepDay: null,
+                ricePrepDay: null
+              },
+              oatsPrepDay: null,
+              ricePrepDay: null,
+              recipePrepLogs: {},
+              checkedEssentials: {},
+              checkedGroceries: {},
+              customShoppingItems: [],
+              shopBrandOverrides: {},
+              hasStartedFresh: true,
+              startFreshResetAt: effectiveIso,
+              francoisWeek1RestoredV2: true,
+              clearedDaysMap: {
+                w1_d0: true,
+                w1_d1: true,
+                w1_d2: true,
+                w1_d3: true,
+                w1_d4: true,
+                w1_d5: true,
+                w1_d6: true
+              },
+              last_updated: effectiveIso,
+              updatedAt: effectiveIso
+            }
+          : { ...cleanBody, last_updated: effectiveIso, updatedAt: effectiveIso };
+
+        const payloadToStore = ensureParentChildArchitectureOnState(rawPayloadToStore, effectiveIso);
+        payloadToStore.last_updated = effectiveIso;
+        payloadToStore.updatedAt = effectiveIso;
+
+        const upsertRowsWithTs = [{ id: recordId, data: payloadToStore, updated_at: effectiveIso }];
+        if (recordId !== 'default') {
+          upsertRowsWithTs.push({ id: 'default', data: payloadToStore, updated_at: effectiveIso });
+        }
+
+        const postHeaders = {
+          'Content-Type': 'application/json',
+          apikey: supabaseKey,
+          Authorization: `Bearer ${supabaseKey}`,
+          Prefer: 'resolution=merge-duplicates,return=minimal'
+        };
+
+        let upsertResp = await fetchImpl(`${supabaseUrl}/rest/v1/gym_state?on_conflict=id`, {
+          method: 'POST',
+          headers: postHeaders,
+          body: JSON.stringify(upsertRowsWithTs)
+        });
+
+        if (!upsertResp.ok) {
+          const firstErr = await extractSupabaseErrorMessage(
+            upsertResp,
+            'Supabase rejected gym_state upsert'
+          );
+          if (upsertResp.status === 400 && isMissingUpdatedAtColumnError(firstErr)) {
+            const upsertRowsWithoutCol = upsertRowsWithTs.map(({ id, data }) => ({ id, data }));
+            upsertResp = await fetchImpl(`${supabaseUrl}/rest/v1/gym_state?on_conflict=id`, {
+              method: 'POST',
+              headers: postHeaders,
+              body: JSON.stringify(upsertRowsWithoutCol)
+            });
+            if (!upsertResp.ok) {
+              const retryErr = await extractSupabaseErrorMessage(
+                upsertResp,
+                'Supabase rejected gym_state upsert'
+              );
+              return res.status(502).json({
+                configured: true,
+                accountId: recordId,
+                saved: false,
+                last_updated: null,
+                updatedAt: null,
+                error: retryErr
+              });
+            }
+          } else {
+            return res.status(502).json({
+              configured: true,
+              accountId: recordId,
+              saved: false,
+              last_updated: null,
+              updatedAt: null,
+              error: firstErr
+            });
+          }
+        }
+
+        return res.status(200).json({
           configured: true,
-          accountId: targetRecordId,
-          deleted: false,
-          error: 'Could not erase the account record on the server.'
+          accountId: recordId,
+          saved: true,
+          overwrittenBaseline: isStartFreshOverwrite,
+          last_updated: effectiveIso,
+          updatedAt: effectiveIso
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unexpected cloud database write failure';
+        return res.status(502).json({
+          configured: true,
+          accountId: recordId,
+          saved: false,
+          last_updated: null,
+          updatedAt: null,
+          error: `Cloud POST failed: ${msg}`
         });
       }
+    }
 
-      // If the shared default mirror currently holds this deleted user's profile, delete it too
-      let clearedDefaultMirror = false;
-      if (defaultRowResp && defaultRowResp.ok) {
-        const defaultRows = await defaultRowResp.json().catch(() => []);
-        const mirrorRow = Array.isArray(defaultRows) ? defaultRows[0] : null;
-        const mirrorEmail = mirrorRow && mirrorRow.data && mirrorRow.data.userProfile && typeof mirrorRow.data.userProfile.email === 'string'
-          ? mirrorRow.data.userProfile.email.trim().toLowerCase()
-          : '';
-        if (mirrorEmail === requestedEmail) {
-          const deleteMirrorResp = await fetch(
-            supabaseUrl + '/rest/v1/gym_state?id=eq.default',
+    if (req.method === 'DELETE') {
+      try {
+        const requestedEmail = (
+          activeEmail ||
+          normalizeEmailCandidate(bodyObj?.email) ||
+          ''
+        ).trim().toLowerCase();
+
+        const disallowedIds = new Set([
+          '',
+          'default',
+          'guest',
+          'anonymous',
+          'google',
+          'apple',
+          'member@gmail.com',
+          'athlete@gmail.com'
+        ]);
+        if (
+          !requestedEmail ||
+          disallowedIds.has(requestedEmail) ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requestedEmail)
+        ) {
+          return res.status(400).json({
+            configured: true,
+            deleted: false,
+            error: 'Valid signed-in account email is required to delete an account.'
+          });
+        }
+
+        const targetRecordId = 'user_' + requestedEmail;
+        const authHeaders = {
+          apikey: supabaseKey,
+          Authorization: `Bearer ${supabaseKey}`
+        };
+
+        const [deleteUserResp, defaultRowResp] = await Promise.all([
+          fetchImpl(
+            supabaseUrl + '/rest/v1/gym_state?id=eq.' + encodeURIComponent(targetRecordId),
             {
               method: 'DELETE',
-              headers: authHeaders
+              headers: {
+                ...authHeaders,
+                Prefer: 'return=representation'
+              }
             }
-          ).catch(() => null);
-          clearedDefaultMirror = Boolean(deleteMirrorResp && deleteMirrorResp.ok);
+          ),
+          fetchImpl(supabaseUrl + '/rest/v1/gym_state?id=eq.default&select=id,data', {
+            method: 'GET',
+            headers: authHeaders
+          }).catch(() => null)
+        ]);
+
+        if (!deleteUserResp.ok) {
+          const delErr = await extractSupabaseErrorMessage(
+            deleteUserResp,
+            'Could not erase the account record on the server'
+          );
+          return res.status(500).json({
+            configured: true,
+            accountId: targetRecordId,
+            deleted: false,
+            error: delErr
+          });
         }
+
+        let clearedDefaultMirror = false;
+        if (defaultRowResp && defaultRowResp.ok) {
+          const defaultRows = await defaultRowResp.json().catch(() => []);
+          const mirrorRow = Array.isArray(defaultRows) ? defaultRows[0] : null;
+          const mirrorEmail =
+            mirrorRow &&
+            mirrorRow.data &&
+            mirrorRow.data.userProfile &&
+            typeof mirrorRow.data.userProfile.email === 'string'
+              ? mirrorRow.data.userProfile.email.trim().toLowerCase()
+              : '';
+          if (mirrorEmail === requestedEmail) {
+            const deleteMirrorResp = await fetchImpl(
+              supabaseUrl + '/rest/v1/gym_state?id=eq.default',
+              {
+                method: 'DELETE',
+                headers: authHeaders
+              }
+            ).catch(() => null);
+            clearedDefaultMirror = Boolean(deleteMirrorResp && deleteMirrorResp.ok);
+          }
+        }
+
+        res.setHeader('Set-Cookie', buildExpiredSessionCookieHeaders(req));
+
+        return res.status(200).json({
+          configured: true,
+          accountId: targetRecordId,
+          deleted: true,
+          clearedDefaultMirror,
+          clearedCookies: true
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unexpected error while erasing account data.';
+        return res.status(500).json({
+          configured: true,
+          accountId: recordId,
+          deleted: false,
+          error: msg
+        });
       }
-
-      // Expire all web session cookies in the response headers to prevent ghost-session logins
-      res.setHeader('Set-Cookie', buildExpiredSessionCookieHeaders(req));
-
-      return res.status(200).json({
-        configured: true,
-        accountId: targetRecordId,
-        deleted: true,
-        clearedDefaultMirror,
-        clearedCookies: true
-      });
-    } catch (e) {
-      return res.status(500).json({
-        configured: true,
-        accountId: recordId,
-        deleted: false,
-        error: 'Unexpected error while erasing account data.'
-      });
     }
-  }
 
-  return res.status(405).json({ error: 'Method not allowed' });
+    return res.status(405).json({ error: 'Method not allowed' });
+  };
 }
+
+export default createStateApiHandler();
