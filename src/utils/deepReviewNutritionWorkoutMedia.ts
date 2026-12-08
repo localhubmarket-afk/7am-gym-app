@@ -17,6 +17,45 @@ import { validateEli12Readability } from './contentValidationProtocol';
 
 export type SideSaladDietCategory = 'vegan' | 'vegetarian' | 'mixed';
 
+export type SideSaladIngredientAisle = 'Produce' | 'Pantry';
+
+export type SideSaladIngredientRole =
+  | 'non_heme_iron_greens'
+  | 'vitamin_c_dressing'
+  | 'vitamin_c_produce'
+  | 'omega3_topper'
+  | 'whole_fat_dressing'
+  | 'lean_protein'
+  | 'hydration_crunch'
+  | 'iodized_seasoning';
+
+export interface SideSaladIngredient {
+  ingredientId: string;
+  name: string;
+  grams: number;
+  aisle: SideSaladIngredientAisle;
+  kcal: number;
+  protein: number;
+  carbs?: number;
+  fat?: number;
+  costPerGram: number;
+  role: SideSaladIngredientRole;
+}
+
+export interface SideSaladMicronutrientMetadata {
+  ironMg: number;
+  vitaminCMg: number;
+  omega3AlaGrams: number;
+  folateMcg: number;
+  vitaminKMcg: number;
+  calciumMg: number;
+  iodineMcg: number;
+  hasVitaminCIronPairing: boolean;
+  hasAlaOmega3Topper: boolean;
+  synergyNote: string;
+  tags: readonly string[];
+}
+
 export interface FreshSideSaladOption {
   id: string;
   name: string;
@@ -30,6 +69,9 @@ export interface FreshSideSaladOption {
   fat: number;
   costPerServing: number;
   micronutrientHighlight: string;
+  ingredients: readonly SideSaladIngredient[];
+  micronutrients: SideSaladMicronutrientMetadata;
+  prepSteps: readonly string[];
 }
 
 export const FRESH_SIDE_SALAD_CATALOG: readonly FreshSideSaladOption[] = [
@@ -45,7 +87,99 @@ export const FRESH_SIDE_SALAD_CATALOG: readonly FreshSideSaladOption[] = [
     carbs: 8,
     fat: 4,
     costPerServing: 0.65,
-    micronutrientHighlight: 'Vitamin K, Folate & Iron-Boosting Vitamin C'
+    micronutrientHighlight: 'Vitamin K, Folate & Iron-Boosting Vitamin C',
+    ingredients: [
+      {
+        ingredientId: 'ing_baby_spinach',
+        name: 'Fresh Baby Spinach',
+        grams: 60,
+        aisle: 'Produce',
+        kcal: 14,
+        protein: 1.7,
+        carbs: 2.2,
+        fat: 0.2,
+        costPerGram: 0.006,
+        role: 'non_heme_iron_greens'
+      },
+      {
+        ingredientId: 'ing_cucumber',
+        name: 'Crisp English Cucumber',
+        grams: 24,
+        aisle: 'Produce',
+        kcal: 4,
+        protein: 0.2,
+        carbs: 0.9,
+        fat: 0,
+        costPerGram: 0.0035,
+        role: 'hydration_crunch'
+      },
+      {
+        ingredientId: 'ing_lemon_juice',
+        name: 'Fresh Lemon Juice',
+        grams: 15,
+        aisle: 'Produce',
+        kcal: 4,
+        protein: 0.1,
+        carbs: 1.3,
+        fat: 0,
+        costPerGram: 0.004,
+        role: 'vitamin_c_dressing'
+      },
+      {
+        ingredientId: 'ing_tahini',
+        name: 'Creamy Sesame Tahini',
+        grams: 9,
+        aisle: 'Pantry',
+        kcal: 35,
+        protein: 1.0,
+        carbs: 1.9,
+        fat: 2.8,
+        costPerGram: 0.009,
+        role: 'whole_fat_dressing'
+      },
+      {
+        ingredientId: 'ing_hemp_seeds',
+        name: 'Hulled Hemp Hearts (ALA Omega-3)',
+        grams: 6,
+        aisle: 'Pantry',
+        kcal: 28,
+        protein: 1.0,
+        carbs: 0.5,
+        fat: 1.5,
+        costPerGram: 0.011,
+        role: 'omega3_topper'
+      },
+      {
+        ingredientId: 'ing_iodized_salt',
+        name: 'Windsor Iodized Table Salt',
+        grams: 1,
+        aisle: 'Pantry',
+        kcal: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        costPerGram: 0.003,
+        role: 'iodized_seasoning'
+      }
+    ],
+    micronutrients: {
+      ironMg: 2.2,
+      vitaminCMg: 23,
+      omega3AlaGrams: 0.55,
+      folateMcg: 118,
+      vitaminKMcg: 290,
+      calciumMg: 78,
+      iodineMcg: 45,
+      hasVitaminCIronPairing: true,
+      hasAlaOmega3Topper: true,
+      synergyNote: 'Fresh lemon Vitamin C unlocks 3x more non-heme iron from baby spinach; hemp hearts supply plant ALA omega-3.',
+      tags: ['Non-Heme Iron + Vit C', 'ALA Omega-3', 'Vitamin K', 'Thyroid Iodine']
+    },
+    prepSteps: [
+      'Place 60g baby spinach and 24g sliced cucumber into a chilled bowl.',
+      'Whisk 15g fresh lemon juice with 9g tahini and 1g iodized salt until smooth.',
+      'Toss greens in lemon-tahini dressing and top with 6g hulled hemp hearts.'
+    ]
   },
   {
     id: 'salad_vegan_tomato_hemp',
@@ -59,7 +193,99 @@ export const FRESH_SIDE_SALAD_CATALOG: readonly FreshSideSaladOption[] = [
     carbs: 7,
     fat: 7,
     costPerServing: 0.75,
-    micronutrientHighlight: 'Omega-3 ALA, Lycopene & Potassium'
+    micronutrientHighlight: 'Omega-3 ALA, Lycopene & Potassium',
+    ingredients: [
+      {
+        ingredientId: 'ing_baby_spinach',
+        name: 'Baby Spinach & Flat-Leaf Parsley',
+        grams: 40,
+        aisle: 'Produce',
+        kcal: 11,
+        protein: 1.2,
+        carbs: 1.8,
+        fat: 0.2,
+        costPerGram: 0.006,
+        role: 'non_heme_iron_greens'
+      },
+      {
+        ingredientId: 'ing_cherry_tomatoes',
+        name: 'Halved Cherry Tomatoes',
+        grams: 55,
+        aisle: 'Produce',
+        kcal: 10,
+        protein: 0.5,
+        carbs: 2.2,
+        fat: 0.1,
+        costPerGram: 0.0055,
+        role: 'vitamin_c_produce'
+      },
+      {
+        ingredientId: 'ing_lemon_juice',
+        name: 'Fresh Lemon Juice',
+        grams: 14,
+        aisle: 'Produce',
+        kcal: 3,
+        protein: 0.1,
+        carbs: 1.2,
+        fat: 0,
+        costPerGram: 0.004,
+        role: 'vitamin_c_dressing'
+      },
+      {
+        ingredientId: 'ing_hemp_seeds',
+        name: 'Hulled Hemp Hearts (ALA Omega-3)',
+        grams: 10,
+        aisle: 'Pantry',
+        kcal: 55,
+        protein: 3.2,
+        carbs: 0.9,
+        fat: 4.8,
+        costPerGram: 0.011,
+        role: 'omega3_topper'
+      },
+      {
+        ingredientId: 'ing_olive_oil',
+        name: 'Extra-Virgin Olive Oil',
+        grams: 5,
+        aisle: 'Pantry',
+        kcal: 31,
+        protein: 0,
+        carbs: 0,
+        fat: 3.5,
+        costPerGram: 0.01,
+        role: 'whole_fat_dressing'
+      },
+      {
+        ingredientId: 'ing_iodized_salt',
+        name: 'Windsor Iodized Table Salt',
+        grams: 1,
+        aisle: 'Pantry',
+        kcal: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        costPerGram: 0.003,
+        role: 'iodized_seasoning'
+      }
+    ],
+    micronutrients: {
+      ironMg: 1.9,
+      vitaminCMg: 28,
+      omega3AlaGrams: 0.92,
+      folateMcg: 84,
+      vitaminKMcg: 215,
+      calciumMg: 52,
+      iodineMcg: 45,
+      hasVitaminCIronPairing: true,
+      hasAlaOmega3Topper: true,
+      synergyNote: 'Tomatoes and fresh lemon Vitamin C pair with iron-rich spinach/parsley; hemp hearts deliver 0.9g ALA omega-3.',
+      tags: ['ALA Omega-3', 'Non-Heme Iron + Vit C', 'Lycopene', 'Potassium']
+    },
+    prepSteps: [
+      'Combine 40g baby spinach & parsley with 55g halved cherry tomatoes.',
+      'Drizzle with 14g fresh lemon juice, 5g extra-virgin olive oil, and 1g iodized salt.',
+      'Finish with 10g hulled hemp hearts and toss gently before serving.'
+    ]
   },
   {
     id: 'salad_veg_greek_feta',
@@ -73,7 +299,99 @@ export const FRESH_SIDE_SALAD_CATALOG: readonly FreshSideSaladOption[] = [
     carbs: 6,
     fat: 7,
     costPerServing: 0.85,
-    micronutrientHighlight: 'Calcium, Vitamin B12 & Crisp Fiber'
+    micronutrientHighlight: 'Calcium, Vitamin B12 & Crisp Fiber',
+    ingredients: [
+      {
+        ingredientId: 'ing_baby_spinach',
+        name: 'Crisp Romaine & Baby Spinach Greens',
+        grams: 50,
+        aisle: 'Produce',
+        kcal: 11,
+        protein: 1.3,
+        carbs: 1.8,
+        fat: 0.2,
+        costPerGram: 0.006,
+        role: 'non_heme_iron_greens'
+      },
+      {
+        ingredientId: 'ing_cucumber',
+        name: 'Diced English Cucumber',
+        grams: 34,
+        aisle: 'Produce',
+        kcal: 5,
+        protein: 0.2,
+        carbs: 1.2,
+        fat: 0,
+        costPerGram: 0.0035,
+        role: 'hydration_crunch'
+      },
+      {
+        ingredientId: 'ing_lemon_juice',
+        name: 'Fresh Lemon Juice',
+        grams: 15,
+        aisle: 'Produce',
+        kcal: 4,
+        protein: 0.1,
+        carbs: 1.3,
+        fat: 0,
+        costPerGram: 0.004,
+        role: 'vitamin_c_dressing'
+      },
+      {
+        ingredientId: 'ing_light_feta',
+        name: 'Crumbled Light Feta Cheese',
+        grams: 24,
+        aisle: 'Produce',
+        kcal: 60,
+        protein: 3.0,
+        carbs: 0.8,
+        fat: 4.5,
+        costPerGram: 0.014,
+        role: 'lean_protein'
+      },
+      {
+        ingredientId: 'ing_chia_seeds',
+        name: 'Organic Whole Chia Seeds (ALA Omega-3)',
+        grams: 6,
+        aisle: 'Pantry',
+        kcal: 35,
+        protein: 1.4,
+        carbs: 2.5,
+        fat: 1.9,
+        costPerGram: 0.011,
+        role: 'omega3_topper'
+      },
+      {
+        ingredientId: 'ing_iodized_salt',
+        name: 'Windsor Iodized Table Salt',
+        grams: 1,
+        aisle: 'Pantry',
+        kcal: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        costPerGram: 0.003,
+        role: 'iodized_seasoning'
+      }
+    ],
+    micronutrients: {
+      ironMg: 1.7,
+      vitaminCMg: 21,
+      omega3AlaGrams: 1.05,
+      folateMcg: 96,
+      vitaminKMcg: 185,
+      calciumMg: 165,
+      iodineMcg: 48,
+      hasVitaminCIronPairing: true,
+      hasAlaOmega3Topper: true,
+      synergyNote: 'Lemon Vitamin C boosts leafy green iron uptake while chia seeds add 1.05g plant ALA omega-3.',
+      tags: ['Non-Heme Iron + Vit C', 'ALA Omega-3', 'Calcium', 'Vitamin B12']
+    },
+    prepSteps: [
+      'Toss 50g romaine & baby spinach greens with 34g diced cucumber.',
+      'Dress with 15g fresh lemon juice and 1g iodized salt.',
+      'Top with 24g crumbled light feta and 6g whole chia seeds.'
+    ]
   },
   {
     id: 'salad_veg_arugula_cottage',
@@ -87,7 +405,99 @@ export const FRESH_SIDE_SALAD_CATALOG: readonly FreshSideSaladOption[] = [
     carbs: 5,
     fat: 5,
     costPerServing: 0.85,
-    micronutrientHighlight: 'Slow-Release Casein Protein & Nitrates'
+    micronutrientHighlight: 'Slow-Release Casein Protein & Nitrates',
+    ingredients: [
+      {
+        ingredientId: 'ing_arugula',
+        name: 'Peppery Baby Arugula',
+        grams: 45,
+        aisle: 'Produce',
+        kcal: 11,
+        protein: 1.2,
+        carbs: 1.6,
+        fat: 0.3,
+        costPerGram: 0.0065,
+        role: 'non_heme_iron_greens'
+      },
+      {
+        ingredientId: 'ing_cherry_tomatoes',
+        name: 'Halved Cherry Tomatoes',
+        grams: 30,
+        aisle: 'Produce',
+        kcal: 6,
+        protein: 0.3,
+        carbs: 1.2,
+        fat: 0.1,
+        costPerGram: 0.0055,
+        role: 'vitamin_c_produce'
+      },
+      {
+        ingredientId: 'ing_apple_cider_vinegar',
+        name: 'Lemon & Apple Cider Vinegar Dressing',
+        grams: 13,
+        aisle: 'Pantry',
+        kcal: 3,
+        protein: 0,
+        carbs: 0.8,
+        fat: 0,
+        costPerGram: 0.0035,
+        role: 'vitamin_c_dressing'
+      },
+      {
+        ingredientId: 'ing_cottage_cheese',
+        name: '2% Herb Cottage Cheese',
+        grams: 40,
+        aisle: 'Produce',
+        kcal: 52,
+        protein: 6.6,
+        carbs: 1.4,
+        fat: 1.6,
+        costPerGram: 0.0085,
+        role: 'lean_protein'
+      },
+      {
+        ingredientId: 'ing_hemp_seeds',
+        name: 'Hulled Hemp Hearts (ALA Omega-3)',
+        grams: 6,
+        aisle: 'Pantry',
+        kcal: 33,
+        protein: 1.9,
+        carbs: 0.5,
+        fat: 2.9,
+        costPerGram: 0.011,
+        role: 'omega3_topper'
+      },
+      {
+        ingredientId: 'ing_iodized_salt',
+        name: 'Windsor Iodized Table Salt',
+        grams: 1,
+        aisle: 'Pantry',
+        kcal: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        costPerGram: 0.003,
+        role: 'iodized_seasoning'
+      }
+    ],
+    micronutrients: {
+      ironMg: 1.5,
+      vitaminCMg: 22,
+      omega3AlaGrams: 0.55,
+      folateMcg: 72,
+      vitaminKMcg: 148,
+      calciumMg: 120,
+      iodineMcg: 46,
+      hasVitaminCIronPairing: true,
+      hasAlaOmega3Topper: true,
+      synergyNote: 'Citrus vinegar and cherry tomatoes pair Vitamin C with nitrate-rich arugula; hemp hearts add ALA omega-3.',
+      tags: ['Casein Protein', 'Non-Heme Iron + Vit C', 'ALA Omega-3', 'Dietary Nitrates']
+    },
+    prepSteps: [
+      'Layer 45g baby arugula and 30g halved cherry tomatoes in a bowl.',
+      'Drizzle 13g lemon & apple cider vinegar dressing with 1g iodized salt.',
+      'Spoon 40g 2% cottage cheese over top and sprinkle 6g hulled hemp hearts.'
+    ]
   },
   {
     id: 'salad_mixed_lemon_chicken',
@@ -101,7 +511,99 @@ export const FRESH_SIDE_SALAD_CATALOG: readonly FreshSideSaladOption[] = [
     carbs: 5,
     fat: 5,
     costPerServing: 1.1,
-    micronutrientHighlight: 'High Leucine Protein & Leafy Greens'
+    micronutrientHighlight: 'High Leucine Protein & Leafy Greens',
+    ingredients: [
+      {
+        ingredientId: 'ing_baby_spinach',
+        name: 'Baby Spinach & Mixed Greens',
+        grams: 50,
+        aisle: 'Produce',
+        kcal: 12,
+        protein: 1.4,
+        carbs: 1.8,
+        fat: 0.2,
+        costPerGram: 0.006,
+        role: 'non_heme_iron_greens'
+      },
+      {
+        ingredientId: 'ing_cucumber',
+        name: 'Sliced English Cucumber',
+        grams: 25,
+        aisle: 'Produce',
+        kcal: 4,
+        protein: 0.2,
+        carbs: 0.9,
+        fat: 0,
+        costPerGram: 0.0035,
+        role: 'hydration_crunch'
+      },
+      {
+        ingredientId: 'ing_chicken_breast',
+        name: 'Roasted Herb Chicken Breast Strips',
+        grams: 45,
+        aisle: 'Produce',
+        kcal: 74,
+        protein: 14.3,
+        carbs: 0,
+        fat: 1.6,
+        costPerGram: 0.0135,
+        role: 'lean_protein'
+      },
+      {
+        ingredientId: 'ing_lemon_juice',
+        name: 'Fresh Lemon Juice',
+        grams: 14,
+        aisle: 'Produce',
+        kcal: 3,
+        protein: 0.1,
+        carbs: 1.2,
+        fat: 0,
+        costPerGram: 0.004,
+        role: 'vitamin_c_dressing'
+      },
+      {
+        ingredientId: 'ing_olive_oil',
+        name: 'Extra-Virgin Olive Oil',
+        grams: 5,
+        aisle: 'Pantry',
+        kcal: 42,
+        protein: 0,
+        carbs: 0,
+        fat: 4.6,
+        costPerGram: 0.01,
+        role: 'whole_fat_dressing'
+      },
+      {
+        ingredientId: 'ing_iodized_salt',
+        name: 'Windsor Iodized Table Salt',
+        grams: 1,
+        aisle: 'Pantry',
+        kcal: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        costPerGram: 0.003,
+        role: 'iodized_seasoning'
+      }
+    ],
+    micronutrients: {
+      ironMg: 1.8,
+      vitaminCMg: 20,
+      omega3AlaGrams: 0.08,
+      folateMcg: 98,
+      vitaminKMcg: 240,
+      calciumMg: 56,
+      iodineMcg: 45,
+      hasVitaminCIronPairing: true,
+      hasAlaOmega3Topper: false,
+      synergyNote: 'High-leucine chicken breast pairs with Vitamin C lemon dressing and dark leafy greens.',
+      tags: ['High Leucine Protein', 'Leafy Greens', 'Vitamin C + Iron']
+    },
+    prepSteps: [
+      'Combine 50g baby spinach & mixed greens with 25g sliced cucumber.',
+      'Add 45g cooked herb chicken breast strips.',
+      'Toss with 14g fresh lemon juice, 5g extra-virgin olive oil, and 1g iodized salt.'
+    ]
   },
   {
     id: 'salad_mixed_arugula_tuna',
@@ -115,7 +617,99 @@ export const FRESH_SIDE_SALAD_CATALOG: readonly FreshSideSaladOption[] = [
     carbs: 4,
     fat: 5,
     costPerServing: 1.05,
-    micronutrientHighlight: 'Omega-3 EPA/DHA, Selenium & Vitamin B12'
+    micronutrientHighlight: 'Omega-3 EPA/DHA, Selenium & Vitamin B12',
+    ingredients: [
+      {
+        ingredientId: 'ing_arugula',
+        name: 'Peppery Baby Arugula',
+        grams: 45,
+        aisle: 'Produce',
+        kcal: 11,
+        protein: 1.2,
+        carbs: 1.6,
+        fat: 0.3,
+        costPerGram: 0.0065,
+        role: 'non_heme_iron_greens'
+      },
+      {
+        ingredientId: 'ing_cherry_tomatoes',
+        name: 'Halved Cherry Tomatoes',
+        grams: 25,
+        aisle: 'Produce',
+        kcal: 5,
+        protein: 0.2,
+        carbs: 1.0,
+        fat: 0.1,
+        costPerGram: 0.0055,
+        role: 'vitamin_c_produce'
+      },
+      {
+        ingredientId: 'ing_light_tuna',
+        name: 'Flaked Light Skipjack Tuna (Drained)',
+        grams: 46,
+        aisle: 'Pantry',
+        kcal: 62,
+        protein: 13.5,
+        carbs: 0,
+        fat: 0.6,
+        costPerGram: 0.012,
+        role: 'lean_protein'
+      },
+      {
+        ingredientId: 'ing_lemon_juice',
+        name: 'Fresh Lemon Juice',
+        grams: 13,
+        aisle: 'Produce',
+        kcal: 3,
+        protein: 0.1,
+        carbs: 1.1,
+        fat: 0,
+        costPerGram: 0.004,
+        role: 'vitamin_c_dressing'
+      },
+      {
+        ingredientId: 'ing_olive_oil',
+        name: 'Extra-Virgin Olive Oil',
+        grams: 5,
+        aisle: 'Pantry',
+        kcal: 44,
+        protein: 0,
+        carbs: 0,
+        fat: 4.8,
+        costPerGram: 0.01,
+        role: 'whole_fat_dressing'
+      },
+      {
+        ingredientId: 'ing_iodized_salt',
+        name: 'Windsor Iodized Table Salt',
+        grams: 1,
+        aisle: 'Pantry',
+        kcal: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        costPerGram: 0.003,
+        role: 'iodized_seasoning'
+      }
+    ],
+    micronutrients: {
+      ironMg: 1.9,
+      vitaminCMg: 22,
+      omega3AlaGrams: 0.24,
+      folateMcg: 52,
+      vitaminKMcg: 148,
+      calciumMg: 78,
+      iodineMcg: 58,
+      hasVitaminCIronPairing: true,
+      hasAlaOmega3Topper: false,
+      synergyNote: 'Marine EPA/DHA omega-3, selenium, and B12 pair with nitrate-rich arugula and fresh lemon.',
+      tags: ['Omega-3 EPA/DHA', 'Selenium', 'Vitamin B12', 'Dietary Nitrates']
+    },
+    prepSteps: [
+      'Arrange 45g baby arugula and 25g halved cherry tomatoes in a bowl.',
+      'Top with 46g drained flaked light tuna.',
+      'Dress with 13g fresh lemon juice, 5g extra-virgin olive oil, and 1g iodized salt.'
+    ]
   }
 ] as const;
 

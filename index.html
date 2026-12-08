@@ -2325,16 +2325,22 @@
       </div>
 
       <div class="bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/40 border border-slate-800 rounded-2xl p-4 space-y-3">
-        <!-- Row 1: Title + Eyebrow on left | IN CART badge on right -->
+        <!-- Row 1: Title + Eyebrow on left | Synced G|LB Unit Toggle + IN CART badge on right -->
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
             <h2 id="shopping-main-heading" class="text-xl font-extrabold text-slate-50 leading-tight">Shopping List</h2>
             <span id="shopping-eyebrow-summary" class="block text-xs font-bold text-emerald-400">1,325 kcal • 139g Protein • $6.35/day</span>
           </div>
-          <span class="inline-flex items-center gap-1.5 bg-slate-950/90 border border-slate-800 px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0">
-            <span id="shopping-progress-count" class="text-xs font-extrabold text-emerald-400">0 / 14</span>
-            <span class="text-[0.6875rem] text-slate-200 uppercase font-extrabold">IN CART</span>
-          </span>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="inline-flex items-center rounded-lg bg-slate-950 border border-slate-700 p-0.5 shrink-0" role="group" aria-label="Shopping food weight unit toggle">
+              <button type="button" id="shop-unit-g-btn" data-shop-unit="g" aria-pressed="true" aria-label="Show shopping weights in grams" class="min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-extrabold bg-sky-400 text-slate-950 shadow-sm transition">G</button>
+              <button type="button" id="shop-unit-lb-btn" data-shop-unit="lb" aria-pressed="false" aria-label="Show shopping weights in pounds" class="min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-extrabold text-sky-300 hover:text-white transition">LB</button>
+            </div>
+            <span class="inline-flex items-center gap-1.5 bg-slate-950/90 border border-slate-800 px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0">
+              <span id="shopping-progress-count" class="text-xs font-extrabold text-emerald-400">0 / 14</span>
+              <span class="text-[0.6875rem] text-slate-200 uppercase font-extrabold">IN CART</span>
+            </span>
+          </div>
         </div>
 
         <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
@@ -2676,6 +2682,7 @@
       gymScheduleByDay: {},
       wakeUpTimeByDay: {},
       historyExerciseSwaps: {},
+      selectedDiet: 'Vegan',
       baseDiet: 'Vegan',
       intolerances: [],
       dietPreference: 'vegan',
@@ -2786,6 +2793,9 @@
       exerciseGearChecked: {},
       sideSaladsByDay: {},
       sideSaladDietTab: '',
+      sideSaladRebalanceMode: 'auto_adjust',
+      sideSaladMealAdjustmentsByDay: {},
+      openSaladRecipeDrawers: {},
       cableLogModeByEx: {},
       gymLocationByEx: {},
       customVideoUrlByEx: {},
@@ -3138,6 +3148,18 @@
       }
       if (typeof merged.sideSaladDietTab !== 'string') {
         merged.sideSaladDietTab = '';
+      }
+      if (merged.sideSaladRebalanceMode !== 'auto_adjust' && merged.sideSaladRebalanceMode !== 'add_on_top') {
+        merged.sideSaladRebalanceMode = 'auto_adjust';
+      }
+      if (!merged.sideSaladMealAdjustmentsByDay || typeof merged.sideSaladMealAdjustmentsByDay !== 'object') {
+        merged.sideSaladMealAdjustmentsByDay = {};
+      }
+      if (!merged.openSaladRecipeDrawers || typeof merged.openSaladRecipeDrawers !== 'object') {
+        merged.openSaladRecipeDrawers = {};
+      }
+      if (typeof merged.selectedDiet !== 'string' || !merged.selectedDiet.trim()) {
+        merged.selectedDiet = merged.baseDiet || merged.diet || 'Vegan';
       }
       if (!merged.cableLogModeByEx || typeof merged.cableLogModeByEx !== 'object') {
         merged.cableLogModeByEx = {};
@@ -5352,10 +5374,84 @@
       dinner: 4
     };
 
+    function formatFoodWeight(grams, unit, context) {
+      if (typeof window !== 'undefined' && typeof window.formatFoodWeight === 'function') {
+        return window.formatFoodWeight(grams, unit, context);
+      }
+      const safeGrams = Math.max(0, Number.isFinite(Number(grams)) ? Number(grams) : 0);
+      const cleanUnit = String(unit || (typeof state === 'object' && state && state.fuelWeightUnit) || 'g').trim().toLowerCase();
+      const resolvedUnit = (cleanUnit === 'lb' || cleanUnit === 'lbs' || cleanUnit === 'imperial') ? 'lb' : 'g';
+      const ctx = context || 'meal';
+      if (resolvedUnit === 'g') {
+        const roundedTenth = Math.round(safeGrams * 10) / 10;
+        if (Math.abs(roundedTenth - Math.round(roundedTenth)) < 0.05) {
+          return `${Math.round(roundedTenth).toLocaleString('en-US')}g`;
+        }
+        return `${roundedTenth.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}g`;
+      }
+      if (ctx === 'shopping' || safeGrams >= 227) {
+        return `${(safeGrams / 453.59237).toFixed(2)} lb`;
+      }
+      return `${(safeGrams / 28.349523125).toFixed(1)} oz`;
+    }
+
+    function formatFoodWeightText(rawText, unit, context) {
+      if (typeof window !== 'undefined' && typeof window.formatFoodWeightText === 'function') {
+        return window.formatFoodWeightText(rawText, unit, context);
+      }
+      if (typeof rawText === 'number') return formatFoodWeight(rawText, unit, context);
+      const trimmed = String(rawText == null ? '' : rawText).trim();
+      if (!trimmed) return '';
+      const cleanUnit = String(unit || (typeof state === 'object' && state && state.fuelWeightUnit) || 'g').trim().toLowerCase();
+      const resolvedUnit = (cleanUnit === 'lb' || cleanUnit === 'lbs' || cleanUnit === 'imperial') ? 'lb' : 'g';
+      if (resolvedUnit === 'g') return trimmed;
+      return trimmed.replace(/(\d[\d,]*(?:\.\d+)?)\s*(kg|g)\b/gi, (_full, numPart, unitToken) => {
+        const parsed = parseFloat(String(numPart).replace(/,/g, ''));
+        if (!Number.isFinite(parsed) || parsed < 0) return _full;
+        const canonicalGrams = unitToken.toLowerCase() === 'kg' ? parsed * 1000 : parsed;
+        return formatFoodWeight(canonicalGrams, resolvedUnit, context || 'meal');
+      });
+    }
+
     function formatGramsToLbOzBadge(grams) {
-      const lbs = (grams / 453.59237).toFixed(2);
-      const oz = (grams / 28.349523125).toFixed(1);
-      return `Scale: ${lbs} lb / ${oz} oz`;
+      return `Scale: ${formatFoodWeight(grams, 'lb', 'meal')}`;
+    }
+
+    function syncGlobalWeightUnitSegmentedControls() {
+      const curUnit = (state && (state.fuelWeightUnit === 'lb' || state.fuelWeightUnit === 'imperial')) ? 'lb' : 'g';
+      if (state) state.fuelWeightUnit = curUnit;
+      const activeClass = 'min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-extrabold bg-sky-400 text-slate-950 shadow-sm transition';
+      const inactiveClass = 'min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-extrabold text-sky-300 hover:text-white transition';
+      const pairs = [
+        ['fuel-unit-g-btn', 'fuel-unit-lb-btn'],
+        ['shop-unit-g-btn', 'shop-unit-lb-btn']
+      ];
+      pairs.forEach(([gId, lbId]) => {
+        const gBtn = document.getElementById(gId);
+        const lbBtn = document.getElementById(lbId);
+        if (gBtn && lbBtn) {
+          const isLb = curUnit === 'lb';
+          gBtn.className = isLb ? inactiveClass : activeClass;
+          lbBtn.className = isLb ? activeClass : inactiveClass;
+          gBtn.setAttribute('aria-pressed', isLb ? 'false' : 'true');
+          lbBtn.setAttribute('aria-pressed', isLb ? 'true' : 'false');
+        }
+      });
+    }
+
+    function setGlobalFoodWeightUnit(nextUnit) {
+      const resolved = (String(nextUnit || 'g').toLowerCase() === 'lb') ? 'lb' : 'g';
+      if (!state) return;
+      if (state.fuelWeightUnit === resolved) {
+        syncGlobalWeightUnitSegmentedControls();
+        return;
+      }
+      state.fuelWeightUnit = resolved;
+      syncGlobalWeightUnitSegmentedControls();
+      saveState();
+      if (typeof renderVeganView === 'function') renderVeganView();
+      if (typeof renderShoppingView === 'function') renderShoppingView();
+      showToast(resolved === 'lb' ? 'Food & Shopping Unit: Pounds & Ounces (LB)' : 'Food & Shopping Unit: Grams (G)');
     }
 
     function hasDayAnyLoggedMeals(targetState, w, d) {
@@ -5547,28 +5643,46 @@
             plan.meals[slotId].items = applyRestDayCarbReductionInline(plan.meals[slotId].items, true, 'reduce_20');
           }
 
-          // Reactive Macro Recalculation: Apply Automated Budget Protection carb deductions + appended 1-Tap Nutritional Nudges
-          const dayBudgetAdjs = (s.macroBudgetAdjustmentsByDay && s.macroBudgetAdjustmentsByDay[dayKey]) || {};
-          let slotHasBudgetAdj = false;
+          // Mark pre-portioned 4-day batch meals (`post_oats` jars & `m2_rice` 4-day rice batch) as batch-locked
+          if (slotId === 'post_oats') {
+            plan.meals[slotId].isBatchLocked = true;
+          }
           if (Array.isArray(plan.meals[slotId].items)) {
             plan.meals[slotId].items = plan.meals[slotId].items.map(it => {
-              const adj = dayBudgetAdjs[`${slotId}::${it.id}`];
-              if (!adj || !(Number(adj.gramsDeducted) > 0)) return it;
+              if (slotId === 'post_oats' || (it && it.id === 'm2_rice')) {
+                return Object.assign({}, it, { isBatchLocked: true });
+              }
+              return it;
+            });
+          }
+
+          // Reactive Macro Recalculation: Apply Automated Budget Protection carb deductions + Batch-Safe Side Salad Rebalance deductions + 1-Tap Nutritional Nudges
+          const dayBudgetAdjs = (s.macroBudgetAdjustmentsByDay && s.macroBudgetAdjustmentsByDay[dayKey]) || {};
+          const daySaladAdjs = (s.sideSaladRebalanceMode !== 'add_on_top' && s.sideSaladMealAdjustmentsByDay && s.sideSaladMealAdjustmentsByDay[dayKey]) || {};
+          let slotHasBudgetAdj = false;
+          if (Array.isArray(plan.meals[slotId].items) && !plan.meals[slotId].isBatchLocked) {
+            plan.meals[slotId].items = plan.meals[slotId].items.map(it => {
+              if (it && it.isBatchLocked) return it;
+              const nudgeAdj = dayBudgetAdjs[`${slotId}::${it.id}`];
+              const saladAdj = daySaladAdjs[`${slotId}::${it.id}`];
+              const totalGramsDeducted = (Number(nudgeAdj && nudgeAdj.gramsDeducted) || 0) + (Number(saladAdj && saladAdj.gramsDeducted) || 0);
+              const totalKcalDeducted = (Number(nudgeAdj && nudgeAdj.kcalDeducted) || 0) + (Number(saladAdj && saladAdj.kcalDeducted) || 0);
+              if (!(totalGramsDeducted > 0)) return it;
               slotHasBudgetAdj = true;
               const origGrams = Math.max(1, Number(it.grams) || parseFloat(String(it.weight || '0')) || 100);
               const origKcal = Math.max(1, Number(it.kcal) || 100);
               const origProt = Math.max(0, Number(it.protein) || 0);
-              const nextGrams = Math.max(15, Math.round(origGrams - (Number(adj.gramsDeducted) || 0)));
-              const nextKcal = Math.max(1, Math.round(origKcal - (Number(adj.kcalDeducted) || 0)));
+              const nextGrams = Math.max(2, Math.round(origGrams - totalGramsDeducted));
+              const nextKcal = Math.max(1, Math.round(origKcal - totalKcalDeducted));
               const protPerGram = origProt / origGrams;
-              const nextProt = Math.max(0, Math.round(origProt - (Number(adj.gramsDeducted) || 0) * protPerGram));
+              const nextProt = Math.max(0, Math.round(origProt - totalGramsDeducted * protPerGram));
               return Object.assign({}, it, {
                 grams: nextGrams,
                 weight: `${nextGrams}g`,
                 kcal: nextKcal,
                 protein: nextProt,
                 isAutoBalancedCarb: true,
-                autoBalancedDeltaGrams: -Math.round(Number(adj.gramsDeducted) || 0)
+                autoBalancedDeltaGrams: -Math.round(totalGramsDeducted)
               });
             });
           }
@@ -6960,10 +7074,10 @@
     const DIETARY_INTOLERANCE_OPTIONS_INLINE = ['Gluten-Free', 'Nut-Free', 'Soy-Free'];
 
     function normalizeAppBaseDiet(rawDiet) {
-      const s = String(rawDiet || (state && (state.baseDiet || state.diet || state.dietPreference)) || 'Vegan').toLowerCase().trim();
+      const s = String(rawDiet || (state && (state.selectedDiet || state.baseDiet || state.diet || state.dietPreference)) || 'Vegan').toLowerCase().trim();
       if (s === 'keto' || s.includes('keto') || s.includes('low carb')) return 'Keto';
       if (s === 'vegetarian' || s === 'veggie') return 'Vegetarian';
-      if (s === 'any' || s.includes('omnivore') || s.includes('any food') || s.includes('cheapest')) return 'Omnivore (Cheapest)';
+      if (s === 'any' || s === 'mixed' || s.includes('omnivore') || s.includes('any food') || s.includes('cheapest')) return 'Omnivore (Cheapest)';
       return 'Vegan';
     }
 
@@ -7366,10 +7480,16 @@
       const subEl = document.getElementById('header-subtitle');
       if (!subEl) return;
       const isCostcoCreatine = Boolean(state && state.subscriptionChecklist && state.subscriptionChecklist.cancelCreatineAutoship);
-      const activeDiet = normalizeAppDietState(state && (state.baseDiet || state.diet || state.dietPreference));
+      const activeDiet = normalizeAppDietState(state && (state.selectedDiet || state.baseDiet || state.diet || state.dietPreference));
       const activeInts = normalizeAppIntolerances(state && state.intolerances);
       const hasBrandOverrides = Boolean(state && state.shopBrandOverrides && Object.keys(state.shopBrandOverrides).length > 0);
-      if (activeDiet.id !== 'vegan' || activeInts.length > 0 || hasBrandOverrides) {
+      const activeWeekForSub = (state && state.currentWeek) || 1;
+      const hasActiveWeekSalads = Boolean(
+        state &&
+        state.sideSaladsByDay &&
+        Object.keys(state.sideSaladsByDay).some(k => k.startsWith(`w${activeWeekForSub}_d`) && Array.isArray(state.sideSaladsByDay[k]) && state.sideSaladsByDay[k].length > 0)
+      );
+      if (activeDiet.id !== 'vegan' || activeInts.length > 0 || hasBrandOverrides || hasActiveWeekSalads) {
         const dynCats = getDynamicWeeklyShoppingCategories(state);
         const totals = computeDynamicShoppingTotals(dynCats, state && state.shopBrandOverrides);
         subEl.textContent = `Full-Body • $${totals.dailyTotal.toFixed(2)}/d`;
@@ -7425,13 +7545,14 @@
         }
       }
 
-      // State-Bound Diet & Intolerance Shopping Patches (Adapts SHOPPING_AISLES to state.baseDiet + state.intolerances)
+      // State-Bound Diet & Intolerance Shopping Patches (Adapts SHOPPING_AISLES to state.selectedDiet + state.intolerances)
       const dietPatches = getDietShoppingItemPatchesInline(
-        s.baseDiet || s.diet || s.dietPreference || 'Vegan',
+        s.selectedDiet || s.baseDiet || s.diet || s.dietPreference || 'Vegan',
         s.intolerances || []
       );
       const brandOverrides = (s.shopBrandOverrides && typeof s.shopBrandOverrides === 'object') ? s.shopBrandOverrides : {};
       const period = s.shopListPeriod === 'quarterly' ? 'quarterly' : 'weekly';
+      const activeShopUnit = (s.fuelWeightUnit === 'lb' || s.fuelWeightUnit === 'imperial') ? 'lb' : 'g';
 
       cats.forEach(c => {
         (c.items || []).forEach(it => {
@@ -7481,7 +7602,54 @@
         });
       });
 
-      return cats;
+      // Feed active side salad ingredient arrays directly into the weekly grocery aggregator
+      let aggregatedCats = cats;
+      if (
+        typeof window !== 'undefined' &&
+        Array.isArray(window.FRESH_SIDE_SALAD_CATALOG) &&
+        typeof window.resolvePlannedSaladWeeklyFrequencies === 'function' &&
+        typeof window.aggregateWeeklyShoppingWithSideSalads === 'function'
+      ) {
+        const userGoalForShop = (s.userProfile && s.userProfile.goal) || '';
+        const dietFilteredCatalogForShop = typeof window.filterSideSaladsForGlobalDiet === 'function'
+          ? window.filterSideSaladsForGlobalDiet(window.FRESH_SIDE_SALAD_CATALOG, s, { goalType: userGoalForShop, mealMode: s.mealMode })
+          : window.FRESH_SIDE_SALAD_CATALOG;
+        const plannedSalads = window.resolvePlannedSaladWeeklyFrequencies({
+          catalog: dietFilteredCatalogForShop,
+          sideSaladsByDay: s.sideSaladsByDay || {},
+          currentWeek: w,
+          defaultPrepCycleDays: 4
+        });
+        if (plannedSalads.length > 0) {
+          const aggResult = window.aggregateWeeklyShoppingWithSideSalads({
+            categories: cats,
+            plannedSalads,
+            unit: activeShopUnit,
+            period
+          });
+          aggregatedCats = aggResult.categories;
+          aggregatedCats.forEach(c => {
+            (c.items || []).forEach(it => {
+              if (it.isSideSaladAggregated && !it.imageUrl && typeof window.resolveIngredientImageUrl === 'function') {
+                it.imageUrl = window.resolveIngredientImageUrl(it);
+              }
+            });
+          });
+        }
+      }
+
+      // Format display quantities in `lb` mode (2 decimals for shopping totals) without mutating canonical gram properties
+      if (activeShopUnit === 'lb') {
+        aggregatedCats.forEach(c => {
+          (c.items || []).forEach(it => {
+            it.weeklyQty = formatFoodWeightText(it.weeklyQty, 'lb', 'shopping');
+            it.quarterlyQty = formatFoodWeightText(it.quarterlyQty, 'lb', 'shopping');
+            it.qty = formatFoodWeightText(it.qty, 'lb', 'shopping');
+          });
+        });
+      }
+
+      return aggregatedCats;
     }
 
     function getDynamicGroceryItems(targetState) {
@@ -27944,8 +28112,72 @@
 
       // UPGRADE: Non-Destructive Multi-Preset Fuel Plan, Immutable Historical Day Snapshot & Smart Ingredient Swaps
       backfillHistoricalFuelSnapshots(state);
-      const dayPlan = getEffectiveDayFuelPlan(state, week, dayIdx);
       const dayKey = `w${week}_d${dayIdx}`;
+      const globalDietProfile = typeof window.resolveGlobalDietProfile === 'function'
+        ? window.resolveGlobalDietProfile(state)
+        : (function() {
+            const b = normalizeAppBaseDiet(state.selectedDiet || state.baseDiet || state.diet || state.dietPreference);
+            const displayLabel = b === 'Omnivore (Cheapest)' ? 'Omnivore' : b;
+            const saladCategory = b === 'Vegetarian' ? 'vegetarian' : ((b === 'Omnivore (Cheapest)' || b === 'Keto') ? 'mixed' : 'vegan');
+            return {
+              selectedDiet: b,
+              displayLabel,
+              dietKey: b === 'Vegetarian' ? 'vegetarian' : (b === 'Keto' ? 'keto' : (b === 'Omnivore (Cheapest)' ? 'omnivore' : 'vegan')),
+              saladCategory,
+              matchedStatusLabel: `Matched to: ${displayLabel}`
+            };
+          })();
+      state.selectedDiet = globalDietProfile.selectedDiet;
+
+      const userPrimaryGoalEarly = (state.userProfile && state.userProfile.goal) || '';
+      const rawSaladCatalogEarly = Array.isArray(window.FRESH_SIDE_SALAD_CATALOG) ? window.FRESH_SIDE_SALAD_CATALOG : [];
+      const goalScaledCatalog = rawSaladCatalogEarly.map(s => (
+        typeof window.scaleSideSaladRecipeForGoal === 'function'
+          ? window.scaleSideSaladRecipeForGoal(s, userPrimaryGoalEarly, state.mealMode)
+          : s
+      ));
+      const dietFilteredSideSalads = typeof window.filterSideSaladsForGlobalDiet === 'function'
+        ? window.filterSideSaladsForGlobalDiet(rawSaladCatalogEarly, state, { goalType: userPrimaryGoalEarly, mealMode: state.mealMode })
+        : goalScaledCatalog.filter(s => s.dietCategory === globalDietProfile.saladCategory);
+
+      if (!state.sideSaladsByDay || typeof state.sideSaladsByDay !== 'object') state.sideSaladsByDay = {};
+      if (!state.sideSaladMealAdjustmentsByDay || typeof state.sideSaladMealAdjustmentsByDay !== 'object') state.sideSaladMealAdjustmentsByDay = {};
+      if (state.sideSaladRebalanceMode !== 'auto_adjust' && state.sideSaladRebalanceMode !== 'add_on_top') {
+        state.sideSaladRebalanceMode = 'auto_adjust';
+      }
+      // Keep active day's selected side salads strictly aligned to the global diet profile
+      const rawSelectedIdsForDay = Array.isArray(state.sideSaladsByDay[dayKey]) ? state.sideSaladsByDay[dayKey] : [];
+      const dietAllowedIdsSet = new Set(dietFilteredSideSalads.map(s => s.id));
+      const validSelectedIdsForDay = dietFilteredSideSalads.length > 0
+        ? rawSelectedIdsForDay.filter(id => dietAllowedIdsSet.has(id))
+        : rawSelectedIdsForDay;
+      if (validSelectedIdsForDay.length !== rawSelectedIdsForDay.length) {
+        state.sideSaladsByDay[dayKey] = validSelectedIdsForDay;
+      }
+      const activeGoalScaledSaladsToday = validSelectedIdsForDay
+        .map(id => dietFilteredSideSalads.find(s => s.id === id) || goalScaledCatalog.find(s => s.id === id))
+        .filter(Boolean);
+
+      // Recompute Batch-Safe Remaining-Day Rebalancing against unlogged flexible meals before building effective `dayPlan`
+      let activeDaySaladRebalanceResult = null;
+      delete state.sideSaladMealAdjustmentsByDay[dayKey];
+      if (activeGoalScaledSaladsToday.length > 0 && typeof window.rebalanceRemainingDayMeals === 'function') {
+        const cleanBaselinePlan = getEffectiveDayFuelPlan(state, week, dayIdx);
+        const loggedSlotIdsForRebalance = ['pre_shake', 'post_oats', 'lunch', 'dinner'].filter(sId => isMealCheckedForDay(week, dayIdx, sId));
+        activeDaySaladRebalanceResult = window.rebalanceRemainingDayMeals({
+          meals: cleanBaselinePlan.meals,
+          addedSalads: activeGoalScaledSaladsToday,
+          mode: state.sideSaladRebalanceMode,
+          loggedSlotIds: loggedSlotIdsForRebalance,
+          batchLockedSlotIds: ['post_oats'],
+          slotOrder: ['pre_shake', 'post_oats', 'lunch', 'dinner']
+        });
+        if (state.sideSaladRebalanceMode === 'auto_adjust' && activeDaySaladRebalanceResult && activeDaySaladRebalanceResult.deductionsByItemKey) {
+          state.sideSaladMealAdjustmentsByDay[dayKey] = activeDaySaladRebalanceResult.deductionsByItemKey;
+        }
+      }
+
+      const dayPlan = getEffectiveDayFuelPlan(state, week, dayIdx);
       const isDayLoggedToday = hasDayAnyLoggedMeals(state, week, dayIdx);
 
       const loggedWithBadgeEl = document.getElementById('vegan-logged-with-plan-badge');
@@ -28002,7 +28234,11 @@
         }).join('');
 
         function renderSwapCategoryRow(catKey, catTitle) {
-          const choices = WHOLE_FOOD_SMART_SWAPS[catKey] || [];
+          const rawChoices = WHOLE_FOOD_SMART_SWAPS[catKey] || [];
+          const choices = typeof window.filterMealRecommendationsForGlobalDiet === 'function'
+            ? window.filterMealRecommendationsForGlobalDiet(rawChoices, state)
+            : rawChoices;
+          if (choices.length === 0) return '';
           const curSwapId = activeSwaps[catKey] || `${catKey}_default`;
           return `
             <div class="space-y-1.5">
@@ -28193,34 +28429,17 @@
       const fuelUnitGBtn = document.getElementById('fuel-unit-g-btn');
       const fuelUnitLbBtn = document.getElementById('fuel-unit-lb-btn');
       if (fuelUnitGBtn && fuelUnitLbBtn) {
-        if (state.fuelWeightUnit === 'lb') {
-          fuelUnitLbBtn.className = 'min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-extrabold bg-sky-400 text-slate-950 shadow-sm transition';
-          fuelUnitGBtn.className = 'min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-extrabold text-sky-300 hover:text-white transition';
-        } else {
-          fuelUnitGBtn.className = 'min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-extrabold bg-sky-400 text-slate-950 shadow-sm transition';
-          fuelUnitLbBtn.className = 'min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-extrabold text-sky-300 hover:text-white transition';
-        }
-        fuelUnitGBtn.onclick = () => {
-          if (state.fuelWeightUnit !== 'g') {
-            state.fuelWeightUnit = 'g';
-            saveState();
-            renderVeganView();
-            showToast(' Kitchen Scale Unit: Grams (G)');
-          }
-        };
-        fuelUnitLbBtn.onclick = () => {
-          if (state.fuelWeightUnit !== 'lb') {
-            state.fuelWeightUnit = 'lb';
-            saveState();
-            renderVeganView();
-            showToast(' Kitchen Scale Unit: Pounds & Ounces (LB)');
-          }
-        };
+        syncGlobalWeightUnitSegmentedControls();
+        fuelUnitGBtn.onclick = () => setGlobalFoodWeightUnit('g');
+        fuelUnitLbBtn.onclick = () => setGlobalFoodWeightUnit('lb');
       }
 
       function getFuelCardScaleBadgeText(slotId, unit) {
         const mealObj = dayPlan && dayPlan.meals && dayPlan.meals[slotId];
         if (!mealObj) return '';
+        if (Number.isFinite(Number(mealObj.scaleGrams)) && Number(mealObj.scaleGrams) > 0) {
+          return `Scale: ${formatFoodWeight(Number(mealObj.scaleGrams), unit, 'meal')}`;
+        }
         return unit === 'lb' ? mealObj.scaleLbText : mealObj.scaleGText;
       }
 
@@ -28230,51 +28449,20 @@
           const oatsPortions = Math.max(1, Math.min(12, parseInt(state.oatsBatchPortions, 10) || 4));
           const perJarG = isOptionB ? 279 : 269;
           const totalG = perJarG * oatsPortions;
-          if (unit === 'lb') {
-            const totalLb = (totalG / 453.59237).toFixed(2);
-            const perJarOz = (perJarG / 28.349523125).toFixed(1);
-            return `${totalLb} lb (${perJarOz} oz/jar)`;
-          }
-          return `${totalG.toLocaleString('en-US')}g (${perJarG}g/jar)`;
+          return `${formatFoodWeight(totalG, unit, 'batch')} (${formatFoodWeight(perJarG, unit, 'meal')}/jar)`;
         }
         if (recipeId === 'recipe_rice_batch') {
           const ricePortions = Math.max(1, Math.min(12, parseInt(state.riceBatchPortions, 10) || 4));
           const totalG = 150 * ricePortions;
-          if (unit === 'lb') {
-            const totalLb = (totalG / 453.59237).toFixed(2);
-            return `${totalLb} lb (5.3 oz/bowl)`;
-          }
-          return `${totalG.toLocaleString('en-US')}g (150g/bowl)`;
+          return `${formatFoodWeight(totalG, unit, 'batch')} (${formatFoodWeight(150, unit, 'meal')}/bowl)`;
         }
         return '';
-      }
-
-      function convertSingleMeasureToLbOz(val) {
-        const lbs = (val / 453.59237).toFixed(2);
-        const oz = (val / 28.349523125).toFixed(1);
-        return `${lbs} lb (${oz} oz)`;
       }
 
       function formatIngredientWeightForUnit(rawWeight, unit) {
         const trimmed = String(rawWeight || '').trim();
         if (!trimmed || unit !== 'lb') return trimmed;
-        const multMatch = /^(\d+(?:\.\d+)?)\s*(g|ml)\s*[×x]\s*(\d+)$/i.exec(trimmed);
-        if (multMatch) {
-          const val = parseFloat(multMatch[1]);
-          const count = multMatch[3];
-          return `${convertSingleMeasureToLbOz(val)} × ${count}`;
-        }
-        const yieldMatch = /^(\d+(?:\.\d+)?)\s*(g|ml)\s+yield$/i.exec(trimmed);
-        if (yieldMatch) {
-          const val = parseFloat(yieldMatch[1]);
-          return `${convertSingleMeasureToLbOz(val)} Yield`;
-        }
-        const simpleMatch = /^(\d+(?:\.\d+)?)\s*(g|ml)$/i.exec(trimmed);
-        if (simpleMatch) {
-          const val = parseFloat(simpleMatch[1]);
-          return convertSingleMeasureToLbOz(val);
-        }
-        return trimmed;
+        return formatFoodWeightText(trimmed, unit, 'meal');
       }
 
       function getPrepNoteReminderPillHtml(cardId) {
@@ -28584,8 +28772,8 @@
         ];
 
         const activeWizardCfg = (typeof window.validateProgramWizardConfig === 'function')
-          ? window.validateProgramWizardConfig(state.programWizardConfig || { baseDiet: state.baseDiet || 'Vegan', intolerances: state.intolerances || [] }).sanitizedConfig
-          : { baseDiet: normalizeAppBaseDiet(state.baseDiet || 'Vegan'), intolerances: normalizeAppIntolerances(state.intolerances || []) };
+          ? window.validateProgramWizardConfig(state.programWizardConfig || { baseDiet: state.selectedDiet || state.baseDiet || 'Vegan', intolerances: state.intolerances || [] }).sanitizedConfig
+          : { baseDiet: normalizeAppBaseDiet(state.selectedDiet || state.baseDiet || 'Vegan'), intolerances: normalizeAppIntolerances(state.intolerances || []) };
 
         const filterResult = (typeof window.filterRecipesByDietAndIntolerances === 'function')
           ? window.filterRecipesByDietAndIntolerances(
@@ -28886,19 +29074,20 @@
             : null
         });
       });
-      // Action 1: 4-Day Batch-Prep Fresh Side Salads + Goal-Aligned Dynamic Calorie & Macro Recalculation
+      // Action 1 + Nutrition Engine Upgrade: Global Diet Lock + Goal-Scaled Canonical Gram Side Salads
       if (!state.sideSaladsByDay || typeof state.sideSaladsByDay !== 'object') state.sideSaladsByDay = {};
       const selectedSaladIdsToday = Array.isArray(state.sideSaladsByDay[activeFuelDayKey])
         ? state.sideSaladsByDay[activeFuelDayKey]
         : [];
-      const saladCatalogAll = Array.isArray(window.FRESH_SIDE_SALAD_CATALOG)
-        ? window.FRESH_SIDE_SALAD_CATALOG
-        : [];
-      const addedSideSaladsToday = selectedSaladIdsToday
-        .map(id => saladCatalogAll.find(s => s.id === id))
-        .filter(Boolean);
+      const saladCatalogAll = dietFilteredSideSalads.length > 0
+        ? dietFilteredSideSalads
+        : (Array.isArray(window.FRESH_SIDE_SALAD_CATALOG) ? window.FRESH_SIDE_SALAD_CATALOG : []);
+      const addedSideSaladsToday = activeGoalScaledSaladsToday;
       const addedSideSaladsKcal = addedSideSaladsToday.reduce((sum, s) => sum + (Number(s.kcal) || 0), 0);
       const addedSideSaladsProtein = addedSideSaladsToday.reduce((sum, s) => sum + (Number(s.protein) || 0), 0);
+      const addedSideSaladsMicros = typeof window.computeSideSaladMicronutrientTotals === 'function'
+        ? window.computeSideSaladMicronutrientTotals(addedSideSaladsToday)
+        : { ironMg: 0, vitaminCMg: 0, omega3AlaGrams: 0, folateMcg: 0, vitaminKMcg: 0, iodineMcg: 0, calciumMg: 0, highlights: [] };
 
       const baseTargetProtein = state.mealMode === 'recomp_6pack' ? dayPlan.dailyProtein : target.protein;
       const baseTargetKcal = state.mealMode === 'recomp_6pack' ? dayPlan.dailyKcal : target.kcal;
@@ -29068,9 +29257,11 @@
           mealSlots: mealSlotsForWeight,
           addedSideSalads: addedSideSaladsToday
         });
-        const lbSuffix = state.fuelWeightUnit === 'lb' ? ` (${weightSummary.formattedLbEquivalent})` : '';
-        const saladSuffix = weightSummary.sideSaladsGrams > 0 ? ` · +${weightSummary.sideSaladsGrams} g salad` : '';
-        mealWeightEl.textContent = `⚖️ ${weightSummary.formattedCombinedLabel} total${lbSuffix}${saladSuffix}`;
+        const totalWeightFormatted = formatFoodWeight(weightSummary.totalCombinedTargetGrams, state.fuelWeightUnit, 'meal');
+        const saladWeightFormatted = weightSummary.sideSaladsGrams > 0
+          ? ` · +${formatFoodWeight(weightSummary.sideSaladsGrams, state.fuelWeightUnit, 'recipe')} salad`
+          : '';
+        mealWeightEl.textContent = `⚖️ ${totalWeightFormatted} total${saladWeightFormatted}`;
         mealWeightEl.setAttribute('data-total-grams', String(weightSummary.totalCombinedTargetGrams));
       }
 
@@ -29082,27 +29273,23 @@
       };
       window.__triggerMacroVisualFeedback = false;
 
-      // Render Action 1 Compact 4-Day Batch-Prep Fresh Side Salad Bar above meals
+      // Render Compact 4-Day Batch-Prep Fresh Side Salad Bar (Global Diet Lock + Canonical Gram Recipes + Batch-Safe Rebalancing)
       const sideSaladSlotEl = document.getElementById('fuel-fresh-side-salad-slot');
       if (sideSaladSlotEl && saladCatalogAll.length > 0) {
         const cycleStatus = typeof window.getFourDayBatchPrepCycleStatus === 'function'
           ? window.getFourDayBatchPrepCycleStatus(dayIdx)
           : { batchCycleDay: ((dayIdx % 4) + 1), batchNumber: Math.floor(dayIdx / 4) + 1, label: `4-Day Prep · Day ${(dayIdx % 4) + 1} of 4`, needsFreshGreensSupplement: true };
-        const defaultSaladTab = typeof window.resolveDefaultSaladCategoryForDiet === 'function'
-          ? window.resolveDefaultSaladCategoryForDiet(state.baseDiet || state.diet)
-          : 'vegan';
-        const activeSaladTab = ['vegan', 'vegetarian', 'mixed'].includes(state.sideSaladDietTab)
-          ? state.sideSaladDietTab
-          : defaultSaladTab;
-        const tabOptions = typeof window.getSideSaladsForCategory === 'function'
-          ? window.getSideSaladsForCategory(activeSaladTab)
-          : saladCatalogAll.filter(s => s.dietCategory === activeSaladTab);
+        const tabOptions = dietFilteredSideSalads;
+        const isAutoAdjustRebalance = state.sideSaladRebalanceMode !== 'add_on_top';
+        if (!state.openSaladRecipeDrawers || typeof state.openSaladRecipeDrawers !== 'object') {
+          state.openSaladRecipeDrawers = {};
+        }
 
-        const dietTabMeta = [
-          { id: 'vegan', label: 'Vegan' },
-          { id: 'vegetarian', label: 'Vegetarian' },
-          { id: 'mixed', label: 'Mixed' }
-        ];
+        const escSaladHtml = (v) => String(v == null ? '' : v)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
 
         const isSideSaladDrawerOpen = Boolean(state.openSideSaladDrawer);
         sideSaladSlotEl.innerHTML = `
@@ -29111,6 +29298,7 @@
               <span class="flex flex-wrap items-center gap-2 min-w-0">
                 <span class="text-xs font-extrabold text-emerald-300">🥗 Add Fresh Side Salad</span>
                 <span data-testid="four-day-prep-cycle-badge" class="text-[0.6875rem] font-extrabold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">${cycleStatus.label}</span>
+                <span data-testid="side-salad-global-diet-lock" class="text-[0.6875rem] font-extrabold px-2 py-0.5 rounded-md bg-slate-900 text-sky-200 border border-sky-400/45 whitespace-nowrap">${escSaladHtml(globalDietProfile.matchedStatusLabel)}</span>
                 ${addedSideSaladsToday.length > 0 ? `<span class="text-[0.6875rem] font-extrabold px-2 py-0.5 rounded-md bg-emerald-400 text-slate-950">+${addedSideSaladsKcal} kcal • +${addedSideSaladsProtein}g P</span>` : ''}
               </span>
               <span class="text-xs font-extrabold text-emerald-200 whitespace-nowrap shrink-0">${addedSideSaladsToday.length > 0 ? `Added (${addedSideSaladsToday.length}) ▾` : '+ 1-Tap Greens ▾'}</span>
@@ -29118,60 +29306,117 @@
 
             <div class="pt-2.5 mt-1.5 pb-1 border-t border-slate-800 space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <p class="text-xs text-slate-200 leading-snug">Pair your 4-day batch meal with crisp fresh greens. Calories and protein update right away.</p>
-                <div class="inline-flex items-center gap-2 rounded-xl bg-slate-950/90 border border-slate-700 p-1" role="tablist" aria-label="Fresh side salad diet options">
-                  ${dietTabMeta.map(tab => {
-                    const isSelected = tab.id === activeSaladTab;
-                    return `
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected="${isSelected ? 'true' : 'false'}"
-                        data-side-salad-tab="${tab.id}"
-                        data-testid="side-salad-tab-${tab.id}"
-                        class="side-salad-diet-tab-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition ${
-                          isSelected
-                            ? 'bg-emerald-400 text-slate-950 shadow-sm'
-                            : 'bg-transparent text-slate-200 hover:bg-slate-800'
-                        }"
-                      >${tab.label}</button>
-                    `;
-                  }).join('')}
-                </div>
+                <p class="text-xs text-slate-200 leading-snug">Pair your 4-day batch meal with crisp fresh greens. Filtered automatically by your global diet profile.</p>
+                <span class="text-[0.6875rem] font-extrabold px-2.5 py-1 rounded-lg bg-emerald-950/75 text-emerald-200 border border-emerald-400/45 whitespace-nowrap">${escSaladHtml(globalDietProfile.matchedStatusLabel)}</span>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <!-- 1-Tap Batch-Safe Remaining-Day Rebalancing Mode Override (AGENTS.md Manual Control) -->
+              <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-2 space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-1.5 text-[0.6875rem]">
+                  <span class="font-extrabold text-sky-200">Batch-Safe Macro Rebalancing (4-Day Batch Jars Protected)</span>
+                  <span class="font-semibold text-slate-300">${isAutoAdjustRebalance ? 'Deducts from unlogged flexible meals' : 'Keeps 100% of planned meal weights'}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" role="group" aria-label="Side salad meal rebalancing mode">
+                  <button
+                    type="button"
+                    id="salad-rebalance-auto-btn"
+                    data-salad-rebalance-mode="auto_adjust"
+                    aria-pressed="${isAutoAdjustRebalance ? 'true' : 'false'}"
+                    class="salad-rebalance-mode-btn min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold transition text-center ${
+                      isAutoAdjustRebalance
+                        ? 'bg-emerald-400 text-slate-950 border-emerald-300 shadow-sm'
+                        : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
+                    }"
+                  >Auto-Adjust Remaining Meals</button>
+                  <button
+                    type="button"
+                    id="salad-rebalance-keep-batch-btn"
+                    data-salad-rebalance-mode="add_on_top"
+                    aria-pressed="${!isAutoAdjustRebalance ? 'true' : 'false'}"
+                    class="salad-rebalance-mode-btn min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold transition text-center ${
+                      !isAutoAdjustRebalance
+                        ? 'bg-sky-400 text-slate-950 border-sky-300 shadow-sm'
+                        : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
+                    }"
+                  >Add On Top / Keep Batch Portions</button>
+                </div>
+                ${activeDaySaladRebalanceResult && addedSideSaladsToday.length > 0 ? `
+                  <p data-testid="salad-rebalance-status-copy" class="text-[0.6875rem] font-semibold text-emerald-200 leading-snug">${escSaladHtml(activeDaySaladRebalanceResult.summaryCopy)}</p>
+                ` : ''}
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 ${tabOptions.map(salad => {
                   const isAdded = selectedSaladIdsToday.includes(salad.id);
+                  const isRecipeOpen = Boolean(state.openSaladRecipeDrawers && state.openSaladRecipeDrawers[salad.id]);
+                  const formattedSaladWeight = formatFoodWeight(salad.weightGrams, state.fuelWeightUnit, 'recipe');
+                  const ingredientsList = Array.isArray(salad.ingredients) ? salad.ingredients : [];
+                  const prepStepsList = Array.isArray(salad.prepSteps) ? salad.prepSteps : [];
+                  const synergyNote = (salad.micronutrients && salad.micronutrients.synergyNote) || salad.micronutrientHighlight || '';
+
                   return `
-                    <button
-                      type="button"
-                      data-toggle-side-salad="${salad.id}"
-                      data-testid="toggle-side-salad-${salad.id}"
-                      aria-pressed="${isAdded ? 'true' : 'false'}"
-                      class="toggle-side-salad-btn min-h-[44px] w-full text-left px-3 py-2.5 rounded-xl border-2 transition flex items-center justify-between gap-2.5 ${
-                        isAdded
-                          ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                          : 'bg-slate-950/90 border-slate-700 hover:border-emerald-400/60 text-slate-100'
-                      }"
-                    >
-                      <div class="min-w-0 flex-1">
-                        <div class="text-xs font-extrabold leading-snug">${isAdded ? '✓ Added: ' : '+ '}${salad.shortName}</div>
-                        <div class="text-[0.6875rem] text-slate-300 leading-snug">${salad.weightLabel} • ${salad.kcal} kcal • ${salad.protein}g P • ${salad.micronutrientHighlight}</div>
-                      </div>
-                      <span class="shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-lg ${
-                        isAdded
-                          ? 'bg-emerald-400 text-slate-950'
-                          : 'bg-slate-800 text-emerald-300 border border-emerald-500/40'
-                      }">${isAdded ? 'Added' : '+ 1-Tap'}</span>
-                    </button>
+                    <div data-side-salad-card="${salad.id}" class="rounded-xl border-2 p-2.5 space-y-2 transition ${
+                      isAdded
+                        ? 'bg-emerald-950/35 border-emerald-400'
+                        : 'bg-slate-950/90 border-slate-700'
+                    }">
+                      <button
+                        type="button"
+                        data-toggle-side-salad="${salad.id}"
+                        data-testid="toggle-side-salad-${salad.id}"
+                        aria-pressed="${isAdded ? 'true' : 'false'}"
+                        class="toggle-side-salad-btn min-h-[44px] w-full text-left px-2.5 py-2 rounded-xl border transition flex items-center justify-between gap-2.5 ${
+                          isAdded
+                            ? 'bg-emerald-500/20 border-emerald-400/70 text-white'
+                            : 'bg-slate-900/90 border-slate-700 hover:border-emerald-400/60 text-slate-100'
+                        }"
+                      >
+                        <span class="min-w-0 flex-1 block">
+                          <span class="block text-xs font-extrabold leading-snug">${isAdded ? '✓ Added: ' : '+ '}${escSaladHtml(salad.shortName)}</span>
+                          <span class="block text-[0.6875rem] text-slate-200 leading-snug tabular-nums">${formattedSaladWeight} • ${salad.kcal} kcal • ${salad.protein}g P • ${escSaladHtml(salad.micronutrientHighlight)}</span>
+                        </span>
+                        <span class="shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-lg ${
+                          isAdded
+                            ? 'bg-emerald-400 text-slate-950'
+                            : 'bg-slate-800 text-emerald-300 border border-emerald-500/40'
+                        }">${isAdded ? 'Added' : '+ 1-Tap'}</span>
+                      </button>
+
+                      <details data-salad-recipe-drawer="${salad.id}" ${isRecipeOpen ? 'open' : ''} class="rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1 text-xs">
+                        <summary class="cursor-pointer min-h-[44px] flex items-center justify-between gap-2 font-extrabold text-emerald-300 hover:text-emerald-200 select-none">
+                          <span>Recipe &amp; Ingredients (${formattedSaladWeight})</span>
+                          <span class="text-slate-200 whitespace-nowrap shrink-0">Steps ▾</span>
+                        </summary>
+                        <div class="pt-2 mt-1 pb-1.5 border-t border-slate-800 space-y-2">
+                          <ul class="space-y-1 divide-y divide-slate-800/70" aria-label="${escSaladHtml(salad.shortName)} ingredients">
+                            ${ingredientsList.map(ing => {
+                              const formattedIngWeight = formatFoodWeight(ing.grams, state.fuelWeightUnit, 'recipe');
+                              return `
+                                <li data-salad-ingredient="${ing.ingredientId}" class="pt-1 first:pt-0 flex items-center justify-between gap-2 text-[0.6875rem]">
+                                  <span class="text-slate-100 font-semibold min-w-0 flex-1">${escSaladHtml(ing.name)} <span class="text-slate-300">(${escSaladHtml(ing.aisle)})</span></span>
+                                  <span class="font-mono font-extrabold text-emerald-200 whitespace-nowrap tabular-nums">${formattedIngWeight} · ${Math.round(ing.kcal)} kcal · ${ing.protein}g P</span>
+                                </li>
+                              `;
+                            }).join('')}
+                          </ul>
+                          ${synergyNote ? `
+                            <p class="text-[0.6875rem] text-sky-200 bg-sky-950/45 border border-sky-400/35 rounded-lg px-2 py-1.5 leading-snug">${escSaladHtml(synergyNote)}</p>
+                          ` : ''}
+                          ${prepStepsList.length > 0 ? `
+                            <ol class="list-decimal pl-4 space-y-1 text-[0.6875rem] text-slate-200 leading-snug">
+                              ${prepStepsList.map(step => `<li>${escSaladHtml(formatFoodWeightText(step, state.fuelWeightUnit, 'recipe'))}</li>`).join('')}
+                            </ol>
+                          ` : ''}
+                        </div>
+                      </details>
+                    </div>
                   `;
                 }).join('')}
               </div>
 
               ${addedSideSaladsToday.length > 0 ? `
                 <div data-testid="added-side-salads-summary" class="flex flex-wrap items-center justify-between gap-2 bg-emerald-950/60 border border-emerald-400/45 rounded-xl px-3 py-2 text-xs">
-                  <span class="font-bold text-emerald-200">Fresh greens added today (${addedSideSaladsToday.length}): +${addedSideSaladsKcal} kcal • +${addedSideSaladsProtein}g protein</span>
+                  <span class="font-bold text-emerald-200">Fresh greens added today (${addedSideSaladsToday.length}): +${addedSideSaladsKcal} kcal • +${addedSideSaladsProtein}g protein • +${addedSideSaladsMicros.ironMg}mg Fe • +${addedSideSaladsMicros.vitaminCMg}mg Vit C</span>
                   <button type="button" id="clear-today-side-salads-btn" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition">Remove All</button>
                 </div>
               ` : ''}
@@ -29186,13 +29431,31 @@
           });
         }
 
-        sideSaladSlotEl.querySelectorAll('.side-salad-diet-tab-btn').forEach(btn => {
+        sideSaladSlotEl.querySelectorAll('[data-salad-recipe-drawer]').forEach(drawerEl => {
+          drawerEl.addEventListener('toggle', () => {
+            const sId = drawerEl.getAttribute('data-salad-recipe-drawer');
+            if (!sId) return;
+            if (!state.openSaladRecipeDrawers || typeof state.openSaladRecipeDrawers !== 'object') {
+              state.openSaladRecipeDrawers = {};
+            }
+            state.openSaladRecipeDrawers[sId] = Boolean(drawerEl.open);
+          });
+        });
+
+        sideSaladSlotEl.querySelectorAll('.salad-rebalance-mode-btn').forEach(btn => {
           btn.addEventListener('click', () => {
-            const nextTab = btn.getAttribute('data-side-salad-tab');
-            if (!nextTab) return;
-            state.sideSaladDietTab = nextTab;
+            const nextMode = btn.getAttribute('data-salad-rebalance-mode') === 'add_on_top' ? 'add_on_top' : 'auto_adjust';
+            if (state.sideSaladRebalanceMode === nextMode) return;
+            state.sideSaladRebalanceMode = nextMode;
+            window.__triggerMacroVisualFeedback = true;
             saveState();
             renderVeganView();
+            renderShoppingView();
+            showToast(
+              nextMode === 'auto_adjust'
+                ? 'Auto-Adjust Remaining Meals: unlogged flexible portions rebalance automatically.'
+                : 'Add On Top / Keep Batch Portions: all meal weights stay untouched.'
+            );
           });
         });
 
@@ -29207,10 +29470,10 @@
               ? state.sideSaladsByDay[activeFuelDayKey].slice()
               : [];
             const idx = curList.indexOf(saladId);
-            const saladObj = saladCatalogAll.find(s => s.id === saladId);
+            const saladObj = tabOptions.find(s => s.id === saladId) || saladCatalogAll.find(s => s.id === saladId);
             if (idx >= 0) {
               curList.splice(idx, 1);
-              showToast(`Removed ${saladObj ? saladObj.shortName : 'Side Salad'} — macros updated.`);
+              showToast(`Removed ${saladObj ? saladObj.shortName : 'Side Salad'} — macros & shopping list updated.`);
             } else {
               curList.push(saladId);
               showToast(`Added ${saladObj ? saladObj.shortName : 'Side Salad'} (+${saladObj ? saladObj.kcal : 0} kcal, +${saladObj ? saladObj.protein : 0}g P).`);
@@ -29219,6 +29482,7 @@
             window.__triggerMacroVisualFeedback = true;
             saveState();
             renderVeganView();
+            renderShoppingView();
           });
         });
 
@@ -29231,7 +29495,8 @@
             window.__triggerMacroVisualFeedback = true;
             saveState();
             renderVeganView();
-            showToast('Cleared today\'s side salads — macros updated.');
+            renderShoppingView();
+            showToast('Cleared today\'s side salads — macros & shopping list updated.');
           });
         }
       }
@@ -29376,12 +29641,17 @@
         }
       }
 
-      // Render Static Micronutrient Coverage Badges (Replaced interactive checkboxes with static check badges)
+      // Render Static Micronutrient Coverage Badges + Live Side Salad Micronutrient Boost
       const essEl = document.getElementById('vegan-essentials-list');
       if (essEl) {
-        essEl.innerHTML = VEGAN_ESSENTIALS.map(item => {
+        const liveSaladMicroRow = addedSideSaladsToday.length > 0 ? [{
+          id: 'live_side_salad_micros',
+          name: `✓ Fresh Side Salad Micronutrient Boost (+${addedSideSaladsMicros.ironMg}mg Iron, +${addedSideSaladsMicros.vitaminCMg}mg Vit C, +${addedSideSaladsMicros.omega3AlaGrams}g ALA Omega-3)`,
+          detail: `Live today from ${addedSideSaladsToday.map(s => s.shortName).join(' + ')}: +${addedSideSaladsMicros.vitaminKMcg}mcg Vitamin K, +${addedSideSaladsMicros.folateMcg}mcg Folate, +${addedSideSaladsMicros.iodineMcg}mcg Thyroid Iodine.`
+        }] : [];
+        essEl.innerHTML = [...liveSaladMicroRow, ...VEGAN_ESSENTIALS].map(item => {
           return `
-            <div class="text-left p-2.5 rounded-xl border bg-slate-950/70 border-slate-800 text-slate-200 flex items-start gap-2.5">
+            <div class="text-left p-2.5 rounded-xl border ${item.id === 'live_side_salad_micros' ? 'bg-emerald-950/45 border-emerald-400/50' : 'bg-slate-950/70 border-slate-800'} text-slate-200 flex items-start gap-2.5">
               <span class="mt-0.5 w-4 h-4 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center text-[0.625rem] font-extrabold shrink-0" aria-hidden="true">✓</span>
               <div>
                 <div class="text-xs font-bold text-white">${item.name}</div>
@@ -29646,7 +29916,7 @@
           }).join('');
 
           const scaleWeightBadgeText = (mealObj && Number.isFinite(Number(mealObj.scaleGrams)) && Number(mealObj.scaleGrams) > 0)
-            ? (state.fuelWeightUnit === 'imperial' ? formatGramsToLbOzBadge(mealObj.scaleGrams) : `Scale: ${Math.round(mealObj.scaleGrams)}g`)
+            ? `Scale: ${formatFoodWeight(Number(mealObj.scaleGrams), state.fuelWeightUnit, 'meal')}`
             : getFuelCardScaleBadgeText(slot.slotId, state.fuelWeightUnit);
           const mealTotalWeightPillText = scaleWeightBadgeText
             ? scaleWeightBadgeText.replace(/^Scale:\s*/i, 'Total: ')
@@ -30558,6 +30828,7 @@
       const base = normalizeAppBaseDiet(nextBaseDiet);
       const ints = normalizeAppIntolerances(nextIntolerances);
       const norm = normalizeAppDietState(base);
+      state.selectedDiet = base;
       state.baseDiet = base;
       state.intolerances = ints;
       state.diet = base;
@@ -30590,9 +30861,17 @@
       const container = document.getElementById('weekly-shopping-categories');
       if (!container) return;
 
+      syncGlobalWeightUnitSegmentedControls();
+      const shopUnitGBtn = document.getElementById('shop-unit-g-btn');
+      const shopUnitLbBtn = document.getElementById('shop-unit-lb-btn');
+      if (shopUnitGBtn && shopUnitLbBtn) {
+        shopUnitGBtn.onclick = () => setGlobalFoodWeightUnit('g');
+        shopUnitLbBtn.onclick = () => setGlobalFoodWeightUnit('lb');
+      }
+
       const dynamicCategories = getDynamicWeeklyShoppingCategories(state);
       const shopTotals = computeDynamicShoppingTotals(dynamicCategories, state.shopBrandOverrides);
-      const activeBaseDiet = normalizeAppBaseDiet(state && (state.baseDiet || state.diet || state.dietPreference));
+      const activeBaseDiet = normalizeAppBaseDiet(state && (state.selectedDiet || state.baseDiet || state.diet || state.dietPreference));
       const activeIntolerances = normalizeAppIntolerances(state && state.intolerances);
       const normDiet = normalizeAppDietState(activeBaseDiet);
       const activeDietSummary = formatAppDietSummary(activeBaseDiet, activeIntolerances);
@@ -30722,8 +31001,10 @@
       }
 
       const eli12ShortShopQty = (it, currentPeriod) => {
-        if (it && it.isDietPatched) {
-          return currentPeriod === 'quarterly' ? (it.quarterlyQty || it.qty) : (it.weeklyQty || it.qty);
+        const activeUnit = (state && (state.fuelWeightUnit === 'lb' || state.fuelWeightUnit === 'imperial')) ? 'lb' : 'g';
+        if (it && (it.isDietPatched || it.isSideSaladAggregated)) {
+          const rawPatched = currentPeriod === 'quarterly' ? (it.quarterlyQty || it.qty) : (it.weeklyQty || it.qty);
+          return formatFoodWeightText(rawPatched, activeUnit, 'shopping');
         }
         const cleanMapWeekly = {
           shop_silk: '1,260 ml/wk (1 Carton • 1.89L)',
@@ -30758,7 +31039,8 @@
           shop_vitd3: '180 Caps / 6m (1 Bottle)'
         };
         const map = currentPeriod === 'quarterly' ? cleanMapQuarterly : cleanMapWeekly;
-        return map[it.id] || (currentPeriod === 'quarterly' ? (it.quarterlyQty || it.qty) : (it.weeklyQty || it.qty));
+        const baseLabel = map[it.id] || (currentPeriod === 'quarterly' ? (it.quarterlyQty || it.qty) : (it.weeklyQty || it.qty));
+        return formatFoodWeightText(baseLabel, activeUnit, 'shopping');
       };
 
       function renderFullWidthShopItemCard(it, isBulkCard, accentBorderClass) {
@@ -33809,6 +34091,7 @@
         wipeTargetWeekCheckmarksLocal(week);
         prefillUnloggedWeekFromLastSetHistoryLocal(week);
         const normDiet = normalizeAppDietState(baseDiet);
+        state.selectedDiet = baseDiet;
         state.baseDiet = baseDiet;
         state.intolerances = intolerances;
         state.dietPreference = normDiet.id;
@@ -33898,6 +34181,7 @@
               hasCompletedFirstSetup: true,
               onboardingDismissedMode: 'skipped',
               weeklyWorkoutTarget: 5,
+              selectedDiet: state.selectedDiet || state.baseDiet || 'Vegan',
               baseDiet: state.baseDiet || 'Vegan',
               dietPreference: state.dietPreference || 'vegan',
               diet: state.diet || 'Vegan',

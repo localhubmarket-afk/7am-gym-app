@@ -581,6 +581,25 @@ import {
   validateProteinTiming2026Copy
 } from './utils/deepReviewNutritionWorkoutMedia';
 import {
+  DEFAULT_BATCH_LOCKED_ITEM_IDS,
+  DEFAULT_FOUR_DAY_BATCH_LOCKED_SLOTS,
+  GRAMS_PER_LB,
+  GRAMS_PER_OZ,
+  LB_DISPLAY_THRESHOLD_GRAMS,
+  aggregateWeeklyShoppingWithSideSalads,
+  computeSideSaladMicronutrientTotals,
+  filterMealRecommendationsForGlobalDiet,
+  filterSideSaladsForGlobalDiet,
+  formatFoodWeight,
+  formatFoodWeightText,
+  normalizeFoodWeightUnit,
+  rebalanceRemainingDayMeals,
+  resolveGlobalDietProfile,
+  resolveNutritionGoalEnergyMode,
+  resolvePlannedSaladWeeklyFrequencies,
+  scaleSideSaladRecipeForGoal
+} from './utils/nutritionEngineUpgrade';
+import {
   MAX_EXPIRED_TIMER_ALERT_WINDOW_MS,
   ONE_RM_PR_DEFAULT_LIFTS,
   RIR_FEEDBACK_OPTIONS,
@@ -1959,6 +1978,23 @@ declare global {
     resolveGlobalFavoriteVideoUrl?: typeof resolveGlobalFavoriteVideoUrl;
     resolveStrictDualMediaHierarchy?: typeof resolveStrictDualMediaHierarchy;
     verifyDualMediaWcagAndEli12?: typeof verifyDualMediaWcagAndEli12;
+    GRAMS_PER_LB?: typeof GRAMS_PER_LB;
+    GRAMS_PER_OZ?: typeof GRAMS_PER_OZ;
+    LB_DISPLAY_THRESHOLD_GRAMS?: typeof LB_DISPLAY_THRESHOLD_GRAMS;
+    DEFAULT_FOUR_DAY_BATCH_LOCKED_SLOTS?: typeof DEFAULT_FOUR_DAY_BATCH_LOCKED_SLOTS;
+    DEFAULT_BATCH_LOCKED_ITEM_IDS?: typeof DEFAULT_BATCH_LOCKED_ITEM_IDS;
+    normalizeFoodWeightUnit?: typeof normalizeFoodWeightUnit;
+    formatFoodWeight?: typeof formatFoodWeight;
+    formatFoodWeightText?: typeof formatFoodWeightText;
+    resolveGlobalDietProfile?: typeof resolveGlobalDietProfile;
+    resolveNutritionGoalEnergyMode?: typeof resolveNutritionGoalEnergyMode;
+    scaleSideSaladRecipeForGoal?: typeof scaleSideSaladRecipeForGoal;
+    filterSideSaladsForGlobalDiet?: typeof filterSideSaladsForGlobalDiet;
+    filterMealRecommendationsForGlobalDiet?: typeof filterMealRecommendationsForGlobalDiet;
+    computeSideSaladMicronutrientTotals?: typeof computeSideSaladMicronutrientTotals;
+    rebalanceRemainingDayMeals?: typeof rebalanceRemainingDayMeals;
+    resolvePlannedSaladWeeklyFrequencies?: typeof resolvePlannedSaladWeeklyFrequencies;
+    aggregateWeeklyShoppingWithSideSalads?: typeof aggregateWeeklyShoppingWithSideSalads;
   }
 }
 
@@ -2503,5 +2539,22 @@ if (typeof window !== 'undefined') {
   window.computeIsolatedChildVariantProgression = computeIsolatedChildVariantProgression;
   window.resetParentSlotToDefaultChildVariant = resetParentSlotToDefaultChildVariant;
   window.switchActiveChildVariantForParentSlot = switchActiveChildVariantForParentSlot;
+  window.GRAMS_PER_LB = GRAMS_PER_LB;
+  window.GRAMS_PER_OZ = GRAMS_PER_OZ;
+  window.LB_DISPLAY_THRESHOLD_GRAMS = LB_DISPLAY_THRESHOLD_GRAMS;
+  window.DEFAULT_FOUR_DAY_BATCH_LOCKED_SLOTS = DEFAULT_FOUR_DAY_BATCH_LOCKED_SLOTS;
+  window.DEFAULT_BATCH_LOCKED_ITEM_IDS = DEFAULT_BATCH_LOCKED_ITEM_IDS;
+  window.normalizeFoodWeightUnit = normalizeFoodWeightUnit;
+  window.formatFoodWeight = formatFoodWeight;
+  window.formatFoodWeightText = formatFoodWeightText;
+  window.resolveGlobalDietProfile = resolveGlobalDietProfile;
+  window.resolveNutritionGoalEnergyMode = resolveNutritionGoalEnergyMode;
+  window.scaleSideSaladRecipeForGoal = scaleSideSaladRecipeForGoal;
+  window.filterSideSaladsForGlobalDiet = filterSideSaladsForGlobalDiet;
+  window.filterMealRecommendationsForGlobalDiet = filterMealRecommendationsForGlobalDiet;
+  window.computeSideSaladMicronutrientTotals = computeSideSaladMicronutrientTotals;
+  window.rebalanceRemainingDayMeals = rebalanceRemainingDayMeals;
+  window.resolvePlannedSaladWeeklyFrequencies = resolvePlannedSaladWeeklyFrequencies;
+  window.aggregateWeeklyShoppingWithSideSalads = aggregateWeeklyShoppingWithSideSalads;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }
