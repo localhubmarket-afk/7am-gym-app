@@ -1210,7 +1210,7 @@
         </nav>
       </div>
 
-      <!-- Visible Non-Intrusive Cloud Sync Status Indicator (`Synced`, `Syncing`, or Exact Error Reason — Zero Silent Failures) -->
+      <!-- Visible Non-Intrusive Cloud Sync Status Indicator (`Synced`, `Syncing`, or Concise Error Reason — Max 120 Chars) -->
       <div
         id="cloud-sync-status-indicator"
         data-testid="cloud-sync-status-indicator"
@@ -1218,11 +1218,11 @@
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        class="flex items-center justify-between gap-2 rounded-lg border border-amber-400/45 bg-amber-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200"
+        class="max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/45 bg-amber-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200"
       >
-        <span class="inline-flex items-center gap-1.5 min-w-0">
+        <span class="inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
           <span id="cloud-sync-status-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
-          <span id="cloud-sync-status-text" class="break-words leading-snug">Syncing</span>
+          <span id="cloud-sync-status-text" class="min-w-0 flex-1 break-words truncate leading-snug">Syncing</span>
         </span>
         <span id="cloud-sync-account-pill" class="text-[0.625rem] font-mono text-slate-200 shrink-0">Cloud DB</span>
       </div>
@@ -2550,11 +2550,12 @@
            Copy 1-Line Supabase SQL Table Setup
         </button>
         <div class="flex gap-2 pt-1">
-          <input id="cloud-db-url-input" type="url" aria-label="Optional custom cloud sync URL" placeholder="Optional custom DB URL (or leave blank on Vercel)" class="min-h-[44px] flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white placeholder-slate-300 focus:outline-none focus:border-sky-500" />
+          <input id="cloud-db-url-input" type="url" aria-describedby="cloud-db-url-validation-msg" aria-label="Optional custom cloud sync URL" placeholder="Optional https:// custom DB URL (or leave blank on Vercel)" class="min-h-[44px] flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white placeholder-slate-300 focus:outline-none focus:border-sky-500" />
           <button id="save-cloud-db-btn" type="button" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold transition">
             Connect
           </button>
         </div>
+        <p id="cloud-db-url-validation-msg" data-testid="cloud-db-url-validation-msg" role="alert" aria-live="assertive" class="hidden rounded-lg border border-rose-400/70 bg-rose-950/85 px-2.5 py-1.5 text-xs font-bold text-rose-100 leading-snug break-words"></p>
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
           <button id="copy-gas-script-btn" type="button" class="min-h-[44px] px-2 inline-flex items-center text-[0.6875rem] text-slate-200 hover:text-white underline font-semibold">
              Copy Free 12-Line Google Sheet DB Script
@@ -3068,8 +3069,146 @@
       return normalizeLoadedStateShape(merged, { runSeedCheck: true });
     }
 
+    function isValidSyncUrlInline(rawUrl) {
+      if (typeof window !== 'undefined' && typeof window.isValidSyncUrl === 'function') {
+        return window.isValidSyncUrl(rawUrl);
+      }
+      if (typeof rawUrl !== 'string') return false;
+      if (rawUrl.length === 0 || rawUrl.length > 2048) return false;
+      if (/\s/.test(rawUrl)) return false;
+      if (rawUrl.startsWith('//')) return false;
+      if (/[{}<>`\\;]/.test(rawUrl)) return false;
+      if (/\b(function\s*[a-zA-Z0-9_$]*\s*\(|PropertiesService|ContentService|SpreadsheetApp|var\s+|const\s+|let\s+)\b|=>|\/\*|\*\//.test(rawUrl)) {
+        return false;
+      }
+      if (rawUrl.startsWith('/')) {
+        if (!rawUrl.startsWith('/api/')) return false;
+        try {
+          const parsedRel = new URL(rawUrl, 'https://sync-validator.internal');
+          return parsedRel.origin === 'https://sync-validator.internal' && parsedRel.pathname.startsWith('/api/');
+        } catch (_e) {
+          return false;
+        }
+      }
+      if (!/^https:\/\//i.test(rawUrl)) return false;
+      try {
+        const parsedAbs = new URL(rawUrl);
+        if (parsedAbs.protocol !== 'https:' || !parsedAbs.hostname) return false;
+        if (parsedAbs.username || parsedAbs.password) return false;
+        const h = parsedAbs.hostname;
+        return h === 'localhost'
+          || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)
+          || /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(h);
+      } catch (_e) {
+        return false;
+      }
+    }
+    window.isValidSyncUrl = window.isValidSyncUrl || isValidSyncUrlInline;
+
+    function validateCustomSyncUrlInputInline(rawInput) {
+      if (typeof window !== 'undefined' && typeof window.validateCustomSyncUrlInput === 'function') {
+        return window.validateCustomSyncUrlInput(rawInput);
+      }
+      const rawStr = typeof rawInput === 'string' ? rawInput : String(rawInput == null ? '' : rawInput);
+      const trimmed = rawStr.trim();
+      if (!trimmed) {
+        return { valid: true, isClear: true, normalizedUrl: '', errorMessage: null };
+      }
+      if (/[\r\n]/.test(rawStr) || !isValidSyncUrlInline(trimmed)) {
+        const looksLikeScript = rawStr.trimStart().startsWith('//')
+          || /\b(function\s*[a-zA-Z0-9_$]*\s*\(|doGet|doPost|PropertiesService|ContentService)\b/.test(rawStr);
+        return {
+          valid: false,
+          isClear: false,
+          normalizedUrl: '',
+          errorMessage: looksLikeScript
+            ? 'That is Google Apps Script code, not a URL. Deploy the script as a Web App first and paste its https://script.google.com/... URL, or leave blank for automatic cloud sync.'
+            : 'Enter a valid https:// URL (or /api/... path) with no spaces, or leave blank to use automatic cloud sync.'
+        };
+      }
+      return { valid: true, isClear: false, normalizedUrl: trimmed, errorMessage: null };
+    }
+
+    function formatConciseSyncErrorInline(rawError, maxChars) {
+      if (typeof window !== 'undefined' && typeof window.formatConciseSyncErrorText === 'function') {
+        return window.formatConciseSyncErrorText(rawError, maxChars);
+      }
+      const limit = Math.max(32, Math.floor(Number(maxChars) || 120));
+      let text = String(rawError == null ? '' : rawError).trim();
+      if (!text) return 'Sync Error: Unable to reach cloud database';
+      text = text.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+      if (/Failed to parse URL/i.test(text) || /Invalid URL/i.test(text)) {
+        text = 'Sync Error: Invalid custom sync URL cleared — using /api/state';
+      }
+      text = text.replace(/\s+at\s+\S+\s*\([^)]*\)/g, '').trim();
+      text = text.replace(/https?:\/\/\S{40,}/gi, (m) => {
+        try {
+          const u = new URL(m);
+          return u.origin + '/…';
+        } catch (_e) {
+          return m.slice(0, 32) + '…';
+        }
+      });
+      return text.length <= limit ? text : (text.slice(0, limit - 1).trimEnd() + '…');
+    }
+
+    function sanitizeStoredCustomSyncUrlInline(targetState) {
+      if (!targetState || typeof targetState !== 'object') return false;
+      const rawUrl = typeof targetState.cloudDbUrl === 'string' ? targetState.cloudDbUrl : '';
+      const trimmed = rawUrl.trim();
+      if (!trimmed) {
+        if (rawUrl !== '') targetState.cloudDbUrl = '';
+        return false;
+      }
+      if (!/[\r\n]/.test(rawUrl) && isValidSyncUrlInline(trimmed)) {
+        if (targetState.cloudDbUrl !== trimmed) targetState.cloudDbUrl = trimmed;
+        return false;
+      }
+      // Invalid / corrupted custom sync URL detected (e.g. pasted Google Apps Script snippet) -> auto-clear!
+      targetState.cloudDbUrl = '';
+      try {
+        const storedRaw = localStorage.getItem(STORAGE_KEY);
+        if (storedRaw) {
+          const parsed = JSON.parse(storedRaw);
+          if (parsed && typeof parsed === 'object' && parsed.cloudDbUrl) {
+            parsed.cloudDbUrl = '';
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+          }
+        }
+      } catch (_e) {}
+      try {
+        const outboxRaw = localStorage.getItem('sync_outbox');
+        if (outboxRaw) {
+          const list = JSON.parse(outboxRaw);
+          if (Array.isArray(list)) {
+            let changed = false;
+            list.forEach((item) => {
+              if (item && typeof item.endpoint === 'string' && item.endpoint && item.endpoint !== 'pending_endpoint' && !isValidSyncUrlInline(item.endpoint)) {
+                item.endpoint = '';
+                changed = true;
+              }
+            });
+            if (changed) localStorage.setItem('sync_outbox', JSON.stringify(list));
+          }
+        }
+      } catch (_e) {}
+      try {
+        if (window.name && window.name.startsWith('BWS_STATE:') && window.name.includes('doGet')) {
+          window.name = '';
+        }
+      } catch (_e) {}
+      if (typeof document !== 'undefined') {
+        const inputEl = document.getElementById('cloud-db-url-input');
+        if (inputEl && inputEl.value && !isValidSyncUrlInline(inputEl.value.trim())) {
+          inputEl.value = '';
+        }
+      }
+      return true;
+    }
+
     function normalizeLoadedStateShape(merged, opts) {
       if (!merged || typeof merged !== 'object') merged = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      sanitizeStoredCustomSyncUrlInline(merged);
       if (!merged.clearedDaysMap || typeof merged.clearedDaysMap !== 'object') merged.clearedDaysMap = {};
       if (!merged.workoutLogs || typeof merged.workoutLogs !== 'object') merged.workoutLogs = {};
       if (!merged.pullupLogs || typeof merged.pullupLogs !== 'object') merged.pullupLogs = {};
@@ -3452,12 +3591,13 @@
               ? 'syncing'
               : 'error');
 
+      const rawErrorText = String(detailMessage || message || 'Sync Error: Unable to reach cloud database').trim();
+      const conciseErrorText = formatConciseSyncErrorInline(rawErrorText, 120);
       const displayLabel = normalizedPhase === 'synced'
         ? 'Synced'
         : normalizedPhase === 'syncing'
           ? 'Syncing'
-          : (String(message || detailMessage || 'Sync Error: Unable to reach cloud database').trim());
-      const fullDetail = String(detailMessage || message || displayLabel).trim();
+          : conciseErrorText;
 
       const indicatorEl = document.getElementById('cloud-sync-status-indicator');
       const dotEl = document.getElementById('cloud-sync-status-dot');
@@ -3467,13 +3607,13 @@
 
       if (indicatorEl) {
         indicatorEl.setAttribute('data-sync-phase', normalizedPhase);
-        indicatorEl.setAttribute('title', fullDetail);
+        indicatorEl.setAttribute('title', displayLabel);
         if (normalizedPhase === 'synced') {
-          indicatorEl.className = 'flex items-center justify-between gap-2 rounded-lg border border-emerald-400/45 bg-emerald-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-emerald-200';
+          indicatorEl.className = 'max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-emerald-400/45 bg-emerald-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-emerald-200';
         } else if (normalizedPhase === 'syncing') {
-          indicatorEl.className = 'flex items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-amber-950/65 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200';
+          indicatorEl.className = 'max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-amber-950/65 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200';
         } else {
-          indicatorEl.className = 'flex items-center justify-between gap-2 rounded-lg border border-rose-400/70 bg-rose-950/85 px-2.5 py-1 text-[0.6875rem] font-bold text-rose-100';
+          indicatorEl.className = 'max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-rose-400/70 bg-rose-950/85 px-2.5 py-1 text-[0.6875rem] font-bold text-rose-100';
         }
       }
       if (dotEl) {
@@ -3484,7 +3624,7 @@
             : 'w-2 h-2 rounded-full bg-rose-400 shrink-0';
       }
       if (textEl) {
-        textEl.textContent = normalizedPhase === 'error' ? fullDetail : displayLabel;
+        textEl.textContent = displayLabel;
       }
       if (acctPillEl) {
         acctPillEl.textContent = acctMeta.email ? acctMeta.email : 'Cloud DB';
@@ -3501,7 +3641,7 @@
 
       const badge = document.getElementById('cloud-sync-badge');
       if (badge) {
-        badge.textContent = normalizedPhase === 'error' ? fullDetail : displayLabel;
+        badge.textContent = displayLabel;
         if (normalizedPhase === 'synced') {
           badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
         } else if (normalizedPhase === 'syncing') {
@@ -3515,6 +3655,9 @@
     const PROD_CLOUD_API_ORIGIN = 'https://7am-gym-app.vercel.app';
 
     function resolveActiveSyncAccountMetaLocal() {
+      if (typeof state === 'object' && state) {
+        sanitizeStoredCustomSyncUrlInline(state);
+      }
       const isNativeCapacitor = Boolean(
         (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
         (window.location && /^(capacitor|ionic|file):/i.test(window.location.protocol || '')) ||
@@ -3530,7 +3673,9 @@
           liveSession: window.__liveSupabaseSession || null,
           origin: curOrigin,
           prodFallbackOrigin: PROD_CLOUD_API_ORIGIN,
-          isNativePlatform: isNativeCapacitor
+          isNativePlatform: isNativeCapacitor,
+          storage: typeof localStorage !== 'undefined' ? localStorage : null,
+          storageKey: STORAGE_KEY
         });
       }
 
@@ -3552,13 +3697,26 @@
       const email = sessEmail || profEmail;
       const accountKey = email ? ('user_' + email) : 'default';
 
-      if (typeof state === 'object' && state && state.cloudDbUrl && state.cloudDbUrl.trim()) {
-        return { accountKey, email, endpoint: state.cloudDbUrl.trim() };
+      if (typeof state === 'object' && state && typeof state.cloudDbUrl === 'string' && state.cloudDbUrl.trim()) {
+        const candidateCustom = state.cloudDbUrl.trim();
+        if (isValidSyncUrlInline(candidateCustom)) {
+          return { accountKey, email, endpoint: candidateCustom };
+        }
+        state.cloudDbUrl = '';
+      }
+
+      const query = 'account_key=' + encodeURIComponent(accountKey) +
+        (email ? '&email=' + encodeURIComponent(email) : '');
+
+      if (!isNativeCapacitor && /^http:\/\//i.test(curOrigin)) {
+        return {
+          accountKey,
+          email,
+          endpoint: '/api/state?' + query
+        };
       }
 
       const baseOrigin = isNativeCapacitor ? PROD_CLOUD_API_ORIGIN : curOrigin;
-      const query = 'account_key=' + encodeURIComponent(accountKey) +
-        (email ? '&email=' + encodeURIComponent(email) : '');
       return {
         accountKey,
         email,
@@ -3847,8 +4005,10 @@
     function pushStateToCloud(pushReason, pushOpts) {
       const acctMeta = resolveActiveSyncAccountMetaLocal();
       const url = acctMeta.endpoint;
-      if (!url) {
-        const noUrlErr = 'Sync Error: Cloud endpoint URL is not configured.';
+      if (!url || !isValidSyncUrlInline(url)) {
+        const noUrlErr = !url
+          ? 'Sync Error: Cloud endpoint URL is not configured.'
+          : 'Sync Error: Invalid custom sync URL rejected.';
         updateCloudSyncBadgeUI('error', noUrlErr, noUrlErr);
         return Promise.resolve({ saved: false, configured: false, error: noUrlErr });
       }
@@ -4305,8 +4465,10 @@
     function pullStateFromCloud(pullOptions) {
       const acctMeta = resolveActiveSyncAccountMetaLocal();
       const url = acctMeta.endpoint;
-      if (!url) {
-        const noUrlMsg = 'Sync Error: Cloud endpoint URL is empty.';
+      if (!url || !isValidSyncUrlInline(url)) {
+        const noUrlMsg = !url
+          ? 'Sync Error: Cloud endpoint URL is empty.'
+          : 'Sync Error: Invalid custom sync URL rejected.';
         updateCloudSyncBadgeUI('error', noUrlMsg, noUrlMsg);
         return Promise.resolve(false);
       }
@@ -4418,7 +4580,9 @@
     function applyAuthoritativeRemoteStateLocal(authoritativeRemote, authoritativeTs, sourceKind) {
       if (!authoritativeRemote || typeof authoritativeRemote !== 'object') return false;
       const effectiveTs = authoritativeTs || authoritativeRemote.last_updated || authoritativeRemote.updatedAt || new Date().toISOString();
-      const keepUrl = state.cloudDbUrl;
+      const keepUrl = (typeof state.cloudDbUrl === 'string' && isValidSyncUrlInline(state.cloudDbUrl.trim()))
+        ? state.cloudDbUrl.trim()
+        : '';
       const currentOpenPanels = state.openImagePanels || {};
       const localProfile = (state.userProfile && state.userProfile.email)
         ? JSON.parse(JSON.stringify(state.userProfile))
@@ -38832,14 +38996,42 @@
       const openDbBtn = document.getElementById('open-db-modal-btn');
       const closeDbBtn = document.getElementById('close-db-modal-btn');
       const cloudInput = document.getElementById('cloud-db-url-input');
+      const cloudValidationMsgEl = document.getElementById('cloud-db-url-validation-msg');
       const cloudBadge = document.getElementById('cloud-sync-badge');
 
-      if (cloudInput && state.cloudDbUrl) {
-        cloudInput.value = state.cloudDbUrl;
-        if (cloudBadge) {
-          cloudBadge.textContent = '✓ Connected';
-          cloudBadge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
+      sanitizeStoredCustomSyncUrlInline(state);
+
+      function setCloudDbUrlInlineValidationError(errorMessage) {
+        if (cloudValidationMsgEl) {
+          if (errorMessage) {
+            cloudValidationMsgEl.textContent = errorMessage;
+            cloudValidationMsgEl.classList.remove('hidden');
+          } else {
+            cloudValidationMsgEl.textContent = '';
+            cloudValidationMsgEl.classList.add('hidden');
+          }
         }
+        if (cloudInput) {
+          cloudInput.setAttribute('aria-invalid', errorMessage ? 'true' : 'false');
+          cloudInput.className = errorMessage
+            ? 'min-h-[44px] flex-1 bg-slate-900 border-2 border-rose-400 rounded-lg px-2.5 py-2 text-xs text-white placeholder-slate-300 focus:outline-none focus:border-rose-400'
+            : 'min-h-[44px] flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white placeholder-slate-300 focus:outline-none focus:border-sky-500';
+        }
+      }
+
+      if (cloudInput) {
+        if (state.cloudDbUrl && isValidSyncUrlInline(state.cloudDbUrl)) {
+          cloudInput.value = state.cloudDbUrl;
+          if (cloudBadge) {
+            cloudBadge.textContent = 'Synced';
+            cloudBadge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
+          }
+        } else {
+          cloudInput.value = '';
+        }
+        cloudInput.addEventListener('input', () => {
+          setCloudDbUrlInlineValidationError(null);
+        });
       }
 
       if (openDbBtn && dbModal) {
@@ -38869,13 +39061,21 @@
       const saveCloudBtn = document.getElementById('save-cloud-db-btn');
       if (saveCloudBtn && cloudInput) {
         saveCloudBtn.addEventListener('click', () => {
-          state.cloudDbUrl = cloudInput.value.trim();
+          const check = validateCustomSyncUrlInputInline(cloudInput.value);
+          if (!check.valid) {
+            setCloudDbUrlInlineValidationError(check.errorMessage);
+            return;
+          }
+          setCloudDbUrlInlineValidationError(null);
+          state.cloudDbUrl = check.normalizedUrl;
+          cloudInput.value = check.normalizedUrl;
           saveState();
           if (state.cloudDbUrl) {
-            pushStateToCloud();
-            showToast(' Connected Cloud DB & synced your current state!');
+            pushStateToCloud('custom_url_connected');
+            showToast('Connected custom Cloud DB URL & syncing now!');
           } else {
-            showToast('Disconnected Cloud DB');
+            pullStateFromCloud({ forceRemoteTruth: false });
+            showToast('Cleared custom URL — using automatic Supabase cloud sync (/api/state).');
           }
         });
       }
@@ -41168,6 +41368,7 @@
       // Hydrate latest local-first gym_state from IndexedDB (if newer than localStorage), then reconcile with cloud
       window.hydrateGymStateLocalFirst({ localStorageState: state }).then((res) => {
         if (res && res.source === 'indexeddb' && res.state && typeof res.state === 'object') {
+          sanitizeStoredCustomSyncUrlInline(res.state);
           const idbMs = typeof window.parseTimestampMs === 'function'
             ? window.parseTimestampMs(res.state.updatedAt || res.state.last_updated)
             : 0;
@@ -42403,7 +42604,7 @@
             hasCompletedFirstSetup: Boolean(state.onboardingComplete || state.userHasCompletedOnboarding || state.hasCompletedFirstSetup),
             capturedLeads: Array.isArray(state.capturedLeads) ? JSON.parse(JSON.stringify(state.capturedLeads)) : [],
             accountsByEmail: scrubbedAccounts,
-            cloudDbUrl: typeof state.cloudDbUrl === 'string' ? state.cloudDbUrl : '',
+            cloudDbUrl: typeof state.cloudDbUrl === 'string' && isValidSyncUrlInline(state.cloudDbUrl.trim()) ? state.cloudDbUrl.trim() : '',
             geminiApiKeyLocal: typeof state.geminiApiKeyLocal === 'string' ? state.geminiApiKeyLocal : '',
             selectedDayIndex: 0,
             currentWeek: 1,

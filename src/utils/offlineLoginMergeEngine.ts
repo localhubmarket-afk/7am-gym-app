@@ -17,6 +17,7 @@ import {
   parseTimestampMs,
   stampGymStateLastUpdated
 } from './workoutSyncEngine';
+import { isValidSyncUrl } from './cloudDatabaseSync';
 
 export const SYNC_OUTBOX_STORAGE_KEY = 'sync_outbox';
 export const CONFLICT_BACKUP_SNAPSHOT_KEY = 'budget_gym_conflict_backup_snapshot_v1';
@@ -729,9 +730,11 @@ async function executeFifoFlushToSupabase(options?: {
   //   so subsequent items never overtake an earlier failed write.
   while (remainingQueue.length > 0) {
     const item = remainingQueue[0];
-    const itemEndpoint =
-      item.endpoint && item.endpoint !== 'pending_endpoint' ? item.endpoint : '';
-    const targetEndpoint = dynamicEndpoint || itemEndpoint;
+    const rawItemEndpoint =
+      item.endpoint && item.endpoint !== 'pending_endpoint' ? item.endpoint.trim() : '';
+    const validItemEndpoint = rawItemEndpoint && isValidSyncUrl(rawItemEndpoint) ? rawItemEndpoint : '';
+    const validDynamicEndpoint = dynamicEndpoint && isValidSyncUrl(dynamicEndpoint) ? dynamicEndpoint : '';
+    const targetEndpoint = validDynamicEndpoint || validItemEndpoint || (rawItemEndpoint ? '/api/state' : '');
 
     if (!targetEndpoint) {
       lastError = 'Waiting for cloud endpoint.';

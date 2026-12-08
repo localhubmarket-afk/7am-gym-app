@@ -13,6 +13,262 @@ import { getStateLastUpdatedIso, parseTimestampMs, type GymStateTimestamped } fr
 
 export const DEFAULT_CLOUD_SYNC_DEBOUNCE_MS = 1200;
 export const MAX_UNLOAD_KEEPALIVE_BYTES = 60000;
+export const MAX_SYNC_STATUS_ERROR_CHARS = 120;
+
+const INTERNAL_RELATIVE_URL_BASE = 'https://sync-validator.internal';
+const FORBIDDEN_URL_CODE_CHARS_REGEX = /[{}<>`\\;]/;
+const FORBIDDEN_JS_SNIPPET_REGEX =
+  /\b(function\s*[a-zA-Z0-9_$]*\s*\(|PropertiesService|ContentService|SpreadsheetApp|var\s+|const\s+|let\s+)\b|=>|\/\*|\*\//;
+
+/**
+ * Strict Sync URL Validator (`isValidSyncUrl`):
+ * - Uses `new URL()`
+ * - Allows ONLY `https://` absolute URLs or relative `/api/...` paths
+ * - Strictly rejects any whitespace, newlines, protocol-relative `//...` comments,
+ *   non-HTTPS schemes (`http:`, `javascript:`, `data:`, `file:`), or JS code snippets.
+ */
+export function isValidSyncUrl(rawUrl: unknown): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  if (rawUrl.length === 0 || rawUrl.length > 2048) return false;
+
+  // Reject any leading, trailing, or internal whitespace, tabs, or newlines
+  if (/\s/.test(rawUrl)) return false;
+
+  // Reject protocol-relative URLs & JS single-line comments (`//...`)
+  if (rawUrl.startsWith('//')) return false;
+
+  // Reject raw code characters or pasted JS / Google Apps Script tokens
+  if (FORBIDDEN_URL_CODE_CHARS_REGEX.test(rawUrl) || FORBIDDEN_JS_SNIPPET_REGEX.test(rawUrl)) {
+    return false;
+  }
+
+  // Case 1: Relative `/api/...` endpoint path
+  if (rawUrl.startsWith('/')) {
+    if (!rawUrl.startsWith('/api/')) return false;
+    try {
+      const parsedRel = new URL(rawUrl, INTERNAL_RELATIVE_URL_BASE);
+      return (
+        parsedRel.origin === INTERNAL_RELATIVE_URL_BASE &&
+        parsedRel.pathname.startsWith('/api/')
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  // Case 2: Absolute `https://` URL only
+  if (!/^https:\/\//i.test(rawUrl)) return false;
+
+  try {
+    const parsedAbs = new URL(rawUrl);
+    if (parsedAbs.protocol !== 'https:') return false;
+    if (!parsedAbs.hostname) return false;
+    if (parsedAbs.username || parsedAbs.password) return false;
+    const host = parsedAbs.hostname;
+    const isValidHost =
+      host === 'localhost' ||
+      /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ||
+      /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(host);
+    return isValidHost;
+  } catch {
+    return false;
+  }
+}
+
+export interface CustomSyncUrlValidationResult {
+  valid: boolean;
+  isClear: boolean;
+  normalizedUrl: string;
+  errorMessage: string | null;
+}
+
+/**
+ * Validates user input inside the Sync Settings custom URL field (`#cloud-db-url-input`).
+ * Empty input is allowed (clears custom URL so automatic `/api/state` sync is used);
+ * any non-empty invalid text or pasted code snippet is blocked with a clear inline message.
+ */
+export function validateCustomSyncUrlInput(rawInput: unknown): CustomSyncUrlValidationResult {
+  const rawStr = typeof rawInput === 'string' ? rawInput : String(rawInput ?? '');
+  const trimmed = rawStr.trim();
+
+  if (!trimmed) {
+    return {
+      valid: true,
+      isClear: true,
+      normalizedUrl: '',
+      errorMessage: null
+    };
+  }
+
+  // Reject if original input contained newlines or if trimmed value fails strict URL validation
+  if (/[\r\n]/.test(rawStr) || !isValidSyncUrl(trimmed)) {
+    const looksLikeAppsScript =
+      rawStr.trimStart().startsWith('//') ||
+      FORBIDDEN_JS_SNIPPET_REGEX.test(rawStr) ||
+      /\bdoGet\b|\bdoPost\b/.test(rawStr);
+
+    return {
+      valid: false,
+      isClear: false,
+      normalizedUrl: '',
+      errorMessage: looksLikeAppsScript
+        ? 'That is Google Apps Script code, not a URL. Deploy the script as a Web App first and paste its https://script.google.com/... URL, or leave blank for automatic cloud sync.'
+        : 'Enter a valid https:// URL (or /api/... path) with no spaces, or leave blank to use automatic cloud sync.'
+    };
+  }
+
+  return {
+    valid: true,
+    isClear: false,
+    normalizedUrl: trimmed,
+    errorMessage: null
+  };
+}
+
+/**
+ * Sanitizes and truncates error text for `#cloud-sync-status-indicator` (max ~120 chars),
+ * stripping newlines, raw long URLs, code snippets, and stack traces so errors never
+ * expand the mobile header layout.
+ */
+export function formatConciseSyncErrorText(
+  rawError: unknown,
+  maxChars: number = MAX_SYNC_STATUS_ERROR_CHARS
+): string {
+  const safeLimit = Math.max(32, Math.floor(Number(maxChars) || MAX_SYNC_STATUS_ERROR_CHARS));
+  let text = String(rawError ?? '').trim();
+  if (!text) return 'Sync Error: Unable to reach cloud database';
+
+  // Collapse all newlines, tabs, and repeated whitespace into single spaces
+  text = text.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+
+  // Replace browser fetch URL-parse dumps (which echo the entire corrupted string) with concise diagnosis
+  if (/Failed to parse URL/i.test(text) || /Invalid URL/i.test(text)) {
+    text = 'Sync Error: Invalid custom sync URL cleared — using /api/state';
+  }
+
+  // Strip stack-trace frames if present
+  text = text.replace(/\s+at\s+\S+\s*\([^)]*\)/g, '').trim();
+
+  // Shorten long raw URLs embedded in error messages so they cannot blow out mobile width
+  text = text.replace(/https?:\/\/\S{40,}/gi, (match) => {
+    try {
+      const u = new URL(match);
+      return `${u.origin}/…`;
+    } catch {
+      return `${match.slice(0, 32)}…`;
+    }
+  });
+
+  if (text.length <= safeLimit) {
+    return text;
+  }
+  return `${text.slice(0, safeLimit - 1).trimEnd()}…`;
+}
+
+/**
+ * Inspects `stateObj.cloudDbUrl` (and optional `localStorage` state + `sync_outbox`).
+ * If `cloudDbUrl` is corrupted / invalid, automatically clears it to `''` so sync
+ * falls back cleanly to `/api/state` without throwing in `fetch()`.
+ */
+export function sanitizeStoredCustomSyncUrl(
+  stateObj?: Record<string, any> | null,
+  options?: {
+    storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+    storageKey?: string;
+    outboxStorageKey?: string;
+  }
+): {
+  wasInvalid: boolean;
+  clearedUrl: string | null;
+  activeCustomUrl: string;
+} {
+  if (!stateObj || typeof stateObj !== 'object') {
+    return { wasInvalid: false, clearedUrl: null, activeCustomUrl: '' };
+  }
+
+  const rawStored = typeof stateObj.cloudDbUrl === 'string' ? stateObj.cloudDbUrl : '';
+  const trimmedStored = rawStored.trim();
+
+  if (!trimmedStored) {
+    if (rawStored !== '') stateObj.cloudDbUrl = '';
+    return { wasInvalid: false, clearedUrl: null, activeCustomUrl: '' };
+  }
+
+  // Valid only if there were no newlines in rawStored AND trimmedStored passes isValidSyncUrl
+  if (!/[\r\n]/.test(rawStored) && isValidSyncUrl(trimmedStored)) {
+    if (stateObj.cloudDbUrl !== trimmedStored) {
+      stateObj.cloudDbUrl = trimmedStored;
+    }
+    return { wasInvalid: false, clearedUrl: null, activeCustomUrl: trimmedStored };
+  }
+
+  // Corrupted custom URL detected -> auto-clear immediately
+  const clearedUrl = rawStored;
+  stateObj.cloudDbUrl = '';
+
+  const store = options?.storage;
+  const stateKey = options?.storageKey;
+  if (store && stateKey) {
+    try {
+      const existingRaw = store.getItem(stateKey);
+      if (existingRaw) {
+        const parsed = JSON.parse(existingRaw);
+        if (parsed && typeof parsed === 'object' && parsed.cloudDbUrl) {
+          parsed.cloudDbUrl = '';
+          store.setItem(stateKey, JSON.stringify(parsed));
+        }
+      }
+    } catch {
+      // Ignore storage parse/quota errors
+    }
+  }
+
+  const outboxKey = options?.outboxStorageKey || 'sync_outbox';
+  if (store) {
+    try {
+      const outboxRaw = store.getItem(outboxKey);
+      if (outboxRaw) {
+        const list = JSON.parse(outboxRaw);
+        if (Array.isArray(list)) {
+          let mutated = false;
+          const cleaned = list.map((entry) => {
+            if (!entry || typeof entry !== 'object') return entry;
+            const nextEntry = { ...entry };
+            if (
+              typeof nextEntry.endpoint === 'string' &&
+              nextEntry.endpoint &&
+              nextEntry.endpoint !== 'pending_endpoint' &&
+              !isValidSyncUrl(nextEntry.endpoint)
+            ) {
+              nextEntry.endpoint = '';
+              mutated = true;
+            }
+            if (typeof nextEntry.payloadJson === 'string' && nextEntry.payloadJson.includes('cloudDbUrl')) {
+              try {
+                const p = JSON.parse(nextEntry.payloadJson);
+                if (p && typeof p === 'object' && p.cloudDbUrl && !isValidSyncUrl(p.cloudDbUrl)) {
+                  p.cloudDbUrl = '';
+                  nextEntry.payloadJson = JSON.stringify(p);
+                  mutated = true;
+                }
+              } catch {
+                // Leave payloadJson untouched if unparseable
+              }
+            }
+            return nextEntry;
+          });
+          if (mutated) {
+            store.setItem(outboxKey, JSON.stringify(cleaned));
+          }
+        }
+      }
+    } catch {
+      // Ignore outbox cleanup errors
+    }
+  }
+
+  return { wasInvalid: true, clearedUrl, activeCustomUrl: '' };
+}
 
 export type CloudSyncIndicatorPhase = 'synced' | 'syncing' | 'error';
 
@@ -52,20 +308,29 @@ export function resolveSyncAccountEndpoint(options: {
   origin?: string | null;
   prodFallbackOrigin?: string;
   isNativePlatform?: boolean;
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+  storageKey?: string;
 }): {
   accountKey: string;
   email: string;
   endpoint: string;
+  clearedInvalidCustomUrl?: boolean;
 } {
   const st = options.state || {};
-  if (typeof st.cloudDbUrl === 'string' && st.cloudDbUrl.trim()) {
+  const sanitizedCustom = sanitizeStoredCustomSyncUrl(options.state || null, {
+    storage: options.storage,
+    storageKey: options.storageKey
+  });
+
+  if (sanitizedCustom.activeCustomUrl) {
     const sessionEmail = normalizeSyncEmail(options.liveSession?.user?.email);
     const profEmail = normalizeSyncEmail(st.userProfile?.email);
     const email = sessionEmail || profEmail;
     return {
       accountKey: email ? `user_${email}` : 'default',
       email,
-      endpoint: st.cloudDbUrl.trim()
+      endpoint: sanitizedCustom.activeCustomUrl,
+      clearedInvalidCustomUrl: false
     };
   }
 
@@ -81,19 +346,30 @@ export function resolveSyncAccountEndpoint(options: {
 
   const prodOrigin = (options.prodFallbackOrigin || 'https://7am-gym-app.vercel.app').replace(/\/+$/, '');
   const rawOrigin = String(options.origin || '').trim().replace(/\/+$/, '');
-  const baseOrigin =
-    options.isNativePlatform || !/^https?:\/\//i.test(rawOrigin) ? prodOrigin : rawOrigin;
-
   const params = new URLSearchParams();
   params.set('account_key', accountKey);
   if (email) {
     params.set('email', email);
   }
 
+  // On local `http://` dev servers, return relative `/api/state?...` so `isValidSyncUrl` (strictly `https://` or `/api/...`) passes 100%
+  if (!options.isNativePlatform && /^http:\/\//i.test(rawOrigin)) {
+    return {
+      accountKey,
+      email,
+      endpoint: `/api/state?${params.toString()}`,
+      clearedInvalidCustomUrl: sanitizedCustom.wasInvalid
+    };
+  }
+
+  const baseOrigin =
+    options.isNativePlatform || !/^https:\/\//i.test(rawOrigin) ? prodOrigin : rawOrigin;
+
   return {
     accountKey,
     email,
-    endpoint: `${baseOrigin}/api/state?${params.toString()}`
+    endpoint: `${baseOrigin}/api/state?${params.toString()}`,
+    clearedInvalidCustomUrl: sanitizedCustom.wasInvalid
   };
 }
 
@@ -307,18 +583,15 @@ export function resolveTimestampedCloudConflict<T extends GymStateTimestamped = 
 }
 
 function summarizeSyncErrorLabel(rawReason: string): string {
-  const clean = String(rawReason || 'Sync failed').trim();
-  if (!clean) return 'Sync error';
+  const clean = formatConciseSyncErrorText(rawReason, MAX_SYNC_STATUS_ERROR_CHARS);
+  if (!clean) return 'Sync Error: Unable to reach cloud database';
   if (/not configured|missing SUPABASE/i.test(clean)) {
     return 'Sync Error: Cloud DB not configured';
   }
   if (/offline|failed to fetch|networkerror/i.test(clean)) {
     return 'Offline: Saved locally (sync queued)';
   }
-  if (clean.length <= 52) {
-    return clean.startsWith('Sync Error') ? clean : `Sync Error: ${clean}`;
-  }
-  return `Sync Error: ${clean.slice(0, 49)}...`;
+  return clean.startsWith('Sync Error') ? clean : formatConciseSyncErrorText(`Sync Error: ${clean}`, MAX_SYNC_STATUS_ERROR_CHARS);
 }
 
 export interface CloudStateSyncClientOptions<T extends GymStateTimestamped = GymStateTimestamped> {
@@ -415,19 +688,22 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
       return { saved: false, updatedAt: effectiveIso, error: errMsg };
     }
 
-    if (!endpoint || !fetchFn) {
+    if (!endpoint || !isValidSyncUrl(endpoint) || !fetchFn) {
       const errMsg = !endpoint
         ? 'Cloud endpoint URL is empty.'
-        : 'Browser fetch API is unavailable.';
+        : !isValidSyncUrl(endpoint)
+          ? 'Invalid custom sync URL rejected before fetch.'
+          : 'Browser fetch API is unavailable.';
+      const concise = formatConciseSyncErrorText(errMsg);
       emitStatus({
         phase: 'error',
-        label: summarizeSyncErrorLabel(errMsg),
-        detail: errMsg,
+        label: summarizeSyncErrorLabel(concise),
+        detail: concise,
         updatedAt: effectiveIso,
         accountKey,
         httpStatus: null
       });
-      return { saved: false, updatedAt: effectiveIso, error: errMsg };
+      return { saved: false, updatedAt: effectiveIso, error: concise };
     }
 
     emitStatus({
@@ -501,20 +777,21 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
       }
 
       if (!resp.ok || payload.configured === false || payload.saved === false) {
-        const exactReason =
+        const rawReason =
           (typeof payload.error === 'string' && payload.error.trim()) ||
           (payload.configured === false
             ? 'Cloud sync not configured on server (missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY).'
             : `POST /api/state failed with HTTP ${resp.status}.`);
+        const conciseReason = formatConciseSyncErrorText(rawReason);
         emitStatus({
           phase: 'error',
-          label: summarizeSyncErrorLabel(exactReason),
-          detail: exactReason,
+          label: summarizeSyncErrorLabel(conciseReason),
+          detail: conciseReason,
           updatedAt: effectiveIso,
           accountKey,
           httpStatus: resp.status
         });
-        return { saved: false, updatedAt: effectiveIso, error: exactReason };
+        return { saved: false, updatedAt: effectiveIso, error: conciseReason };
       }
 
       const confirmedIso =
@@ -535,10 +812,11 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
       });
       return { saved: true, updatedAt: confirmedIso, error: null };
     } catch (err) {
-      const netMsg =
+      const netMsg = formatConciseSyncErrorText(
         err instanceof Error && err.message
           ? `Network error pushing to /api/state: ${err.message}`
-          : 'Network error pushing to /api/state.';
+          : 'Network error pushing to /api/state.'
+      );
       emitStatus({
         phase: 'error',
         label: summarizeSyncErrorLabel(netMsg),
@@ -631,10 +909,14 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
       return { ok: false, winner: 'error', updatedAt: localIso, error: errMsg };
     }
 
-    if (!endpoint || !fetchFn) {
-      const errMsg = !endpoint
-        ? 'Cloud endpoint URL is empty.'
-        : 'Browser fetch API is unavailable.';
+    if (!endpoint || !isValidSyncUrl(endpoint) || !fetchFn) {
+      const errMsg = formatConciseSyncErrorText(
+        !endpoint
+          ? 'Cloud endpoint URL is empty.'
+          : !isValidSyncUrl(endpoint)
+            ? 'Invalid custom sync URL rejected before fetch.'
+            : 'Browser fetch API is unavailable.'
+      );
       emitStatus({
         phase: 'error',
         label: summarizeSyncErrorLabel(errMsg),
@@ -680,20 +962,21 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
       }
 
       if (!resp.ok || payload.configured === false || payload.ok === false) {
-        const exactReason =
+        const rawReason =
           (typeof payload.error === 'string' && payload.error.trim()) ||
           (payload.configured === false
             ? 'Cloud sync not configured on server (missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY).'
             : `GET /api/state failed with HTTP ${resp.status}.`);
+        const conciseReason = formatConciseSyncErrorText(rawReason);
         emitStatus({
           phase: 'error',
-          label: summarizeSyncErrorLabel(exactReason),
-          detail: exactReason,
+          label: summarizeSyncErrorLabel(conciseReason),
+          detail: conciseReason,
           updatedAt: localIso,
           accountKey,
           httpStatus: resp.status
         });
-        return { ok: false, winner: 'error', updatedAt: localIso, error: exactReason };
+        return { ok: false, winner: 'error', updatedAt: localIso, error: conciseReason };
       }
 
       if (opts?.forceRemote && isValidHydratableRemoteState(payload.data)) {
@@ -770,10 +1053,11 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
         error: null
       };
     } catch (err) {
-      const netMsg =
+      const netMsg = formatConciseSyncErrorText(
         err instanceof Error && err.message
           ? `Network error reading /api/state: ${err.message}`
-          : 'Network error reading /api/state.';
+          : 'Network error reading /api/state.'
+      );
       emitStatus({
         phase: 'error',
         label: summarizeSyncErrorLabel(netMsg),

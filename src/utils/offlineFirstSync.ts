@@ -14,6 +14,7 @@ import {
   isNetworkOnline
 } from './offlineSyncQueue';
 import { parseTimestampMs } from './workoutSyncEngine';
+import { isValidSyncUrl } from './cloudDatabaseSync';
 
 export interface PersistLocalFirstOptions {
   stateObj: Record<string, any>;
@@ -146,9 +147,11 @@ async function runFlushIndexedDbSyncOutbox(options?: {
   // Strict FIFO processing: upload items one by one in creation order.
   // If any upload fails, keep it pending and STOP immediately so newer writes never leapfrog it.
   for (const item of pending) {
-    const itemEndpoint =
-      item.endpoint && item.endpoint !== 'pending_endpoint' ? item.endpoint : '';
-    const targetEndpoint = dynamicEndpoint || itemEndpoint;
+    const rawItemEndpoint =
+      item.endpoint && item.endpoint !== 'pending_endpoint' ? item.endpoint.trim() : '';
+    const validItemEndpoint = rawItemEndpoint && isValidSyncUrl(rawItemEndpoint) ? rawItemEndpoint : '';
+    const validDynamicEndpoint = dynamicEndpoint && isValidSyncUrl(dynamicEndpoint) ? dynamicEndpoint : '';
+    const targetEndpoint = validDynamicEndpoint || validItemEndpoint || (rawItemEndpoint ? '/api/state' : '');
     if (!targetEndpoint) {
       stoppedOnError = true;
       break;

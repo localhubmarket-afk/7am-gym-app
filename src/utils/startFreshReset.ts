@@ -1,3 +1,5 @@
+import { isValidSyncUrl } from './cloudDatabaseSync';
+
 export interface StartFreshClearedSummary {
   clearedWorkoutsCount: number;
   clearedFuelEntriesCount: number;
@@ -276,7 +278,7 @@ export function buildStartFreshGymState(
       ? JSON.parse(JSON.stringify(prev.capturedLeads))
       : [],
     accountsByEmail: sanitizedAccountsByEmail,
-    cloudDbUrl: typeof prev.cloudDbUrl === 'string' ? prev.cloudDbUrl : '',
+    cloudDbUrl: typeof prev.cloudDbUrl === 'string' && isValidSyncUrl(prev.cloudDbUrl.trim()) ? prev.cloudDbUrl.trim() : '',
     geminiApiKeyLocal: typeof prev.geminiApiKeyLocal === 'string' ? prev.geminiApiKeyLocal : ''
   };
 

@@ -601,14 +601,19 @@ import {
 } from './utils/nutritionEngineUpgrade';
 import {
   DEFAULT_CLOUD_SYNC_DEBOUNCE_MS,
+  MAX_SYNC_STATUS_ERROR_CHARS,
   MAX_UNLOAD_KEEPALIVE_BYTES,
   createCloudStateSyncClient,
+  formatConciseSyncErrorText,
+  isValidSyncUrl,
   nextMonotonicUpdatedAtIso,
   normalizeSyncEmail,
   prepareCloudSyncJsonPayload,
   resolveSyncAccountEndpoint,
   resolveTimestampedCloudConflict,
-  stampMonotonicStateUpdatedAt
+  sanitizeStoredCustomSyncUrl,
+  stampMonotonicStateUpdatedAt,
+  validateCustomSyncUrlInput
 } from './utils/cloudDatabaseSync';
 import {
   MAX_EXPIRED_TIMER_ALERT_WINDOW_MS,
@@ -2008,6 +2013,11 @@ declare global {
     aggregateWeeklyShoppingWithSideSalads?: typeof aggregateWeeklyShoppingWithSideSalads;
     DEFAULT_CLOUD_SYNC_DEBOUNCE_MS?: typeof DEFAULT_CLOUD_SYNC_DEBOUNCE_MS;
     MAX_UNLOAD_KEEPALIVE_BYTES?: typeof MAX_UNLOAD_KEEPALIVE_BYTES;
+    MAX_SYNC_STATUS_ERROR_CHARS?: typeof MAX_SYNC_STATUS_ERROR_CHARS;
+    isValidSyncUrl?: typeof isValidSyncUrl;
+    validateCustomSyncUrlInput?: typeof validateCustomSyncUrlInput;
+    formatConciseSyncErrorText?: typeof formatConciseSyncErrorText;
+    sanitizeStoredCustomSyncUrl?: typeof sanitizeStoredCustomSyncUrl;
     normalizeSyncEmail?: typeof normalizeSyncEmail;
     resolveSyncAccountEndpoint?: typeof resolveSyncAccountEndpoint;
     nextMonotonicUpdatedAtIso?: typeof nextMonotonicUpdatedAtIso;
@@ -2578,6 +2588,11 @@ if (typeof window !== 'undefined') {
   window.aggregateWeeklyShoppingWithSideSalads = aggregateWeeklyShoppingWithSideSalads;
   window.DEFAULT_CLOUD_SYNC_DEBOUNCE_MS = DEFAULT_CLOUD_SYNC_DEBOUNCE_MS;
   window.MAX_UNLOAD_KEEPALIVE_BYTES = MAX_UNLOAD_KEEPALIVE_BYTES;
+  window.MAX_SYNC_STATUS_ERROR_CHARS = MAX_SYNC_STATUS_ERROR_CHARS;
+  window.isValidSyncUrl = isValidSyncUrl;
+  window.validateCustomSyncUrlInput = validateCustomSyncUrlInput;
+  window.formatConciseSyncErrorText = formatConciseSyncErrorText;
+  window.sanitizeStoredCustomSyncUrl = sanitizeStoredCustomSyncUrl;
   window.normalizeSyncEmail = normalizeSyncEmail;
   window.resolveSyncAccountEndpoint = resolveSyncAccountEndpoint;
   window.nextMonotonicUpdatedAtIso = nextMonotonicUpdatedAtIso;
