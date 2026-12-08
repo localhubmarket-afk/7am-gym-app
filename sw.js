@@ -1,4 +1,4 @@
-const CACHE_NAME = 'budget-gym-v8';
+const CACHE_NAME = 'budget-gym-v9';
 const SYNC_QUEUE_CACHE = 'budget-gym-sync-queue-v1';
 const SYNC_QUEUE_KEY = '/__offline_gym_state_queue__.json';
 const ASSETS = [
@@ -165,12 +165,16 @@ self.addEventListener('fetch', event => {
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/') ||
-    url.pathname === '/sw.js'
+    url.pathname === '/sw.js' ||
+    url.pathname.startsWith('/auth/') ||
+    url.pathname.startsWith('/rest/v1/') ||
+    url.pathname.startsWith('/realtime/')
   ) {
     return;
   }
 
-  if (event.request.mode === 'navigate') {
+  // Network-first for the HTML shell (navigations, /, and /index.html) so a fresh build always wins.
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
       fetch(event.request)
         .then(res => {

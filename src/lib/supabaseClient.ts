@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createTimeoutSafeAuthLock, SUPABASE_LOCK_TIMEOUT_MS } from '../utils/startupBootResilience';
 
 export interface SupabasePublicConfig {
   url: string;
@@ -66,7 +67,8 @@ export function getSupabaseClient(): SupabaseClient | null {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true
+      detectSessionInUrl: true,
+      lock: createTimeoutSafeAuthLock(SUPABASE_LOCK_TIMEOUT_MS)
     },
     realtime: {
       params: {

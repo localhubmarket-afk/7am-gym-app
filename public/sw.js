@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'budget-gym-shell-v12';
-const STATIC_ASSET_CACHE = 'budget-gym-assets-v12';
+const APP_SHELL_CACHE = 'budget-gym-shell-v13';
+const STATIC_ASSET_CACHE = 'budget-gym-assets-v13';
 const GYM_SYNC_TAG = 'sync-gym-state';
 const GYM_IDB_NAME = 'budget_gym_offline_db';
 const GYM_IDB_VERSION = 1;
@@ -334,12 +334,16 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/src/') ||
     /\.(?:tsx?|jsx)$/.test(url.pathname) ||
     url.pathname === '/sw.js' ||
-    url.pathname === '/service-worker.js'
+    url.pathname === '/service-worker.js' ||
+    url.pathname.startsWith('/auth/') ||
+    url.pathname.startsWith('/rest/v1/') ||
+    url.pathname.startsWith('/realtime/')
   ) {
     return;
   }
 
-  if (event.request.mode === 'navigate') {
+  // Network-first for the HTML shell (navigations, /, and /index.html) so a fresh build always wins.
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
       fetch(event.request)
         .then((res) => {

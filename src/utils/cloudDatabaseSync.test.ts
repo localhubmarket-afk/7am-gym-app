@@ -923,9 +923,9 @@ test('8. Self-healing JSON backup import, 210 queued offline updates flush to /a
   const tsSw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'service-worker.ts'), 'utf8');
   const pubSw = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
   const rootSw = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  assert.match(tsSw, /budget-gym-shell-v12/);
-  assert.match(tsSw, /budget-gym-assets-v12/);
-  assert.match(pubSw, /budget-gym-shell-v12/);
-  assert.match(pubSw, /budget-gym-assets-v12/);
-  assert.match(rootSw, /budget-gym-v8/);
+  assert.match(tsSw, /budget-gym-shell-v13/);
+  assert.match(tsSw, /budget-gym-assets-v13/);
+  assert.match(pubSw, /budget-gym-shell-v13/);
+  assert.match(pubSw, /budget-gym-assets-v13/);
+  assert.match(rootSw, /budget-gym-v9/);
 });

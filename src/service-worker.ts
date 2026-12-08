@@ -4,8 +4,8 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST?: Array<{ url: string; revision?: string | null } | string>;
 };
 
-export const APP_SHELL_CACHE = 'budget-gym-shell-v12';
-export const STATIC_ASSET_CACHE = 'budget-gym-assets-v12';
+export const APP_SHELL_CACHE = 'budget-gym-shell-v13';
+export const STATIC_ASSET_CACHE = 'budget-gym-assets-v13';
 export const GYM_SYNC_TAG = 'sync-gym-state';
 export const GYM_IDB_NAME = 'budget_gym_offline_db';
 export const GYM_IDB_VERSION = 1;
@@ -408,13 +408,16 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/src/') ||
     /\.(?:tsx?|jsx)$/.test(url.pathname) ||
     url.pathname === '/sw.js' ||
-    url.pathname === '/service-worker.js'
+    url.pathname === '/service-worker.js' ||
+    url.pathname.startsWith('/auth/') ||
+    url.pathname.startsWith('/rest/v1/') ||
+    url.pathname.startsWith('/realtime/')
   ) {
     return;
   }
 
-  // App shell navigation: NetworkFirst with cached /index.html offline fallback
-  if (event.request.mode === 'navigate') {
+  // App shell navigation (and direct / / /index.html): NetworkFirst with cached /index.html offline fallback
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
       fetch(event.request)
         .then((response) => {

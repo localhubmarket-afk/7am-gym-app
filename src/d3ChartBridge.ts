@@ -634,6 +634,15 @@ import {
   syncLoggedOutGuestModalAndHeaderDom
 } from './utils/logoutFlow';
 import {
+  STARTUP_AUTH_TIMEOUT_MS,
+  STARTUP_SYNC_TIMEOUT_MS,
+  SUPABASE_LOCK_TIMEOUT_MS,
+  StartupTimeoutError,
+  createTimeoutSafeAuthLock,
+  fetchWithHardTimeout,
+  resolvePromiseWithHardTimeout
+} from './utils/startupBootResilience';
+import {
   MAX_EXPIRED_TIMER_ALERT_WINDOW_MS,
   ONE_RM_PR_DEFAULT_LIFTS,
   RIR_FEEDBACK_OPTIONS,
@@ -2059,6 +2068,13 @@ declare global {
     buildCleanLoggedOutGuestState?: typeof buildCleanLoggedOutGuestState;
     executeLogoutSessionTermination?: typeof executeLogoutSessionTermination;
     syncLoggedOutGuestModalAndHeaderDom?: typeof syncLoggedOutGuestModalAndHeaderDom;
+    STARTUP_AUTH_TIMEOUT_MS?: typeof STARTUP_AUTH_TIMEOUT_MS;
+    STARTUP_SYNC_TIMEOUT_MS?: typeof STARTUP_SYNC_TIMEOUT_MS;
+    SUPABASE_LOCK_TIMEOUT_MS?: typeof SUPABASE_LOCK_TIMEOUT_MS;
+    StartupTimeoutError?: typeof StartupTimeoutError;
+    resolvePromiseWithHardTimeout?: typeof resolvePromiseWithHardTimeout;
+    fetchWithHardTimeout?: typeof fetchWithHardTimeout;
+    createTimeoutSafeAuthLock?: typeof createTimeoutSafeAuthLock;
   }
 }
 
@@ -2650,5 +2666,12 @@ if (typeof window !== 'undefined') {
   window.buildCleanLoggedOutGuestState = buildCleanLoggedOutGuestState;
   window.executeLogoutSessionTermination = executeLogoutSessionTermination;
   window.syncLoggedOutGuestModalAndHeaderDom = syncLoggedOutGuestModalAndHeaderDom;
+  window.STARTUP_AUTH_TIMEOUT_MS = STARTUP_AUTH_TIMEOUT_MS;
+  window.STARTUP_SYNC_TIMEOUT_MS = STARTUP_SYNC_TIMEOUT_MS;
+  window.SUPABASE_LOCK_TIMEOUT_MS = SUPABASE_LOCK_TIMEOUT_MS;
+  window.StartupTimeoutError = StartupTimeoutError;
+  window.resolvePromiseWithHardTimeout = resolvePromiseWithHardTimeout;
+  window.fetchWithHardTimeout = fetchWithHardTimeout;
+  window.createTimeoutSafeAuthLock = createTimeoutSafeAuthLock;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

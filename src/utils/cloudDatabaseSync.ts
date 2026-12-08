@@ -10,6 +10,11 @@
  */
 
 import { getStateLastUpdatedIso, parseTimestampMs, type GymStateTimestamped } from './workoutSyncEngine';
+import {
+  STARTUP_SYNC_TIMEOUT_MS,
+  StartupTimeoutError,
+  fetchWithHardTimeout
+} from './startupBootResilience';
 
 export const DEFAULT_CLOUD_SYNC_DEBOUNCE_MS = 1200;
 export const MAX_UNLOAD_KEEPALIVE_BYTES = 60000;
@@ -821,6 +826,8 @@ export interface CloudStateSyncClientOptions<T extends GymStateTimestamped = Gym
   fetchImpl?: typeof fetch;
   isOnlineFn?: () => boolean;
   debounceMs?: number;
+  /** Hard timeout (ms) per `/api/state` request so sync never hangs indefinitely on "Syncing" (default 4500ms). */
+  requestTimeoutMs?: number;
   setTimer?: (cb: () => void, ms: number) => any;
   clearTimer?: (handle: any) => void;
 }
@@ -845,6 +852,10 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
   const setTimerFn = options.setTimer || ((cb: () => void, ms: number) => setTimeout(cb, ms));
   const clearTimerFn = options.clearTimer || ((handle: any) => clearTimeout(handle));
   const debounceMs = Math.max(0, options.debounceMs ?? DEFAULT_CLOUD_SYNC_DEBOUNCE_MS);
+  const requestTimeoutMs = Math.max(
+    50,
+    Math.floor(Number(options.requestTimeoutMs) || STARTUP_SYNC_TIMEOUT_MS)
+  );
 
   let pendingTimer: any = null;
   let pendingReason: string | null = null;
@@ -937,16 +948,21 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
     const useKeepalive = Boolean(opts?.unload && byteLength < MAX_UNLOAD_KEEPALIVE_BYTES);
 
     try {
-      const resp = await fetchFn(endpoint, {
-        method: 'POST',
-        cache: 'no-store',
-        keepalive: useKeepalive,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Account-Key': accountKey
+      const resp = await fetchWithHardTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          cache: 'no-store',
+          keepalive: useKeepalive,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Account-Key': accountKey
+          },
+          body: json
         },
-        body: json
-      });
+        requestTimeoutMs,
+        fetchFn
+      );
 
       const rawText = await resp.text();
       let payload: Record<string, any> = {};
@@ -1027,10 +1043,13 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
       });
       return { saved: true, updatedAt: confirmedIso, error: null };
     } catch (err) {
+      const isTimeout = err instanceof StartupTimeoutError || /timed out|AbortError/i.test(String(err));
       const netMsg = formatConciseSyncErrorText(
-        err instanceof Error && err.message
-          ? `Network error pushing to /api/state: ${err.message}`
-          : 'Network error pushing to /api/state.'
+        isTimeout
+          ? 'Sync timeout — saved locally on this device.'
+          : err instanceof Error && err.message
+            ? `Network error pushing to /api/state: ${err.message}`
+            : 'Network error pushing to /api/state.'
       );
       emitStatus({
         phase: 'error',
@@ -1041,6 +1060,18 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
         httpStatus: null
       });
       return { saved: false, updatedAt: effectiveIso, error: netMsg };
+    } finally {
+      if (currentStatus.phase === 'syncing') {
+        const fallbackMsg = 'Sync interrupted — progress is saved locally.';
+        emitStatus({
+          phase: 'error',
+          label: summarizeSyncErrorLabel(fallbackMsg),
+          detail: fallbackMsg,
+          updatedAt: effectiveIso,
+          accountKey,
+          httpStatus: null
+        });
+      }
     }
   }
 
@@ -1152,15 +1183,20 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
     const getUrl = `${endpoint}${sep}t=${Date.now()}`;
 
     try {
-      const resp = await fetchFn(getUrl, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: {
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-          Pragma: 'no-cache',
-          'X-Account-Key': accountKey
-        }
-      });
+      const resp = await fetchWithHardTimeout(
+        getUrl,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            Pragma: 'no-cache',
+            'X-Account-Key': accountKey
+          }
+        },
+        requestTimeoutMs,
+        fetchFn
+      );
 
       const rawText = await resp.text();
       let payload: CloudEnvelopeOrState<T> = {};
@@ -1264,10 +1300,13 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
         error: null
       };
     } catch (err) {
+      const isTimeout = err instanceof StartupTimeoutError || /timed out|AbortError/i.test(String(err));
       const netMsg = formatConciseSyncErrorText(
-        err instanceof Error && err.message
-          ? `Network error reading /api/state: ${err.message}`
-          : 'Network error reading /api/state.'
+        isTimeout
+          ? 'Sync timeout — displaying saved local data.'
+          : err instanceof Error && err.message
+            ? `Network error reading /api/state: ${err.message}`
+            : 'Network error reading /api/state.'
       );
       emitStatus({
         phase: 'error',
@@ -1278,6 +1317,18 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
         httpStatus: null
       });
       return { ok: false, winner: 'error', updatedAt: localIso, error: netMsg };
+    } finally {
+      if (currentStatus.phase === 'syncing') {
+        const fallbackMsg = 'Sync interrupted — displaying saved local data.';
+        emitStatus({
+          phase: 'error',
+          label: summarizeSyncErrorLabel(fallbackMsg),
+          detail: fallbackMsg,
+          updatedAt: localIso,
+          accountKey,
+          httpStatus: null
+        });
+      }
     }
   }
 

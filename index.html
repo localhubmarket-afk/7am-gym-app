@@ -21,27 +21,29 @@
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://fonts.cdnfonts.com/css/open-dyslexic" rel="stylesheet">
   <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['var(--app-font-family)', '"Lexend"', '"Atkinson Hyperlegible"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            brand: {
-              50: '#ecfdf5',
-              100: '#d1fae5',
-              400: '#34d399',
-              500: '#10b981',
-              600: '#059669',
-              700: '#047857',
-              900: '#064e3b',
+    if (typeof tailwind !== 'undefined' && tailwind) {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['var(--app-font-family)', '"Lexend"', '"Atkinson Hyperlegible"', 'system-ui', 'sans-serif'],
+            },
+            colors: {
+              brand: {
+                50: '#ecfdf5',
+                100: '#d1fae5',
+                400: '#34d399',
+                500: '#10b981',
+                600: '#059669',
+                700: '#047857',
+                900: '#064e3b',
+              }
             }
           }
         }
-      }
-    };
+      };
+    }
   </script>
   <style>
     :root {
@@ -3316,6 +3318,8 @@
     function normalizeLoadedStateShape(merged, opts) {
       if (!merged || typeof merged !== 'object') merged = JSON.parse(JSON.stringify(DEFAULT_STATE));
       sanitizeStoredCustomSyncUrlInline(merged);
+      if (!merged.userProfile || typeof merged.userProfile !== 'object') merged.userProfile = {};
+      if (!merged.completedWeeks || typeof merged.completedWeeks !== 'object') merged.completedWeeks = {};
       if (!merged.clearedDaysMap || typeof merged.clearedDaysMap !== 'object') merged.clearedDaysMap = {};
       if (!merged.workoutLogs || typeof merged.workoutLogs !== 'object') merged.workoutLogs = {};
       if (!merged.pullupLogs || typeof merged.pullupLogs !== 'object') merged.pullupLogs = {};
@@ -4147,6 +4151,47 @@
     }
     window.flushPendingCloudSyncNow = flushPendingCloudSyncNow;
 
+    const STARTUP_NETWORK_TIMEOUT_MS_LOCAL = 4500;
+
+    function fetchWithHardTimeoutInline(url, fetchOpts, timeoutMs) {
+      const limitMs = Math.max(50, Math.floor(Number(timeoutMs) || STARTUP_NETWORK_TIMEOUT_MS_LOCAL));
+      if (typeof window !== 'undefined' && typeof window.fetchWithHardTimeout === 'function' && window.fetchWithHardTimeout !== fetchWithHardTimeoutInline) {
+        return window.fetchWithHardTimeout(url, fetchOpts, limitMs);
+      }
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      let timerId = null;
+      const timeoutPromise = new Promise((_resolve, reject) => {
+        timerId = setTimeout(() => {
+          try { if (controller) controller.abort(); } catch (_e) {}
+          const err = new Error('Cloud sync timed out after ' + (Math.round(limitMs / 100) / 10) + 's');
+          err.name = 'StartupTimeoutError';
+          reject(err);
+        }, limitMs);
+      });
+      const optsWithSignal = controller
+        ? Object.assign({}, fetchOpts || {}, { signal: controller.signal })
+        : (fetchOpts || {});
+      return Promise.race([fetch(url, optsWithSignal), timeoutPromise]).finally(() => {
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+      });
+    }
+
+    function ensureSyncBadgeNotStuckOnSyncingInline(fallbackMessage) {
+      const indicatorEl = document.getElementById('cloud-sync-status-indicator');
+      const phaseAttr = indicatorEl ? indicatorEl.getAttribute('data-sync-phase') : '';
+      if (phaseAttr === 'syncing') {
+        if (state && (state.isExplicitLoggedOutGuest || (state.userProfile && state.userProfile.explicitLoggedOut))) {
+          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        } else {
+          const msg = fallbackMessage || 'Working offline with saved local data';
+          updateCloudSyncBadgeUI('error', msg, msg);
+        }
+      }
+    }
+
     function pushStateToCloud(pushReason, pushOpts) {
       sanitizeStoredCustomSyncUrlInline(state);
       const acctMeta = resolveActiveSyncAccountMetaLocal();
@@ -4199,13 +4244,13 @@
         headers['X-Account-Key'] = acctMeta.accountKey;
       }
 
-      return fetch(url, {
+      return fetchWithHardTimeoutInline(url, {
         method: isFirebase ? 'PUT' : 'POST',
         cache: 'no-store',
         keepalive: useUnloadKeepalive,
         headers,
         body: payloadJson
-      }).then(async (r) => {
+      }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL).then(async (r) => {
         const rawText = await r.text();
         let res = {};
         if (rawText) {
@@ -4252,11 +4297,18 @@
         return Object.assign({}, res, { saved: true });
       }).catch((err) => {
         const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+        const isTimeout = Boolean(err && (err.name === 'StartupTimeoutError' || /timed out|AbortError/i.test(String(err.message || err))));
         const exactNetErr = !isOnlineNow
           ? 'Offline: Saved locally (will sync when online)'
-          : ('Sync Error: ' + (err && err.message ? err.message : 'Network failure contacting /api/state'));
+          : isTimeout
+            ? 'Sync timeout — saved locally on this device'
+            : ('Sync Error: ' + (err && err.message ? err.message : 'Network failure contacting /api/state'));
         updateCloudSyncBadgeUI('error', exactNetErr, exactNetErr);
         return { saved: false, error: exactNetErr };
+      }).finally(() => {
+        if (!isPullingCloudTruth && cloudSyncTimeout === null && !isDestructiveCloudPushDelayedLocal()) {
+          ensureSyncBadgeNotStuckOnSyncingInline('Saved locally — cloud sync will retry');
+        }
       });
     }
 
@@ -4450,11 +4502,11 @@
         const url = sanitizeSyncUrlInline(rawUrl);
         const sep = url.includes('?') ? '&' : '?';
         const cacheBustedUrl = url + sep + 't=' + Date.now();
-        const resp = await fetch(cacheBustedUrl, {
+        const resp = await fetchWithHardTimeoutInline(cacheBustedUrl, {
           method: 'GET',
           cache: 'no-store',
           headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
-        }).catch(() => null);
+        }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL).catch(() => null);
 
         const res = resp && resp.ok ? await resp.json().catch(() => null) : null;
         const remote = res && res.configured && res.data ? res.data : (res && res.data ? res.data : null);
@@ -4642,11 +4694,11 @@
         headers['X-Account-Key'] = acctMeta.accountKey;
       }
 
-      return fetch(cacheBustedUrl, {
+      return fetchWithHardTimeoutInline(cacheBustedUrl, {
         method: 'GET',
         cache: 'no-store',
         headers
-      })
+      }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL)
         .then(async (r) => {
           const rawText = await r.text();
           let res = null;
@@ -4711,12 +4763,18 @@
           return false;
         })
         .catch((err) => {
-          const exactErr = 'Sync Error: ' + (err && err.message ? err.message : 'Network error reading /api/state');
+          const isTimeout = Boolean(err && (err.name === 'StartupTimeoutError' || /timed out|AbortError/i.test(String(err.message || err))));
+          const exactErr = isTimeout
+            ? 'Sync timeout — displaying saved local data'
+            : ('Sync Error: ' + (err && err.message ? err.message : 'Network error reading /api/state'));
           updateCloudSyncBadgeUI('error', exactErr, exactErr);
           return false;
         })
         .finally(() => {
           isPullingCloudTruth = false;
+          if (cloudSyncTimeout === null && !isDestructiveCloudPushDelayedLocal()) {
+            ensureSyncBadgeNotStuckOnSyncingInline('Displaying saved local data');
+          }
         });
     }
 
@@ -5976,7 +6034,7 @@
     };
 
     function formatFoodWeight(grams, unit, context) {
-      if (typeof window !== 'undefined' && typeof window.formatFoodWeight === 'function') {
+      if (typeof window !== 'undefined' && typeof window.formatFoodWeight === 'function' && window.formatFoodWeight !== formatFoodWeight) {
         return window.formatFoodWeight(grams, unit, context);
       }
       const safeGrams = Math.max(0, Number.isFinite(Number(grams)) ? Number(grams) : 0);
@@ -5997,7 +6055,7 @@
     }
 
     function formatFoodWeightText(rawText, unit, context) {
-      if (typeof window !== 'undefined' && typeof window.formatFoodWeightText === 'function') {
+      if (typeof window !== 'undefined' && typeof window.formatFoodWeightText === 'function' && window.formatFoodWeightText !== formatFoodWeightText) {
         return window.formatFoodWeightText(rawText, unit, context);
       }
       if (typeof rawText === 'number') return formatFoodWeight(rawText, unit, context);
@@ -8829,13 +8887,21 @@
 
         const doRegister = () => {
           try {
-            // Respect existing VitePWA service worker registration; fallback to /sw.js
+            // Respect existing VitePWA service worker registration; fallback to /sw.js and trigger fresh update check
             navigator.serviceWorker.getRegistration('/').then((existing) => {
               if (existing) return existing;
               return navigator.serviceWorker.register('/sw.js', {
                 scope: '/',
                 updateViaCache: 'none'
               });
+            }).then((reg) => {
+              if (!reg) return;
+              if (reg.waiting && typeof reg.waiting.postMessage === 'function') {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+              if (typeof reg.update === 'function') {
+                reg.update().catch(() => {});
+              }
             }).catch(() => {});
           } catch (err) {}
         };
@@ -11247,7 +11313,8 @@
       }
       if (modalHrTargetSelect && state.watchSettings) {
         const bpmVal = String(state.watchSettings.targetRecoveryBpm || 120);
-        if (!Array.from(modalHrTargetSelect.options).some(o => o.value === bpmVal)) {
+        const existingOpts = modalHrTargetSelect.options ? Array.from(modalHrTargetSelect.options) : [];
+        if (!existingOpts.some(o => o.value === bpmVal)) {
           const customOpt = document.createElement('option');
           customOpt.value = bpmVal;
           customOpt.textContent = `≤${bpmVal} BPM Target`;
@@ -33323,6 +33390,13 @@
     }
 
     function initApp() {
+      // Non-Blocking Startup Rule: Render core local/guest workout UI (Week/Day selector & Day Setup)
+      // immediately from local state so network auth, cloud DB, or secondary modal setup can NEVER block rendering.
+      try { renderWorkoutView(); } catch (_earlyWorkoutErr) {}
+      try { renderPullupView(); } catch (_earlyPullupErr) {}
+      try { renderVeganView(); } catch (_earlyFuelErr) {}
+      try { renderShoppingView(); } catch (_earlyShopErr) {}
+
       // Bottom Nav Tabs
       document.querySelectorAll('.nav-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -35929,6 +36003,14 @@
       const googleChooserDrawer = document.getElementById('google-account-chooser-drawer');
       const googleChooserSavedList = document.getElementById('google-chooser-saved-list');
       const signOutNewAcctBtn = document.getElementById('sign-out-new-account-btn');
+      const profSecDashboardBtn = document.getElementById('profile-section-dashboard-btn');
+      const profSecBodyPhotosBtn = document.getElementById('profile-section-body-photos-btn');
+      const profSecAccountBtn = document.getElementById('profile-section-account-btn');
+      const profSecGearBtn = document.getElementById('profile-section-gear-btn');
+      const profDashboardWrap = document.getElementById('profile-dashboard-section-wrap');
+      const profBodyPhotosWrap = document.getElementById('profile-body-photos-section-wrap');
+      const profAccountWrap = document.getElementById('profile-account-section-wrap');
+      const profGearWrap = document.getElementById('profile-gear-section-wrap');
 
       // If previous state had a placeholder 'member@gmail.com' or 'athlete@gmail.com', clear it so the user is asked for their real Gmail & Name!
       if (state.userProfile && (state.userProfile.email === 'member@gmail.com' || state.userProfile.email === 'athlete@gmail.com')) {
@@ -36615,13 +36697,19 @@
                   if (smartLoginModal) smartLoginModal.classList.add('hidden');
                 }
                 if (typeof runPreLoginMergeGuard === 'function') {
-                  runPreLoginMergeGuard({
+                  const deferredAuthPayload = {
                     email: signedEmail,
                     name: metaName || (state && state.userProfile && state.userProfile.name) || '',
                     supabaseUserId: session.user.id || null,
                     avatarUrl: metaAvatar || null,
                     authProvider: (session.user.app_metadata && session.user.app_metadata.provider) || 'magic_link'
-                  });
+                  };
+                  // Never await or run async network/Supabase work synchronously inside onAuthStateChange
+                  setTimeout(() => {
+                    try {
+                      Promise.resolve(runPreLoginMergeGuard(deferredAuthPayload)).catch(() => {});
+                    } catch (_e) {}
+                  }, 0);
                 }
               } else if (state && typeof state === 'object') {
                 if (!state.userProfile || typeof state.userProfile !== 'object') {
@@ -36643,20 +36731,34 @@
           if (typeof window.subscribeGlobalHeaderAuthState === 'function') {
             window.__headerAuthSubscriptionHandle = window.subscribeGlobalHeaderAuthState({
               supabaseClient: sbClient,
+              sessionTimeoutMs: STARTUP_NETWORK_TIMEOUT_MS_LOCAL,
               getLocalProfile: () => (state && state.userProfile ? state.userProfile : null),
               onAuthStateChange: handleAuthTransition
             });
           } else if (typeof sbClient.auth.onAuthStateChange === 'function') {
             if (typeof sbClient.auth.getSession === 'function') {
-              sbClient.auth.getSession().then((res) => {
-                const sess = res && res.data ? res.data.session : null;
-                handleAuthTransition({ isAuthLoading: false }, 'SESSION_HYDRATED', sess);
-              }).catch(() => {
-                handleAuthTransition({ isAuthLoading: false }, 'LOCAL_PROFILE_SYNC', null);
+              let authTimeoutId = null;
+              const sessionTimeoutPromise = new Promise((resolve) => {
+                authTimeoutId = setTimeout(() => resolve({ timedOut: true, data: { session: null } }), STARTUP_NETWORK_TIMEOUT_MS_LOCAL);
               });
+              Promise.race([sbClient.auth.getSession(), sessionTimeoutPromise])
+                .then((res) => {
+                  const sess = res && res.data ? res.data.session : null;
+                  handleAuthTransition({ isAuthLoading: false }, (res && res.timedOut) ? 'AUTH_TIMEOUT_FALLBACK' : 'SESSION_HYDRATED', sess);
+                })
+                .catch(() => {
+                  handleAuthTransition({ isAuthLoading: false }, 'LOCAL_PROFILE_SYNC', null);
+                })
+                .finally(() => {
+                  if (authTimeoutId !== null) clearTimeout(authTimeoutId);
+                  window.__isAuthLoading = false;
+                  syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
+                });
             }
             sbClient.auth.onAuthStateChange((event, session) => {
-              handleAuthTransition({ isAuthLoading: false }, event, session);
+              setTimeout(() => {
+                handleAuthTransition({ isAuthLoading: false }, event, session);
+              }, 0);
             });
           }
         } catch (_err) {
@@ -36698,15 +36800,6 @@
           }
         });
       }
-      window.addEventListener('d3-onerm-bridge-ready', () => {
-        if (accessibleVideoPanel && !accessibleVideoPanel.classList.contains('hidden')) {
-          ensureAccessibleVideoPlayerMounted();
-        }
-        if (phase2HubPanel && !phase2HubPanel.classList.contains('hidden')) {
-          renderPhase2AccessibilityHub();
-        }
-      });
-
       // Phase 2 Blueprint Hub: Voice-to-Log + 1-Tap Undo, Plain-Language Coach, Low-Spoons Triage & Biometrics
       const togglePhase2HubBtn = document.getElementById('toggle-phase2-hub-btn');
       const phase2HubPanel = document.getElementById('phase2-accessibility-hub-panel');
@@ -36715,6 +36808,15 @@
       const lowSpoonsBannerResetBtn = document.getElementById('low-spoons-banner-reset-btn');
       let lastVoiceUndoRecord = null;
       let latestExercisesForPhase2 = [];
+
+      window.addEventListener('d3-onerm-bridge-ready', () => {
+        if (accessibleVideoPanel && !accessibleVideoPanel.classList.contains('hidden')) {
+          ensureAccessibleVideoPlayerMounted();
+        }
+        if (phase2HubPanel && !phase2HubPanel.classList.contains('hidden')) {
+          renderPhase2AccessibilityHub();
+        }
+      });
 
       function resolvePhase2ActiveVoiceTarget(exercisesOverride) {
         const week = state.currentWeek || 1;
@@ -37929,16 +38031,6 @@
           showToast('Continuing in Local Guest Mode.');
         });
       }
-
-      const profSecDashboardBtn = document.getElementById('profile-section-dashboard-btn');
-      const profSecBodyPhotosBtn = document.getElementById('profile-section-body-photos-btn');
-      const profSecAccountBtn = document.getElementById('profile-section-account-btn');
-      const profSecGearBtn = document.getElementById('profile-section-gear-btn');
-
-      const profDashboardWrap = document.getElementById('profile-dashboard-section-wrap');
-      const profBodyPhotosWrap = document.getElementById('profile-body-photos-section-wrap');
-      const profAccountWrap = document.getElementById('profile-account-section-wrap');
-      const profGearWrap = document.getElementById('profile-gear-section-wrap');
 
       function computeBodyWeightTrendSeriesLocal(logs, targetUnit) {
         const unit = targetUnit === 'kg' ? 'kg' : 'lbs';
@@ -39928,14 +40020,14 @@
         });
       }
 
-      // Initial Render
-      updateAudioModeUI();
-      updateTimerUI();
-      updateWatchAndHeartRateUI();
-      renderWorkoutView();
-      renderPullupView();
-      renderVeganView();
-      renderShoppingView();
+      // Initial Render (Isolated try/catch so no single secondary view can ever block core workout controls)
+      try { updateAudioModeUI(); } catch (_e) {}
+      try { updateTimerUI(); } catch (_e) {}
+      try { updateWatchAndHeartRateUI(); } catch (_e) {}
+      try { renderWorkoutView(); } catch (_e) {}
+      try { renderPullupView(); } catch (_e) {}
+      try { renderVeganView(); } catch (_e) {}
+      try { renderShoppingView(); } catch (_e) {}
 
       // Module 1: Frictionless Onboarding & Guest Sandbox (Zero Mandatory Login Wall)
       const isAutostart = /(?:^|[?&])autostart=1(?:&|$)/i.test(window.location.search || '');
@@ -39981,23 +40073,42 @@
       }
       if (!state.isGuestMode) {
         claimAllPreviousLocalAndCloudDataIntoProfile({ isStartupInit: true });
-      } else if (state.isExplicitLoggedOutGuest) {
+      } else {
         updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
       }
+      window.__isAuthLoading = false;
       if (typeof updateHeaderProfileUI === 'function') {
         updateHeaderProfileUI();
       } else if (typeof syncHeaderAuthButtonUI === 'function') {
-        syncHeaderAuthButtonUI();
+        syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
       }
       // Initial passive bootstrap is complete; active user inputs may now stamp `last_updated` and background-sync
       isBootstrappingApp = false;
       if (typeof initStrategicUpgradesRuntime === 'function') {
-        initStrategicUpgradesRuntime();
+        try { initStrategicUpgradesRuntime(); } catch (_stratErr) {}
       }
-      if (getActiveCloudEndpoint()) {
-        // Task 1: "Most Advanced" Truth Engine — instantly fetch Supabase gym_state on load and compare `last_updated` timestamps
+      const startupEndpoint = getActiveCloudEndpoint();
+      if (startupEndpoint) {
+        // Task 1: "Most Advanced" Truth Engine — fetch Supabase gym_state asynchronously with 4.5s hard timeout
         pullStateFromCloud({ forceRemoteTruth: false });
+      } else {
+        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
       }
+
+      // Hard 4.5-Second Startup Watchdog (`finally` safety net):
+      // Guarantees `#header-login-label` NEVER remains on "Checking..." and `#cloud-sync-status-indicator`
+      // NEVER remains on "Syncing" even if an external script or cellular network stalls on mobile PWA.
+      if (window.__startupBootWatchdogTimer) clearTimeout(window.__startupBootWatchdogTimer);
+      window.__startupBootWatchdogTimer = setTimeout(() => {
+        try {
+          window.__isAuthLoading = false;
+          const headerLblEl = document.getElementById('header-login-label');
+          if (headerLblEl && /checking/i.test(String(headerLblEl.textContent || ''))) {
+            syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
+          }
+          ensureSyncBadgeNotStuckOnSyncingInline('Sync timeout — displaying saved local data');
+        } catch (_watchdogErr) {}
+      }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL + 200);
       let lastResumeSyncAt = Date.now();
       const triggerResumeCloudPull = () => {
         if (document.visibilityState === 'hidden') {

@@ -1,4 +1,5 @@
 import { resolveDisplayUsername } from './wizardValidation';
+import { STARTUP_AUTH_TIMEOUT_MS, resolvePromiseWithHardTimeout } from './startupBootResilience';
 
 export interface SupabaseAuthUserLike {
   id?: string | null;
@@ -279,6 +280,8 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
 export interface SubscribeGlobalHeaderAuthOptions {
   supabaseClient: SupabaseAuthClientLike | null | undefined;
   getLocalProfile?: () => LocalUserProfileLike | null | undefined;
+  /** Hard timeout (ms) for initial `getSession()` check so header never stays stuck on "Checking..." (default 4500ms). */
+  sessionTimeoutMs?: number;
   onAuthStateChange: (
     authState: HeaderAuthState,
     event: HeaderAuthChangeEvent,
@@ -344,15 +347,33 @@ export function subscribeGlobalHeaderAuthState(
       hasResolvedInitialSession = true;
       return emitState('LOCAL_PROFILE_SYNC', null);
     }
+    const timeoutMs =
+      typeof options.sessionTimeoutMs === 'number' && options.sessionTimeoutMs > 0
+        ? options.sessionTimeoutMs
+        : STARTUP_AUTH_TIMEOUT_MS;
+    let resolvedSession: SupabaseSessionLike | null = latestSession;
+    let resolvedEvent: HeaderAuthChangeEvent = 'LOCAL_PROFILE_SYNC';
     try {
-      const result = await supabaseClient.auth.getSession();
-      hasResolvedInitialSession = true;
-      const activeSession = result?.data?.session ?? null;
-      return emitState('SESSION_HYDRATED', activeSession);
+      const outcome = await resolvePromiseWithHardTimeout(
+        () => supabaseClient.auth!.getSession!(),
+        timeoutMs,
+        null,
+        'Supabase auth.getSession()'
+      );
+      if (!outcome.timedOut && !outcome.error && outcome.value) {
+        resolvedSession = outcome.value?.data?.session ?? null;
+        resolvedEvent = 'SESSION_HYDRATED';
+      } else {
+        resolvedSession = latestSession;
+        resolvedEvent = outcome.timedOut ? 'AUTH_TIMEOUT_FALLBACK' : 'LOCAL_PROFILE_SYNC';
+      }
     } catch {
+      resolvedSession = latestSession;
+      resolvedEvent = 'LOCAL_PROFILE_SYNC';
+    } finally {
       hasResolvedInitialSession = true;
-      return emitState('LOCAL_PROFILE_SYNC', latestSession);
     }
+    return emitState(resolvedEvent, resolvedSession);
   };
 
   // Immediately hydrate any already-active session from Supabase Auth storage
