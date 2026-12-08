@@ -2945,6 +2945,19 @@
       }
       if (!target.completedWeeks || typeof target.completedWeeks !== 'object') target.completedWeeks = {};
 
+      // Respect explicit logged-out Guest Mode: never re-inject François profile or seeded Week 1 workouts when logged out
+      const isExplicitLoggedOutGuest = Boolean(
+        !forceOverwrite && (
+          target.isExplicitLoggedOutGuest === true ||
+          (target.userProfile && target.userProfile.explicitLoggedOut === true) ||
+          (target.isGuestMode === true && target.userProfile && target.userProfile.authProvider === 'guest_local')
+        )
+      );
+      if (isExplicitLoggedOutGuest) {
+        syncProgressiveWeekState(target);
+        return target;
+      }
+
       // Ensure François is always the active signed-in profile if empty or generic 'Google'
       if (!target.userProfile || !target.userProfile.name || target.userProfile.name.trim() === '' || target.userProfile.name.trim().toLowerCase() === 'google' || target.userProfile.name.trim().toLowerCase() === 'google athlete') {
         target.userProfile = Object.assign({}, JSON.parse(JSON.stringify(FRANCOIS_DEFAULT_PROFILE)), target.userProfile || {}, {
@@ -3678,6 +3691,47 @@
     }
 
     function updateCloudSyncBadgeUI(phase, message, detailMessage) {
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+      const isExplicitGuest =
+        phase === 'guest' ||
+        acctMeta.accountKey === 'guest_local' ||
+        Boolean(
+          typeof state === 'object' &&
+          state &&
+          (state.isExplicitLoggedOutGuest === true ||
+            (state.userProfile && state.userProfile.explicitLoggedOut === true)) &&
+          !(window.__liveSupabaseSession && window.__liveSupabaseSession.user && window.__liveSupabaseSession.user.email)
+        );
+
+      const indicatorEl = document.getElementById('cloud-sync-status-indicator');
+      const dotEl = document.getElementById('cloud-sync-status-dot');
+      const textEl = document.getElementById('cloud-sync-status-text');
+      const acctPillEl = document.getElementById('cloud-sync-account-pill');
+
+      if (isExplicitGuest) {
+        const guestLabel = 'Local Guest Mode';
+        if (indicatorEl) {
+          indicatorEl.setAttribute('data-sync-phase', 'guest');
+          indicatorEl.setAttribute('title', guestLabel);
+          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-slate-600 bg-slate-900/85 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-200';
+        }
+        if (dotEl) {
+          dotEl.className = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
+        }
+        if (textEl) {
+          textEl.textContent = guestLabel;
+        }
+        if (acctPillEl) {
+          acctPillEl.textContent = 'Guest';
+        }
+        const badgeGuest = document.getElementById('cloud-sync-badge');
+        if (badgeGuest) {
+          badgeGuest.textContent = guestLabel;
+          badgeGuest.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300';
+        }
+        return;
+      }
+
       const normalizedPhase =
         phase === 'saved' || phase === 'synced' || phase === 'connected'
           ? 'synced'
@@ -3692,12 +3746,6 @@
         : normalizedPhase === 'syncing'
           ? 'Syncing'
           : conciseErrorText;
-
-      const indicatorEl = document.getElementById('cloud-sync-status-indicator');
-      const dotEl = document.getElementById('cloud-sync-status-dot');
-      const textEl = document.getElementById('cloud-sync-status-text');
-      const acctPillEl = document.getElementById('cloud-sync-account-pill');
-      const acctMeta = resolveActiveSyncAccountMetaLocal();
 
       if (indicatorEl) {
         indicatorEl.setAttribute('data-sync-phase', normalizedPhase);
@@ -3785,6 +3833,9 @@
         window.__liveSupabaseSession.user.email
       );
       const prof = (typeof state === 'object' && state && state.userProfile) ? state.userProfile : {};
+      if (!sessEmail && ((state && state.isExplicitLoggedOutGuest === true) || prof.explicitLoggedOut === true)) {
+        return { accountKey: 'guest_local', email: '', endpoint: '' };
+      }
       const isPlaceholderGuest = Boolean(prof.isGuest || (state && state.isGuestMode)) &&
         (prof.authProvider === 'guest_local' || !cleanEmailFn(prof.email));
       const profEmail = isPlaceholderGuest ? '' : cleanEmailFn(prof.email);
@@ -4099,6 +4150,10 @@
     function pushStateToCloud(pushReason, pushOpts) {
       sanitizeStoredCustomSyncUrlInline(state);
       const acctMeta = resolveActiveSyncAccountMetaLocal();
+      if (!acctMeta.endpoint || acctMeta.accountKey === 'guest_local') {
+        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        return Promise.resolve({ saved: false, guestLocalOnly: true });
+      }
       const url = sanitizeSyncUrlInline(acctMeta.endpoint);
       if (
         isDestructiveCloudPushDelayedLocal() &&
@@ -4555,6 +4610,10 @@
     function pullStateFromCloud(pullOptions) {
       sanitizeStoredCustomSyncUrlInline(state);
       const acctMeta = resolveActiveSyncAccountMetaLocal();
+      if (!acctMeta.endpoint || acctMeta.accountKey === 'guest_local') {
+        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        return Promise.resolve(false);
+      }
       const url = sanitizeSyncUrlInline(acctMeta.endpoint);
       if (isLoginMergeInProgress && !(pullOptions && pullOptions.manualForcePull === true)) {
         return Promise.resolve(false);
@@ -33203,8 +33262,14 @@
         }
       });
 
+      if (nextEmail && !(profileData && profileData.isGuest)) {
+        state.isGuestMode = false;
+        state.isExplicitLoggedOutGuest = false;
+      }
+
       state.userProfile = Object.assign({}, state.userProfile, profileData, {
         email: nextEmail,
+        explicitLoggedOut: false,
         signedInAt: new Date().toISOString()
       });
 
@@ -36071,6 +36136,12 @@
         const typedEmail = leadEmailInp ? leadEmailInp.value.trim().toLowerCase() : '';
 
         // Resolve real user profile name (never display "Google" or "Apple" as the username)
+        const isExplicitLoggedOut = Boolean(state.isExplicitLoggedOutGuest || (state.userProfile && state.userProfile.explicitLoggedOut));
+        if (isExplicitLoggedOut && (!typedEmail || !typedEmail.includes('@')) && !(window.supabaseClient && window.supabaseClient.auth && typeof window.supabaseClient.auth.signInWithOAuth === 'function')) {
+          showLeadAuthError(`Enter your ${providerLabel} email address below to sign in.`);
+          if (leadEmailInp) leadEmailInp.focus();
+          return;
+        }
         const existingProfiles = Object.values(state.accountsByEmail || {});
         const matchedOAuthAcct = existingProfiles.find(
           (acct) => acct && acct.profile && (
@@ -36361,7 +36432,8 @@
           authState = window.resolveHeaderAuthState({
             session: liveSession,
             localProfile: localProf,
-            isAuthLoading: isLoading
+            isAuthLoading: isLoading,
+            signedOutLabel: (state && state.isExplicitLoggedOutGuest === true) ? 'Log In' : undefined
           });
         } else {
           const sUser = liveSession && liveSession.user ? liveSession.user : null;
@@ -36375,7 +36447,11 @@
             !/^(guest|sign in|profile|anonymous)$/i.test(rawLocalName) &&
             localProf.authProvider !== 'guest_local'
           );
-          const effectiveIsLocalGuest = Boolean(localProf && localProf.isGuest && !isRealNamedLocalProf);
+          const isExplicitLoggedOut = Boolean(
+            (state && state.isExplicitLoggedOutGuest === true) ||
+            (localProf && localProf.explicitLoggedOut === true)
+          );
+          const effectiveIsLocalGuest = Boolean(isExplicitLoggedOut || (localProf && localProf.isGuest && !isRealNamedLocalProf));
           const mergedProf = {
             name: sMeta.given_name || sMeta.name || sMeta.full_name || (!effectiveIsLocalGuest ? rawLocalName : '') || '',
             email: (sUser && sUser.email) || (!effectiveIsLocalGuest ? rawLocalEmail : '') || '',
@@ -36387,12 +36463,13 @@
             : resolvedFull;
           const isAuthed = Boolean(
             (sUser && (sUser.id || sUser.email)) ||
-            (localProf && !effectiveIsLocalGuest && (rawLocalEmail || localProf.supabaseUserId || (resolved && resolved !== 'Sign In')))
+            (localProf && !effectiveIsLocalGuest && (rawLocalEmail || localProf.supabaseUserId || (resolved && resolved !== 'Sign In' && resolved !== 'Log In')))
           );
           const status = isAuthed ? 'authenticated' : (isLoading ? 'loading' : 'signed-out');
+          const signedOutText = isExplicitLoggedOut ? 'Log In' : 'Sign In';
           const displayName = isAuthed
             ? (resolved && resolved !== 'Sign In' ? resolved : 'Account')
-            : (isLoading ? 'Checking...' : 'Sign In');
+            : (isLoading ? 'Checking...' : signedOutText);
           authState = {
             status,
             isAuthenticated: isAuthed,
@@ -36446,7 +36523,7 @@
             iconEl.classList.toggle('hidden', Boolean((isAuthedStatus && avatarEl) || (isLoadingStatus && spinnerEl)));
           }
           if (closeEl) {
-            closeEl.classList.toggle('hidden', !isAuthedStatus);
+            closeEl.classList.remove('hidden');
           }
         }
         return authState;
@@ -36528,7 +36605,9 @@
                   state.userProfile.authProvider = (session.user.app_metadata && session.user.app_metadata.provider) || 'magic_link';
                   state.userProfile.oauthVerified = true;
                   state.userProfile.isGuest = false;
+                  state.userProfile.explicitLoggedOut = false;
                   state.isGuestMode = false;
+                  state.isExplicitLoggedOutGuest = false;
                   state.onboardingComplete = true;
                   state.userHasCompletedOnboarding = true;
                   state.hasCompletedFirstSetup = true;
@@ -37261,10 +37340,45 @@
         });
       }
 
+      function isUserCurrentlyAuthenticatedLocal() {
+        if (typeof window.isWorkspaceAuthenticated === 'function') {
+          return window.isWorkspaceAuthenticated(state, window.__liveSupabaseSession || null);
+        }
+        const sessUser = window.__liveSupabaseSession && window.__liveSupabaseSession.user;
+        if (sessUser && (sessUser.id || sessUser.email)) return true;
+        if (!state || state.isExplicitLoggedOutGuest === true) return false;
+        const p = state.userProfile || {};
+        if (p.explicitLoggedOut === true) return false;
+        const em = String(p.email || '').trim().toLowerCase();
+        const nm = String(p.name || '').trim();
+        if ((p.isGuest || state.isGuestMode) && (p.authProvider === 'guest_local' || !em || /^(|guest|sign in|log in)$/i.test(nm))) {
+          return false;
+        }
+        return Boolean(em);
+      }
+
       function syncSmartLoginFormUI(showNewAccountForm) {
         const prof = state.userProfile || {};
-        const hasRealProfile = !!(prof.name && prof.email);
+        const hasRealProfile = isUserCurrentlyAuthenticatedLocal();
         const shouldShowForm = Boolean(showNewAccountForm || !hasRealProfile);
+        const athleteHubTabsBar = document.getElementById('athlete-hub-tabs-bar');
+        const guestContinueLoginBtn = document.getElementById('continue-as-guest-login-btn');
+        const feedbackBannerEl = document.getElementById('logged-out-feedback-banner');
+
+        if (closeSmartLoginBtn) {
+          closeSmartLoginBtn.classList.remove('hidden');
+        }
+
+        // Hide authenticated 4-tab Athlete Hub bar (`Dashboard | Body & Photos | Gear | Account`) whenever logged out
+        if (athleteHubTabsBar) {
+          athleteHubTabsBar.classList.toggle('hidden', !hasRealProfile);
+        }
+        if (!hasRealProfile) {
+          if (profDashboardWrap) profDashboardWrap.classList.add('hidden');
+          if (profBodyPhotosWrap) profBodyPhotosWrap.classList.add('hidden');
+          if (profGearWrap) profGearWrap.classList.add('hidden');
+          if (profAccountWrap) profAccountWrap.classList.remove('hidden');
+        }
 
         if (activeAcctBox) {
           if (hasRealProfile && !shouldShowForm) {
@@ -37273,8 +37387,16 @@
             if (activeAcctEmailDisp) activeAcctEmailDisp.textContent = prof.email;
             if (activeAccountAvatar) activeAccountAvatar.textContent = (prof.name || 'A').trim().charAt(0).toUpperCase();
             if (continueActiveAcctBtn) continueActiveAcctBtn.textContent = `✓ Continue as ${prof.name}`;
+            if (feedbackBannerEl) {
+              feedbackBannerEl.textContent = '';
+              feedbackBannerEl.classList.add('hidden');
+            }
           } else {
             activeAcctBox.classList.add('hidden');
+            if (!hasRealProfile) {
+              if (activeAcctNameDisp) activeAcctNameDisp.textContent = '';
+              if (activeAcctEmailDisp) activeAcctEmailDisp.textContent = '';
+            }
           }
         }
         if (newAccountFormWrap) {
@@ -37285,11 +37407,14 @@
           }
         }
         if (cancelNewAcctBtn) {
-          if (hasRealProfile) cancelNewAcctBtn.classList.remove('hidden');
+          if (hasRealProfile && shouldShowForm) cancelNewAcctBtn.classList.remove('hidden');
           else cancelNewAcctBtn.classList.add('hidden');
         }
+        if (guestContinueLoginBtn) {
+          guestContinueLoginBtn.classList.toggle('hidden', Boolean(hasRealProfile));
+        }
         if (smartLoginBadge) {
-          smartLoginBadge.textContent = (hasRealProfile && !shouldShowForm) ? '● Account Active' : ' Account Access';
+          smartLoginBadge.textContent = (hasRealProfile && !shouldShowForm) ? '● Account Active' : 'Account Access';
         }
         if (smartLoginTitle) {
           smartLoginTitle.textContent = (hasRealProfile && !shouldShowForm) ? 'Account & Cloud Sync' : 'Log In or Sign Up';
@@ -37297,22 +37422,29 @@
         if (smartLoginSub) {
           smartLoginSub.textContent = (hasRealProfile && !shouldShowForm)
             ? 'Your workouts, PRs & Coach AI settings stay synced across sessions.'
-            : 'Sync your workouts, rest timer & progressive overload across devices.';
+            : 'Sign in to sync your workouts across devices, or continue in Local Guest Mode.';
         }
 
-        if (!shouldShowForm) {
+        if (!shouldShowForm && hasRealProfile) {
           if (leadNameInp) leadNameInp.value = prof.name || '';
           if (leadEmailInp) leadEmailInp.value = prof.email || '';
         }
-        const savedHtml = renderSavedAccountButtonsHtml();
+        const savedHtml = hasRealProfile ? renderSavedAccountButtonsHtml() : '';
         if (savedAcctsListEl) savedAcctsListEl.innerHTML = savedHtml;
         if (googleChooserSavedList) googleChooserSavedList.innerHTML = savedHtml;
-        attachSwitchAccountListeners();
-        if (hasRealProfile && prof.authProvider !== 'guest_local' && !/^(guest|sign in)$/i.test(String(prof.name || '').trim())) {
+        if (hasRealProfile) {
+          attachSwitchAccountListeners();
+        }
+        if (hasRealProfile && prof.authProvider !== 'guest_local' && !/^(guest|sign in|log in)$/i.test(String(prof.name || '').trim())) {
           state.isGuestMode = false;
+          state.isExplicitLoggedOutGuest = false;
           state.userProfile.isGuest = false;
+          state.userProfile.explicitLoggedOut = false;
         }
         if (typeof syncHeaderAuthButtonUI === 'function') syncHeaderAuthButtonUI();
+        if (!hasRealProfile && (state.isExplicitLoggedOutGuest || (state.userProfile && state.userProfile.explicitLoggedOut))) {
+          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        }
       }
       syncSmartLoginFormUI();
 
@@ -37448,8 +37580,19 @@
         });
       }
 
-      if (signOutNewAcctBtn) {
-        signOutNewAcctBtn.addEventListener('click', () => {
+      const addOrSwitchAcctBtn = document.getElementById('add-or-switch-account-btn');
+      const logoutConfirmModalEl = document.getElementById('logout-confirm-modal');
+      const logoutConfirmTitleEl = document.getElementById('logout-confirm-title');
+      const logoutConfirmBodyEl = document.getElementById('logout-confirm-body');
+      const logoutConfirmErrorEl = document.getElementById('logout-confirm-error');
+      const confirmLogoutBtn = document.getElementById('confirm-logout-btn');
+      const forceLogoutAnywayBtn = document.getElementById('force-logout-anyway-btn');
+      const cancelLogoutBtn = document.getElementById('cancel-logout-btn');
+      const continueAsGuestLoginBtn = document.getElementById('continue-as-guest-login-btn');
+      let latestLogoutPreCheck = null;
+
+      if (addOrSwitchAcctBtn) {
+        addOrSwitchAcctBtn.addEventListener('click', () => {
           if (state.userProfile && state.userProfile.email) {
             if (!state.accountsByEmail) state.accountsByEmail = {};
             state.accountsByEmail[state.userProfile.email.toLowerCase()] = {
@@ -37459,9 +37602,331 @@
           }
           if (leadNameInp) leadNameInp.value = '';
           if (leadEmailInp) leadEmailInp.value = '';
+          const pwdInp = document.getElementById('lead-password-input');
+          if (pwdInp) pwdInp.value = '';
+          if (pwlessEmailInp) pwlessEmailInp.value = '';
           setAuthTabMode('login');
           syncSmartLoginFormUI(true);
           if (leadEmailInp) leadEmailInp.focus();
+        });
+      }
+
+      function stopBackgroundSyncForLogoutLocal() {
+        clearTimeout(cloudSyncTimeout);
+        cloudSyncTimeout = null;
+        cancelDelayedDestructiveCloudPushLocal();
+        if (window.__gymRealtimeSyncManager) {
+          if (typeof window.__gymRealtimeSyncManager.cancelPendingPush === 'function') {
+            window.__gymRealtimeSyncManager.cancelPendingPush();
+          }
+          if (typeof window.__gymRealtimeSyncManager.unsubscribe === 'function') {
+            window.__gymRealtimeSyncManager.unsubscribe();
+          }
+        }
+        const eng = getAutoSupabaseSyncEngineLocal();
+        if (eng && typeof eng.cancelPendingBackgroundPush === 'function') {
+          eng.cancelPendingBackgroundPush();
+        }
+      }
+
+      async function flushPendingUpdatesBeforeLogoutLocal() {
+        const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+        if (!isOnlineNow) {
+          return { ok: false, error: 'You are currently offline. Reconnect to sync your queued sets, or tap Log Out Anyway.' };
+        }
+        try {
+          if (cloudSyncTimeout !== null) {
+            clearTimeout(cloudSyncTimeout);
+            cloudSyncTimeout = null;
+          }
+          if (typeof window.flushSyncOutboxToSupabase === 'function') {
+            const outboxRes = await window.flushSyncOutboxToSupabase({
+              resolveEndpoint: () => getActiveCloudEndpoint()
+            });
+            if (outboxRes && outboxRes.remainingCount > 0) {
+              return { ok: false, error: outboxRes.lastError || 'Some queued workout updates could not be synced.' };
+            }
+          }
+          if (typeof window.flushIndexedDbSyncOutbox === 'function') {
+            const idbRes = await window.flushIndexedDbSyncOutbox({
+              resolveEndpoint: () => getActiveCloudEndpoint()
+            });
+            if (idbRes && idbRes.remaining > 0) {
+              return { ok: false, error: 'Queued offline updates are still waiting to sync.' };
+            }
+          }
+          const pushRes = await pushStateToCloud('pre_logout_flush');
+          if (pushRes && pushRes.saved === false && !pushRes.guestLocalOnly) {
+            return { ok: false, error: pushRes.error || 'Could not sync latest changes to /api/state.' };
+          }
+          return { ok: true, error: null };
+        } catch (err) {
+          return { ok: false, error: err && err.message ? err.message : 'Sync failed before logout.' };
+        }
+      }
+
+      function applyPostLogoutUiResetLocal(feedbackMessage) {
+        if (leadNameInp) leadNameInp.value = '';
+        if (leadEmailInp) leadEmailInp.value = '';
+        if (pwlessEmailInp) pwlessEmailInp.value = '';
+        if (pwlessOtpInp) pwlessOtpInp.value = '';
+        const pwdInp = document.getElementById('lead-password-input');
+        if (pwdInp) pwdInp.value = '';
+        showLeadAuthError('');
+        setPasswordlessFeedback('', '');
+
+        setAuthTabMode('login');
+        syncSmartLoginFormUI(true);
+        if (typeof window.syncLoggedOutGuestModalAndHeaderDom === 'function') {
+          window.syncLoggedOutGuestModalAndHeaderDom({
+            doc: document,
+            isAuthenticated: false,
+            showLoginFormOverride: true
+          });
+        }
+        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+
+        const feedbackBannerEl = document.getElementById('logged-out-feedback-banner');
+        if (feedbackBannerEl && feedbackMessage) {
+          feedbackBannerEl.textContent = feedbackMessage;
+          feedbackBannerEl.classList.remove('hidden');
+        }
+
+        renderWorkoutView();
+        renderPullupView();
+        renderVeganView();
+        renderShoppingView();
+        if (feedbackMessage && typeof showToast === 'function') {
+          showToast(feedbackMessage);
+        }
+      }
+
+      async function openLogoutConfirmationModalLocal() {
+        if (!logoutConfirmModalEl) return;
+        const liveUser = window.__liveSupabaseSession && window.__liveSupabaseSession.user;
+        const liveMeta = (liveUser && liveUser.user_metadata) || {};
+        const hasPendingTimer = Boolean(cloudSyncTimeout !== null || isDestructiveCloudPushDelayedLocal());
+
+        if (typeof window.evaluatePreLogoutSyncStateAsync === 'function') {
+          latestLogoutPreCheck = await window.evaluatePreLogoutSyncStateAsync({
+            stateObj: state,
+            liveSessionEmail: liveUser && liveUser.email ? liveUser.email : null,
+            liveSessionName: liveMeta.given_name || liveMeta.name || liveMeta.full_name || null,
+            hasPendingDebouncedPush: hasPendingTimer
+          });
+        } else {
+          const prof = (state && state.userProfile) || {};
+          const uEmail = String((liveUser && liveUser.email) || prof.email || '').trim().toLowerCase();
+          const uName = String(liveMeta.given_name || liveMeta.name || prof.name || (uEmail ? uEmail.split('@')[0] : 'your account')).trim();
+          const queuedCount = getPendingSyncOutboxCountLocal() + (hasPendingTimer ? 1 : 0);
+          latestLogoutPreCheck = {
+            activeUserName: uName,
+            activeUserEmail: uEmail,
+            dialogTitle: `Log out of ${uName}?`,
+            dialogBody: queuedCount > 0
+              ? `You have ${queuedCount} unsynced workout ${queuedCount === 1 ? 'update' : 'updates'} queued on this device. Tap "Sync & Log Out" to save them to the cloud first.`
+              : 'Your data is safely synced to the cloud. You can sign back in anytime.',
+            hasQueuedUpdates: queuedCount > 0,
+            queuedUpdatesCount: queuedCount,
+            primaryButtonLabel: queuedCount > 0 ? 'Sync & Log Out' : 'Log Out'
+          };
+        }
+
+        if (logoutConfirmTitleEl) {
+          logoutConfirmTitleEl.textContent = latestLogoutPreCheck.dialogTitle;
+        }
+        if (logoutConfirmBodyEl) {
+          logoutConfirmBodyEl.textContent = latestLogoutPreCheck.dialogBody;
+        }
+        if (logoutConfirmErrorEl) {
+          logoutConfirmErrorEl.textContent = '';
+          logoutConfirmErrorEl.classList.add('hidden');
+        }
+        if (forceLogoutAnywayBtn) {
+          forceLogoutAnywayBtn.classList.add('hidden');
+        }
+        if (confirmLogoutBtn) {
+          confirmLogoutBtn.disabled = false;
+          confirmLogoutBtn.textContent = latestLogoutPreCheck.primaryButtonLabel;
+        }
+        logoutConfirmModalEl.classList.remove('hidden');
+      }
+
+      async function performConfirmedLogoutLocal(forceWithoutSync) {
+        if (!confirmLogoutBtn) return;
+        const origLabel = confirmLogoutBtn.textContent;
+        confirmLogoutBtn.disabled = true;
+        confirmLogoutBtn.textContent = latestLogoutPreCheck && latestLogoutPreCheck.hasQueuedUpdates && !forceWithoutSync
+          ? 'Syncing & Logging Out...'
+          : 'Logging Out...';
+
+        try {
+          const sbClient = typeof window.getSupabaseClient === 'function'
+            ? window.getSupabaseClient()
+            : (window.supabaseClient || null);
+          const liveUser = window.__liveSupabaseSession && window.__liveSupabaseSession.user;
+          const liveMeta = (liveUser && liveUser.user_metadata) || {};
+
+          if (typeof window.executeLogoutSessionTermination === 'function') {
+            const res = await window.executeLogoutSessionTermination({
+              stateObj: state,
+              liveSessionEmail: liveUser && liveUser.email ? liveUser.email : null,
+              liveSessionName: liveMeta.given_name || liveMeta.name || liveMeta.full_name || null,
+              storageKey: STORAGE_KEY,
+              attemptPreLogoutSync: true,
+              forceLogoutWithoutSync: Boolean(forceWithoutSync),
+              hasPendingDebouncedPush: Boolean(cloudSyncTimeout !== null),
+              flushQueuedUpdates: flushPendingUpdatesBeforeLogoutLocal,
+              stopBackgroundSync: stopBackgroundSyncForLogoutLocal,
+              supabaseClient: sbClient
+            });
+
+            if (!res.loggedOut && res.blockedByUnsyncedQueue) {
+              if (logoutConfirmErrorEl) {
+                logoutConfirmErrorEl.textContent = res.warningMessage || 'Could not sync queued updates before logging out.';
+                logoutConfirmErrorEl.classList.remove('hidden');
+              }
+              if (forceLogoutAnywayBtn) {
+                forceLogoutAnywayBtn.classList.remove('hidden');
+              }
+              return;
+            }
+
+            if (logoutConfirmModalEl) logoutConfirmModalEl.classList.add('hidden');
+            applyPostLogoutUiResetLocal(res.feedbackMessage);
+            return;
+          }
+
+          // Inline fallback if ES module bridge has not loaded yet
+          const prevEmail = String((state.userProfile && state.userProfile.email) || '').trim().toLowerCase();
+          if (latestLogoutPreCheck && latestLogoutPreCheck.hasQueuedUpdates && !forceWithoutSync) {
+            const flushRes = await flushPendingUpdatesBeforeLogoutLocal();
+            if (!flushRes.ok) {
+              if (logoutConfirmErrorEl) {
+                logoutConfirmErrorEl.textContent = flushRes.error || 'Could not sync queued updates before logging out.';
+                logoutConfirmErrorEl.classList.remove('hidden');
+              }
+              if (forceLogoutAnywayBtn) forceLogoutAnywayBtn.classList.remove('hidden');
+              return;
+            }
+          }
+          stopBackgroundSyncForLogoutLocal();
+          if (sbClient && sbClient.auth && typeof sbClient.auth.signOut === 'function') {
+            await sbClient.auth.signOut().catch(() => {});
+          }
+          window.__liveSupabaseSession = null;
+          window.__isAuthLoading = false;
+          clearLocalCookiesFallback();
+          try { sessionStorage.clear(); } catch (_e) {}
+          try {
+            localStorage.removeItem('sync_outbox');
+            localStorage.removeItem('budget_gym_offline_sync_queue_v1');
+          } catch (_e) {}
+          state = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_STATE)), {
+            isGuestMode: true,
+            isExplicitLoggedOutGuest: true,
+            onboardingComplete: true,
+            userHasCompletedOnboarding: true,
+            hasCompletedFirstSetup: true,
+            francoisWeek1RestoredV2: true,
+            currentWeek: 1,
+            selectedWeek: 1,
+            maxUnlockedWeek: 1,
+            selectedDayIndex: 0,
+            completedWeeks: {},
+            workoutLogs: {},
+            pullupLogs: {},
+            cardioLogs: {},
+            warmupLogs: {},
+            checkedMeals: {},
+            checkedMealIngredients: {},
+            checkedGroceries: {},
+            fuelLogs: {},
+            sideSaladsByDay: {},
+            accountsByEmail: {},
+            capturedLeads: [],
+            bodyWeightLogs: [],
+            progressPhotos: [],
+            shoeTracker: null,
+            userProfile: {
+              name: '',
+              email: '',
+              phone: '',
+              authProvider: 'guest_local',
+              isGuest: true,
+              explicitLoggedOut: true,
+              signedInAt: null
+            }
+          });
+          saveState(true);
+          if (logoutConfirmModalEl) logoutConfirmModalEl.classList.add('hidden');
+          applyPostLogoutUiResetLocal(`Signed out of ${prevEmail || 'your account'}`);
+        } finally {
+          confirmLogoutBtn.disabled = false;
+          confirmLogoutBtn.textContent = origLabel;
+        }
+      }
+
+      if (signOutNewAcctBtn) {
+        signOutNewAcctBtn.addEventListener('click', () => {
+          void openLogoutConfirmationModalLocal();
+        });
+      }
+      if (cancelLogoutBtn && logoutConfirmModalEl) {
+        cancelLogoutBtn.addEventListener('click', () => {
+          logoutConfirmModalEl.classList.add('hidden');
+        });
+      }
+      if (logoutConfirmModalEl) {
+        logoutConfirmModalEl.addEventListener('click', (e) => {
+          if (e.target === logoutConfirmModalEl) {
+            logoutConfirmModalEl.classList.add('hidden');
+          }
+        });
+      }
+      if (confirmLogoutBtn) {
+        confirmLogoutBtn.addEventListener('click', () => {
+          void performConfirmedLogoutLocal(false);
+        });
+      }
+      if (forceLogoutAnywayBtn) {
+        forceLogoutAnywayBtn.addEventListener('click', () => {
+          void performConfirmedLogoutLocal(true);
+        });
+      }
+
+      function dismissLoginModalIntoCleanGuestIfLoggedOut() {
+        if (smartLoginModal) smartLoginModal.classList.add('hidden');
+        if (!isUserCurrentlyAuthenticatedLocal()) {
+          state.isGuestMode = true;
+          state.isExplicitLoggedOutGuest = true;
+          if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = {};
+          state.userProfile.name = '';
+          state.userProfile.email = '';
+          state.userProfile.isGuest = true;
+          state.userProfile.authProvider = 'guest_local';
+          state.userProfile.explicitLoggedOut = true;
+          saveState(true);
+          if (typeof window.syncLoggedOutGuestModalAndHeaderDom === 'function') {
+            window.syncLoggedOutGuestModalAndHeaderDom({
+              doc: document,
+              isAuthenticated: false
+            });
+          } else {
+            syncHeaderAuthButtonUI(null, false);
+            updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+          }
+          renderWorkoutView();
+          renderPullupView();
+          renderVeganView();
+          renderShoppingView();
+        }
+      }
+
+      if (continueAsGuestLoginBtn) {
+        continueAsGuestLoginBtn.addEventListener('click', () => {
+          dismissLoginModalIntoCleanGuestIfLoggedOut();
+          showToast('Continuing in Local Guest Mode.');
         });
       }
 
@@ -38344,7 +38809,7 @@
               <div class="flex items-center justify-between gap-2">
                 <div>
                   <span class="text-[0.625rem] font-extrabold uppercase tracking-wider text-sky-400">Biometric Athlete Profile</span>
-                  <div class="text-xs font-extrabold text-white mt-0.5">${p.name || 'François'} • ${formatHeightDisplayLocal(heightCm, heightUnit)}</div>
+                  <div class="text-xs font-extrabold text-white mt-0.5">${p.name || 'Guest Athlete'} • ${formatHeightDisplayLocal(heightCm, heightUnit)}</div>
                 </div>
                 <div class="flex items-center gap-2">
                   <button type="button" id="bio-height-unit-toggle-btn" aria-label="Toggle height display unit" class="min-h-[44px] min-w-[48px] px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-extrabold text-sky-300 transition">
@@ -38667,6 +39132,18 @@
       }
 
       function switchProfileModalSection(sec) {
+        const isAuthedNow = isUserCurrentlyAuthenticatedLocal();
+        const athleteHubTabsBar = document.getElementById('athlete-hub-tabs-bar');
+        if (!isAuthedNow) {
+          if (athleteHubTabsBar) athleteHubTabsBar.classList.add('hidden');
+          if (profDashboardWrap) profDashboardWrap.classList.add('hidden');
+          if (profBodyPhotosWrap) profBodyPhotosWrap.classList.add('hidden');
+          if (profGearWrap) profGearWrap.classList.add('hidden');
+          if (profAccountWrap) profAccountWrap.classList.remove('hidden');
+          syncSmartLoginFormUI(true);
+          return;
+        }
+        if (athleteHubTabsBar) athleteHubTabsBar.classList.remove('hidden');
         const activeSec = (sec === 'dashboard' || sec === 'body_photos' || sec === 'gear' || sec === 'account') ? sec : 'dashboard';
         if (profDashboardWrap) profDashboardWrap.classList.toggle('hidden', activeSec !== 'dashboard');
         if (profBodyPhotosWrap) profBodyPhotosWrap.classList.toggle('hidden', activeSec !== 'body_photos');
@@ -38677,7 +39154,7 @@
         if (activeSec === 'body_photos') renderBodyAndPhotosTab();
         if (activeSec === 'gear') renderShoeTrackerUI();
 
-        const profName = (state.userProfile && state.userProfile.name) || 'François';
+        const profName = (state.userProfile && state.userProfile.name) || 'Athlete';
         if (smartLoginBadge && activeSec !== 'account') {
           smartLoginBadge.textContent = '● 4-Tab Athlete Hub';
         }
@@ -38732,11 +39209,17 @@
 
       if (openSmartLoginBtn && smartLoginModal) {
         openSmartLoginBtn.addEventListener('click', () => {
-          window.openProfileModalTab('dashboard');
+          if (!isUserCurrentlyAuthenticatedLocal()) {
+            window.openProfileModalTab('account');
+          } else {
+            window.openProfileModalTab('dashboard');
+          }
         });
       }
       if (closeSmartLoginBtn && smartLoginModal) {
-        closeSmartLoginBtn.addEventListener('click', () => smartLoginModal.classList.add('hidden'));
+        closeSmartLoginBtn.addEventListener('click', () => {
+          dismissLoginModalIntoCleanGuestIfLoggedOut();
+        });
       }
 
       document.querySelectorAll('.lead-goal-btn').forEach(btn => {
@@ -39489,14 +39972,17 @@
       } else if (!hasSavedCloudAccount && !hasRealEmailProfile) {
         state.isGuestMode = true;
         state.userProfile = {
-          name: 'Guest',
+          name: state.isExplicitLoggedOutGuest ? '' : 'Guest',
           email: '',
           isGuest: true,
+          explicitLoggedOut: Boolean(state.isExplicitLoggedOutGuest),
           authProvider: 'guest_local'
         };
       }
       if (!state.isGuestMode) {
         claimAllPreviousLocalAndCloudDataIntoProfile({ isStartupInit: true });
+      } else if (state.isExplicitLoggedOutGuest) {
+        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
       }
       if (typeof updateHeaderProfileUI === 'function') {
         updateHeaderProfileUI();
@@ -40424,6 +40910,37 @@
     </div>
   </div>
 
+      <!-- MODAL 4H: Logout Confirmation & Pre-Logout Sync Guard Modal -->
+      <div id="logout-confirm-modal" data-testid="logout-confirm-modal" class="hidden fixed inset-0 z-[89] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title" aria-describedby="logout-confirm-body">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+          <div class="space-y-2">
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/50 text-[0.625rem] font-extrabold uppercase tracking-wider text-sky-200">
+              Sign Out
+            </span>
+            <h3 id="logout-confirm-title" class="text-base font-extrabold text-white leading-snug">
+              Log out of your account?
+            </h3>
+            <p id="logout-confirm-body" class="text-xs text-slate-200 leading-relaxed">
+              Your data is safely synced to the cloud. You can sign back in anytime.
+            </p>
+            <p id="logout-confirm-error" role="alert" aria-live="assertive" class="hidden rounded-lg border border-amber-400/60 bg-amber-950/80 px-2.5 py-2 text-xs font-bold text-amber-100 leading-snug"></p>
+          </div>
+          <div class="space-y-2">
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" id="cancel-logout-btn" class="min-h-[48px] py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-extrabold transition">
+                Cancel
+              </button>
+              <button type="button" id="confirm-logout-btn" class="min-h-[48px] py-2.5 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-extrabold transition">
+                Log Out
+              </button>
+            </div>
+            <button type="button" id="force-logout-anyway-btn" class="hidden w-full min-h-[44px] py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-100 text-xs font-extrabold transition">
+              Log Out Anyway (Unsynced Sets Will Clear Locally)
+            </button>
+          </div>
+        </div>
+      </div>
+
   <!-- MODAL 4C: Task 1 — Account Verification Modal ("Is this the correct account?" + "Switch Account") -->
   <div id="account-verification-modal" class="hidden fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="account-verification-title">
     <div class="bg-slate-900 border border-sky-400/55 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
@@ -40841,7 +41358,7 @@
       </div>
 
       <!-- Fixed 4-Tab Athlete Hub Navigation: [1. Dashboard] | [2. Body & Photos] | [3. Gear & Shoes] | [4. Account & Sync] -->
-      <div class="shrink-0 px-4 pt-2 pb-1.5 border-b border-slate-800/70">
+      <div id="athlete-hub-tabs-bar" class="shrink-0 px-4 pt-2 pb-1.5 border-b border-slate-800/70">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800">
           <button type="button" id="profile-section-dashboard-btn" class="min-h-[44px] py-2 px-2 rounded-lg text-xs font-extrabold bg-sky-400 text-slate-950 flex items-center justify-center gap-1 transition">
              1. Dashboard
@@ -40891,18 +41408,31 @@
 
             <div id="saved-accounts-switcher-list" class="space-y-1 pt-0.5"></div>
 
+            <!-- Standard Account Session Actions (Separated from Destructive Reset / Delete) -->
             <div class="pt-2 border-t border-slate-800/80 space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <button type="button" id="sign-out-new-account-btn" class="flex-1 min-h-[44px] py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-bold transition">
-                  Switch Account / Log Out
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" id="sign-out-new-account-btn" data-testid="logout-account-btn" class="min-h-[44px] py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-extrabold transition">
+                  Log Out
                 </button>
+                <button type="button" id="add-or-switch-account-btn" data-testid="add-or-switch-account-btn" class="min-h-[44px] py-2 px-3 rounded-lg bg-sky-950/70 hover:bg-sky-900/80 border border-sky-400/50 text-sky-100 text-xs font-bold transition">
+                  Add / Switch Account
+                </button>
+              </div>
+            </div>
+
+            <!-- Visually Separated Destructive Actions -->
+            <div class="pt-2.5 mt-1 border-t border-rose-500/25 space-y-2">
+              <div class="text-[0.625rem] font-extrabold uppercase tracking-wider text-rose-300">
+                Reset or Delete Data
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button type="button" id="open-fresh-start-confirm-btn" class="min-h-[44px] py-2 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-bold transition">
                   ↺ Fresh Start Reset
                 </button>
+                <button type="button" id="delete-account-data-btn" class="min-h-[44px] py-2 px-3 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/70 text-rose-100 text-xs font-extrabold transition" title="Permanently delete your account">
+                  Delete Account
+                </button>
               </div>
-              <button type="button" id="delete-account-data-btn" class="w-full min-h-[44px] py-2 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/70 text-rose-100 text-xs font-extrabold transition" title="Permanently delete your account">
-                Delete Account
-              </button>
             </div>
 
             <!-- Confirmation Prompt for Destructive Fresh Start Reset (Error Prevention Heuristic) -->
@@ -40922,6 +41452,7 @@
 
           <!-- VIEW 2: Compact General App Store Log In / Sign Up Screen -->
           <div id="new-account-form-wrap" data-auth-form="true" class="hidden space-y-2">
+            <p id="logged-out-feedback-banner" role="status" aria-live="polite" class="hidden rounded-lg border border-sky-400/50 bg-sky-950/85 px-2.5 py-2 text-xs font-bold text-sky-100 leading-snug"></p>
             <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800">
               <button type="button" id="auth-tab-login-btn" class="min-h-[44px] py-1.5 rounded-lg text-xs font-extrabold bg-green-700 text-white transition">
                 Log In
@@ -41013,6 +41544,10 @@
 
             <button type="button" id="submit-smart-login-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl border border-green-500 bg-green-700 hover:bg-green-800 text-white font-extrabold text-xs shadow transition">
               Log In →
+            </button>
+
+            <button type="button" id="continue-as-guest-login-btn" data-testid="continue-as-guest-login-btn" class="hidden w-full min-h-[44px] py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-bold transition">
+              Continue as Guest
             </button>
 
             <button type="button" id="cancel-new-account-btn" class="min-h-[44px] w-full py-2 text-xs font-bold text-slate-200 hover:text-white transition">

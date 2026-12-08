@@ -622,6 +622,18 @@ import {
   validateCustomSyncUrlInput
 } from './utils/cloudDatabaseSync';
 import {
+  LOGGED_OUT_HEADER_BUTTON_LABEL,
+  LOGGED_OUT_SYNC_ACCOUNT_PILL,
+  LOGGED_OUT_SYNC_STATUS_LABEL,
+  SYNCED_LOGOUT_CONFIRM_BODY,
+  buildCleanLoggedOutGuestState,
+  evaluatePreLogoutSyncState,
+  evaluatePreLogoutSyncStateAsync,
+  executeLogoutSessionTermination,
+  isWorkspaceAuthenticated,
+  syncLoggedOutGuestModalAndHeaderDom
+} from './utils/logoutFlow';
+import {
   MAX_EXPIRED_TIMER_ALERT_WINDOW_MS,
   ONE_RM_PR_DEFAULT_LIFTS,
   RIR_FEEDBACK_OPTIONS,
@@ -2037,6 +2049,16 @@ declare global {
     prepareCloudSyncJsonPayload?: typeof prepareCloudSyncJsonPayload;
     resolveTimestampedCloudConflict?: typeof resolveTimestampedCloudConflict;
     createCloudStateSyncClient?: typeof createCloudStateSyncClient;
+    LOGGED_OUT_HEADER_BUTTON_LABEL?: typeof LOGGED_OUT_HEADER_BUTTON_LABEL;
+    LOGGED_OUT_SYNC_STATUS_LABEL?: typeof LOGGED_OUT_SYNC_STATUS_LABEL;
+    LOGGED_OUT_SYNC_ACCOUNT_PILL?: typeof LOGGED_OUT_SYNC_ACCOUNT_PILL;
+    SYNCED_LOGOUT_CONFIRM_BODY?: typeof SYNCED_LOGOUT_CONFIRM_BODY;
+    isWorkspaceAuthenticated?: typeof isWorkspaceAuthenticated;
+    evaluatePreLogoutSyncState?: typeof evaluatePreLogoutSyncState;
+    evaluatePreLogoutSyncStateAsync?: typeof evaluatePreLogoutSyncStateAsync;
+    buildCleanLoggedOutGuestState?: typeof buildCleanLoggedOutGuestState;
+    executeLogoutSessionTermination?: typeof executeLogoutSessionTermination;
+    syncLoggedOutGuestModalAndHeaderDom?: typeof syncLoggedOutGuestModalAndHeaderDom;
   }
 }
 
@@ -2618,5 +2640,15 @@ if (typeof window !== 'undefined') {
   window.prepareCloudSyncJsonPayload = prepareCloudSyncJsonPayload;
   window.resolveTimestampedCloudConflict = resolveTimestampedCloudConflict;
   window.createCloudStateSyncClient = createCloudStateSyncClient;
+  window.LOGGED_OUT_HEADER_BUTTON_LABEL = LOGGED_OUT_HEADER_BUTTON_LABEL;
+  window.LOGGED_OUT_SYNC_STATUS_LABEL = LOGGED_OUT_SYNC_STATUS_LABEL;
+  window.LOGGED_OUT_SYNC_ACCOUNT_PILL = LOGGED_OUT_SYNC_ACCOUNT_PILL;
+  window.SYNCED_LOGOUT_CONFIRM_BODY = SYNCED_LOGOUT_CONFIRM_BODY;
+  window.isWorkspaceAuthenticated = isWorkspaceAuthenticated;
+  window.evaluatePreLogoutSyncState = evaluatePreLogoutSyncState;
+  window.evaluatePreLogoutSyncStateAsync = evaluatePreLogoutSyncStateAsync;
+  window.buildCleanLoggedOutGuestState = buildCleanLoggedOutGuestState;
+  window.executeLogoutSessionTermination = executeLogoutSessionTermination;
+  window.syncLoggedOutGuestModalAndHeaderDom = syncLoggedOutGuestModalAndHeaderDom;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

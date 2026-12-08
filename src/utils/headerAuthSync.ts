@@ -30,6 +30,7 @@ export interface LocalUserProfileLike {
   authProvider?: string | null;
   supabaseUserId?: string | null;
   isGuest?: boolean | null;
+  explicitLoggedOut?: boolean | null;
   signedInAt?: string | null;
 }
 
@@ -85,6 +86,7 @@ export interface HeaderAuthSubscriptionHandle {
 const GENERIC_PLACEHOLDER_NAMES = new Set([
   '',
   'sign in',
+  'log in',
   'profile',
   'google',
   'apple',
@@ -130,6 +132,7 @@ export interface ResolveHeaderAuthOptions {
   session?: SupabaseSessionLike | null;
   localProfile?: LocalUserProfileLike | null;
   isAuthLoading?: boolean;
+  signedOutLabel?: string;
 }
 
 /**
@@ -165,8 +168,9 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
   // Treat as guest only when explicitly flagged as guest AND lacking a real named account
   // (prevents a stale `isGuest: true` flag from hiding a real hydrated account like François).
   const isLocalGuest = Boolean(
-    localProfile?.isGuest &&
-      (!rawLocalEmail || !hasRealRawLocalName || rawLocalProvider === 'guest_local')
+    localProfile?.explicitLoggedOut ||
+      (localProfile?.isGuest &&
+        (!rawLocalEmail || !hasRealRawLocalName || rawLocalProvider === 'guest_local'))
   );
   const localEmail = isLocalGuest ? '' : rawLocalEmail;
   const localName = isLocalGuest ? '' : rawLocalName;
@@ -207,18 +211,24 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
       };
     }
 
+    const signedOutText =
+      options.signedOutLabel ||
+      (localProfile?.explicitLoggedOut ? 'Log In' : 'Sign In');
+    const signedOutAria =
+      signedOutText === 'Log In' ? 'Log in to your account' : 'Sign in to your account';
+
     return {
       status: 'signed-out',
       isAuthenticated: false,
       isAuthLoading: false,
-      displayName: 'Sign In',
-      buttonDisplayLabel: 'Sign In',
+      displayName: signedOutText,
+      buttonDisplayLabel: signedOutText,
       avatarInitial: 'U',
       avatarUrl: null,
       email: null,
       userId: null,
       authSource: 'signed_out',
-      ariaLabel: 'Sign in to your account'
+      ariaLabel: signedOutAria
     };
   }
 
@@ -447,11 +457,7 @@ export function syncDomHeaderAuthButton(
   }
 
   if (closeLoginBtnEl) {
-    if (isAuthed) {
-      closeLoginBtnEl.classList.remove('hidden');
-    } else {
-      closeLoginBtnEl.classList.add('hidden');
-    }
+    closeLoginBtnEl.classList.remove('hidden');
   }
 
   return Boolean(btnEl || labelEl);

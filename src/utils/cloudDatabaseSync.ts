@@ -542,6 +542,18 @@ export function resolveSyncAccountEndpoint(options: {
 
   const sessionEmail = normalizeSyncEmail(options.liveSession?.user?.email);
   const profileObj = st.userProfile && typeof st.userProfile === 'object' ? st.userProfile : {};
+  const isExplicitLoggedOutGuest =
+    !sessionEmail &&
+    Boolean(st.isExplicitLoggedOutGuest === true || profileObj.explicitLoggedOut === true);
+
+  if (isExplicitLoggedOutGuest) {
+    return {
+      accountKey: 'guest_local',
+      email: '',
+      endpoint: '',
+      clearedInvalidCustomUrl: sanitizedCustom.wasInvalid
+    };
+  }
   const isExplicitPlaceholderGuest =
     Boolean(profileObj.isGuest || st.isGuestMode) &&
     (profileObj.authProvider === 'guest_local' || !normalizeSyncEmail(profileObj.email));
