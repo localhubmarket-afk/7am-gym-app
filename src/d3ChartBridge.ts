@@ -608,6 +608,7 @@ import {
   canParseUrlWithFallback,
   createCloudStateSyncClient,
   formatConciseSyncErrorText,
+  isPlaceholderIdentityEmail,
   isTransientRetryableSyncFailure,
   isValidSyncUrl,
   nextMonotonicUpdatedAtIso,
@@ -615,6 +616,7 @@ import {
   prepareCloudSyncJsonPayload,
   resolveSyncAccountEndpoint,
   resolveTimestampedCloudConflict,
+  sanitizeLegacyPlaceholderState,
   sanitizeStateSyncUrlFields,
   sanitizeStoredCustomSyncUrl,
   sanitizeSyncUrl,
@@ -1716,6 +1718,8 @@ declare global {
     getSupabaseClient?: typeof getSupabaseClient;
     isSupabaseRealtimeConfigured?: typeof isSupabaseRealtimeConfigured;
     resolveGymStateRecordId?: typeof resolveGymStateRecordId;
+    isPlaceholderIdentityEmail?: typeof isPlaceholderIdentityEmail;
+    sanitizeLegacyPlaceholderState?: typeof sanitizeLegacyPlaceholderState;
     AUTO_SYNC_DEBOUNCE_MS?: number;
     AUTO_SYNC_STORAGE_KEY?: string;
     AUTO_SYNC_TOGGLE_LABEL?: string;
@@ -2240,6 +2244,8 @@ if (typeof window !== 'undefined') {
   window.getSupabaseClient = getSupabaseClient;
   window.isSupabaseRealtimeConfigured = isSupabaseRealtimeConfigured;
   window.resolveGymStateRecordId = resolveGymStateRecordId;
+  window.isPlaceholderIdentityEmail = isPlaceholderIdentityEmail;
+  window.sanitizeLegacyPlaceholderState = sanitizeLegacyPlaceholderState;
   window.AUTO_SYNC_DEBOUNCE_MS = AUTO_SYNC_DEBOUNCE_MS;
   window.AUTO_SYNC_STORAGE_KEY = AUTO_SYNC_STORAGE_KEY;
   window.AUTO_SYNC_TOGGLE_LABEL = AUTO_SYNC_TOGGLE_LABEL;

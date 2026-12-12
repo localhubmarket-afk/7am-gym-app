@@ -8,6 +8,10 @@ import {
   type GymStateTimestamped
 } from './workoutSyncEngine';
 import {
+  GUEST_LOCAL_ACCOUNT_KEY,
+  isPlaceholderIdentityEmail,
+  normalizeSyncEmail,
+  sanitizeLegacyPlaceholderState,
   sanitizeStateSyncUrlFields,
   sanitizeStoredCustomSyncUrl,
   sanitizeSyncUrl
@@ -244,8 +248,9 @@ export function validateGymStateBackupSchema<T extends GymStateTimestamped = Gym
   delete sanitized.schemaVersion;
   delete sanitized.exportedAt;
 
-  // Self-heal any corrupted custom sync URL (e.g., pasted Google Apps Script code) inside imported backups
+  // Self-heal any corrupted custom sync URL or legacy placeholder identity inside imported backups
   sanitizeStateSyncUrlFields(sanitized);
+  sanitizeLegacyPlaceholderState(sanitized);
 
   const sourceEmail =
     isPlainObject(sanitized.userProfile) &&
@@ -286,7 +291,19 @@ export async function resolveAuthenticatedGymStateIds(options: {
   const orderedIds: string[] = [];
   const pushUnique = (raw: string | null | undefined) => {
     const clean = String(raw || '').trim();
-    if (clean && !orderedIds.includes(clean)) {
+    if (!clean) return;
+    const lower = clean.toLowerCase();
+    if (
+      lower === 'default' ||
+      lower === GUEST_LOCAL_ACCOUNT_KEY ||
+      lower === 'guest' ||
+      lower === 'anonymous' ||
+      isPlaceholderIdentityEmail(lower) ||
+      (lower.startsWith('user_') && isPlaceholderIdentityEmail(lower.slice(5)))
+    ) {
+      return;
+    }
+    if (!orderedIds.includes(clean)) {
       orderedIds.push(clean);
     }
   };
@@ -298,12 +315,13 @@ export async function resolveAuthenticatedGymStateIds(options: {
     try {
       const authRes = await client.auth.getUser();
       const authUser = authRes?.data?.user;
-      if (authUser?.id) {
+      const authEmailNorm = normalizeSyncEmail(authUser?.email);
+      if (authUser?.id && (!authUser?.email || authEmailNorm)) {
         authUserId = String(authUser.id).trim();
         pushUnique(authUserId);
       }
-      if (authUser?.email) {
-        pushUnique(resolveGymStateRecordId(authUser.email));
+      if (authEmailNorm) {
+        pushUnique(resolveGymStateRecordId(authEmailNorm));
       }
     } catch {
       // Ignore auth lookup failures when operating with email-based row IDs
@@ -317,15 +335,15 @@ export async function resolveAuthenticatedGymStateIds(options: {
     pushUnique(options.recordId);
   }
   if (options.userEmail) {
-    pushUnique(resolveGymStateRecordId(options.userEmail));
-  }
-  if (orderedIds.length === 0) {
-    pushUnique('default');
+    const emailNorm = normalizeSyncEmail(options.userEmail);
+    if (emailNorm) {
+      pushUnique(resolveGymStateRecordId(emailNorm));
+    }
   }
 
   return {
     candidateIds: orderedIds,
-    primaryId: orderedIds[0],
+    primaryId: orderedIds[0] || '',
     authUserId
   };
 }
@@ -368,6 +386,18 @@ export async function forcePullGymStateFromCloud<T extends GymStateTimestamped =
     recordId: options.recordId,
     supabaseClient: client
   });
+
+  if (candidateIds.length === 0 || !primaryId) {
+    return {
+      ok: false,
+      source: 'none',
+      recordId: null,
+      state: null,
+      lastUpdated: null,
+      toastMessage: 'Local Guest Mode: sign in to sync across devices.',
+      errorMessage: 'Sign in required for cloud sync.'
+    };
+  }
 
   let fetchedPayload: Record<string, any> | null = null;
   let fetchedTimestampIso: string | null = null;

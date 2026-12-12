@@ -116,84 +116,267 @@
 
       var PLACEHOLDER_EMAIL_RE = /@7amgym\.app$/i;
       var STATE_STORAGE_KEYS = ['bws_vegan_7am_app_v1', 'bws_5day_gym_state_v1'];
+      var CONFLICT_SNAPSHOT_KEY = 'budget_gym_conflict_backup_snapshot_v1';
+      var PASSKEY_REGISTRY_KEY = 'budget_gym_passkeys_v1';
+
+      function isPlaceholderEmail(v) {
+        return PLACEHOLDER_EMAIL_RE.test(String(v || '').trim());
+      }
+
+      function scrubPlaceholderFromStateObject(obj) {
+        if (!isPlainObject(obj)) return false;
+        var mutated = false;
+        if (isPlainObject(obj.userProfile) && isPlaceholderEmail(obj.userProfile.email)) {
+          obj.userProfile = { name: '', email: '', isGuest: true, authProvider: 'guest_local' };
+          obj.isGuestMode = true;
+          mutated = true;
+        }
+        if (isPlainObject(obj.accountsByEmail)) {
+          Object.keys(obj.accountsByEmail).forEach(function (acctKey) {
+            var acct = obj.accountsByEmail[acctKey];
+            if (isPlaceholderEmail(acctKey) || (isPlainObject(acct) && isPlainObject(acct.profile) && isPlaceholderEmail(acct.profile.email))) {
+              delete obj.accountsByEmail[acctKey];
+              mutated = true;
+            } else if (isPlainObject(acct) && isPlainObject(acct.snapshot)) {
+              if (scrubPlaceholderFromStateObject(acct.snapshot)) mutated = true;
+            }
+          });
+        }
+        if (Array.isArray(obj.capturedLeads)) {
+          var keptLeads = obj.capturedLeads.filter(function (lead) { return !(lead && isPlaceholderEmail(lead.email)); });
+          if (keptLeads.length !== obj.capturedLeads.length) {
+            obj.capturedLeads = keptLeads;
+            mutated = true;
+          }
+        }
+        if (isPlainObject(obj.undoBackup) && scrubPlaceholderFromStateObject(obj.undoBackup)) {
+          mutated = true;
+        }
+        if (isPlainObject(obj.fullStateUndoBackup) && scrubPlaceholderFromStateObject(obj.fullStateUndoBackup)) {
+          mutated = true;
+        }
+        return mutated;
+      }
 
       // Clears the legacy hardcoded demo/owner placeholder identity (any `*@7amgym.app` address) from any device that cached it as
       // an active or saved local account. Workout logs and every other valid state field are preserved untouched.
       function sanitizeLegacyPlaceholderIdentity() {
         var store = getStore('localStorage');
-        if (!store) return;
-        var keys = [];
-        try {
-          for (var i = 0; i < store.length; i++) keys.push(store.key(i));
-        } catch (_e) {}
-        function isPlaceholderEmail(v) { return PLACEHOLDER_EMAIL_RE.test(String(v || '').trim()); }
-        STATE_STORAGE_KEYS.forEach(function (key) {
-          var raw;
-          try { raw = store.getItem(key); } catch (_e) { return; }
-          if (!raw) return;
-          var parsed;
-          try { parsed = JSON.parse(raw); } catch (_e) { return; }
-          if (!isPlainObject(parsed)) return;
-          var changed = false;
-          if (isPlainObject(parsed.userProfile) && isPlaceholderEmail(parsed.userProfile.email)) {
-            parsed.userProfile = { name: '', email: '', isGuest: true, authProvider: 'guest_local' };
-            parsed.isGuestMode = true;
-            changed = true;
-          }
-          if (isPlainObject(parsed.accountsByEmail)) {
-            Object.keys(parsed.accountsByEmail).forEach(function (acctKey) {
-              var acct = parsed.accountsByEmail[acctKey];
-              if (isPlaceholderEmail(acctKey) || (isPlainObject(acct) && isPlainObject(acct.profile) && isPlaceholderEmail(acct.profile.email))) {
-                delete parsed.accountsByEmail[acctKey];
-                changed = true;
-              }
-            });
-          }
-          if (Array.isArray(parsed.capturedLeads)) {
-            var keptLeads = parsed.capturedLeads.filter(function (lead) { return !(lead && isPlaceholderEmail(lead.email)); });
-            if (keptLeads.length !== parsed.capturedLeads.length) {
-              parsed.capturedLeads = keptLeads;
-              changed = true;
-            }
-          }
-          if (changed) {
-            try {
-              store.setItem(key, JSON.stringify(parsed));
-              result.clearedPlaceholderIdentityKeys.push(key);
-            } catch (_e) {}
-          }
-        });
-        ARRAY_KEYS.forEach(function (key) {
-          var raw;
-          try { raw = store.getItem(key); } catch (_e) { return; }
-          if (!raw) return;
+        if (store) {
+          var keys = [];
           try {
-            var list = JSON.parse(raw);
-            if (!Array.isArray(list)) return;
-            var kept = list.filter(function (item) {
-              var endpoint = item && typeof item.endpoint === 'string' ? item.endpoint : '';
-              return !(/account_key=default(?:&|$)/i.test(endpoint) || /(?:@|%40)7amgym\.app/i.test(endpoint));
-            });
-            if (kept.length !== list.length) {
-              if (kept.length) store.setItem(key, JSON.stringify(kept)); else store.removeItem(key);
-              result.clearedPlaceholderIdentityKeys.push(key);
+            for (var i = 0; i < store.length; i++) keys.push(store.key(i));
+          } catch (_e) {}
+
+          STATE_STORAGE_KEYS.forEach(function (key) {
+            var raw;
+            try { raw = store.getItem(key); } catch (_e) { return; }
+            if (!raw) return;
+            var parsed;
+            try { parsed = JSON.parse(raw); } catch (_e) { return; }
+            if (!isPlainObject(parsed)) return;
+            if (scrubPlaceholderFromStateObject(parsed)) {
+              try {
+                store.setItem(key, JSON.stringify(parsed));
+                result.clearedPlaceholderIdentityKeys.push(key);
+              } catch (_e) {}
+            }
+          });
+
+          try {
+            var snapRaw = store.getItem(CONFLICT_SNAPSHOT_KEY);
+            if (snapRaw) {
+              var snapObj = JSON.parse(snapRaw);
+              if (isPlainObject(snapObj)) {
+                var snapChanged = false;
+                if (isPlaceholderEmail(snapObj.accountEmail)) {
+                  snapObj.accountEmail = null;
+                  snapChanged = true;
+                }
+                if (isPlainObject(snapObj.gymState) && scrubPlaceholderFromStateObject(snapObj.gymState)) {
+                  snapChanged = true;
+                }
+                if (snapChanged) {
+                  store.setItem(CONFLICT_SNAPSHOT_KEY, JSON.stringify(snapObj));
+                  result.clearedPlaceholderIdentityKeys.push(CONFLICT_SNAPSHOT_KEY);
+                }
+              }
             }
           } catch (_e) {}
-        });
-        keys.forEach(function (key) {
-          if (typeof key !== 'string' || STATE_STORAGE_KEYS.indexOf(key) !== -1 || ARRAY_KEYS.indexOf(key) !== -1 || AUTH_KEY_RE.test(key)) return;
-          var raw;
-          try { raw = store.getItem(key); } catch (_e) { return; }
-          if (typeof raw === 'string' && raw.length <= 500 && /@7amgym\.app/i.test(raw)) {
-            try { store.removeItem(key); } catch (_e) {}
-            result.clearedPlaceholderIdentityKeys.push(key);
-          }
-        });
+
+          try {
+            var pkRaw = store.getItem(PASSKEY_REGISTRY_KEY);
+            if (pkRaw) {
+              var pkList = JSON.parse(pkRaw);
+              if (Array.isArray(pkList)) {
+                var keptPks = pkList.filter(function (pk) { return !(pk && isPlaceholderEmail(pk.email)); });
+                if (keptPks.length !== pkList.length) {
+                  if (keptPks.length) store.setItem(PASSKEY_REGISTRY_KEY, JSON.stringify(keptPks));
+                  else store.removeItem(PASSKEY_REGISTRY_KEY);
+                  result.clearedPlaceholderIdentityKeys.push(PASSKEY_REGISTRY_KEY);
+                }
+              }
+            }
+          } catch (_e) {}
+
+          ARRAY_KEYS.forEach(function (key) {
+            var raw;
+            try { raw = store.getItem(key); } catch (_e) { return; }
+            if (!raw) return;
+            try {
+              var list = JSON.parse(raw);
+              if (!Array.isArray(list)) return;
+              var qMutated = false;
+              var kept = [];
+              list.forEach(function (item) {
+                var endpoint = item && typeof item.endpoint === 'string' ? item.endpoint : '';
+                if (/account_key=(?:default|guest_local)(?:&|$)/i.test(endpoint) || /(?:@|%40)7amgym\.app/i.test(endpoint)) {
+                  qMutated = true;
+                  return;
+                }
+                if (item && typeof item.payloadJson === 'string' && /@7amgym\.app/i.test(item.payloadJson)) {
+                  try {
+                    var pObj = JSON.parse(item.payloadJson);
+                    if (scrubPlaceholderFromStateObject(pObj)) {
+                      item = Object.assign({}, item, { payloadJson: JSON.stringify(pObj) });
+                      qMutated = true;
+                    }
+                  } catch (_pe) {}
+                }
+                kept.push(item);
+              });
+              if (qMutated || kept.length !== list.length) {
+                if (kept.length) store.setItem(key, JSON.stringify(kept)); else store.removeItem(key);
+                result.clearedPlaceholderIdentityKeys.push(key);
+              }
+            } catch (_e) {}
+          });
+
+          keys.forEach(function (key) {
+            if (
+              typeof key !== 'string' ||
+              STATE_STORAGE_KEYS.indexOf(key) !== -1 ||
+              ARRAY_KEYS.indexOf(key) !== -1 ||
+              key === CONFLICT_SNAPSHOT_KEY ||
+              key === PASSKEY_REGISTRY_KEY
+            ) {
+              return;
+            }
+            var raw;
+            try { raw = store.getItem(key); } catch (_e) { return; }
+            if (typeof raw !== 'string') return;
+            if ((AUTH_KEY_RE.test(key) || key === 'supabase.auth.token') && /@7amgym\.app/i.test(raw)) {
+              try { store.removeItem(key); } catch (_e) {}
+              result.clearedPlaceholderIdentityKeys.push(key);
+              return;
+            }
+            if (!AUTH_KEY_RE.test(key) && raw.length <= 500 && /@7amgym\.app/i.test(raw)) {
+              try { store.removeItem(key); } catch (_e) {}
+              result.clearedPlaceholderIdentityKeys.push(key);
+            }
+          });
+        }
+
         try {
           if (typeof window.name === 'string' && window.name.indexOf('BWS_STATE:') === 0 && /@7amgym\.app/i.test(window.name)) {
-            window.name = '';
+            try {
+              var wnParsed = JSON.parse(window.name.slice(10));
+              if (isPlainObject(wnParsed)) {
+                scrubPlaceholderFromStateObject(wnParsed);
+                window.name = 'BWS_STATE:' + JSON.stringify(wnParsed);
+              } else {
+                window.name = '';
+              }
+            } catch (_wne) {
+              window.name = '';
+            }
           }
         } catch (_e) {}
+
+        try {
+          if (window.location && typeof window.location.hash === 'string' && window.location.hash.indexOf('#state=') === 0 && typeof atob === 'function' && typeof btoa === 'function') {
+            var decodedHash = decodeURIComponent(escape(atob(window.location.hash.slice(7))));
+            if (/@7amgym\.app/i.test(decodedHash)) {
+              var hashParsed = JSON.parse(decodedHash);
+              if (isPlainObject(hashParsed) && scrubPlaceholderFromStateObject(hashParsed) && window.history && typeof window.history.replaceState === 'function') {
+                var cleanB64 = btoa(unescape(encodeURIComponent(JSON.stringify(hashParsed))));
+                window.history.replaceState(null, '', '#state=' + cleanB64);
+              }
+            }
+          }
+        } catch (_e) {}
+      }
+
+      function sanitizeLegacyPlaceholderIndexedDb() {
+        var idb = getStore('indexedDB');
+        if (!idb || typeof idb.open !== 'function') return Promise.resolve();
+        return new Promise(function (resolve) {
+          var settled = false;
+          function finish() { if (!settled) { settled = true; resolve(); } }
+          var timer = setTimeout(finish, 800);
+          function doneAndClear() { clearTimeout(timer); finish(); }
+          try {
+            var openReq = idb.open('budget_gym_offline_db', 1);
+            openReq.onupgradeneeded = function () {
+              var db = openReq.result;
+              if (!db.objectStoreNames.contains('gym_state')) db.createObjectStore('gym_state', { keyPath: 'key' });
+              if (!db.objectStoreNames.contains('sync_outbox')) db.createObjectStore('sync_outbox', { keyPath: 'id' });
+            };
+            openReq.onerror = doneAndClear;
+            openReq.onblocked = doneAndClear;
+            openReq.onsuccess = function () {
+              var db = openReq.result;
+              try {
+                var storeNames = [];
+                if (db.objectStoreNames.contains('gym_state')) storeNames.push('gym_state');
+                if (db.objectStoreNames.contains('sync_outbox')) storeNames.push('sync_outbox');
+                if (!storeNames.length) { db.close(); doneAndClear(); return; }
+                var tx = db.transaction(storeNames, 'readwrite');
+                tx.oncomplete = function () { try { db.close(); } catch (_ce) {} doneAndClear(); };
+                tx.onerror = function () { try { db.close(); } catch (_ce) {} doneAndClear(); };
+                if (storeNames.indexOf('gym_state') !== -1) {
+                  var gsStore = tx.objectStore('gym_state');
+                  var gsAll = gsStore.getAll();
+                  gsAll.onsuccess = function () {
+                    var recs = Array.isArray(gsAll.result) ? gsAll.result : [];
+                    recs.forEach(function (rec) {
+                      if (rec && isPlainObject(rec.gymState) && scrubPlaceholderFromStateObject(rec.gymState)) {
+                        gsStore.put(rec);
+                      }
+                    });
+                  };
+                }
+                if (storeNames.indexOf('sync_outbox') !== -1) {
+                  var obStore = tx.objectStore('sync_outbox');
+                  var obAll = obStore.getAll();
+                  obAll.onsuccess = function () {
+                    var items = Array.isArray(obAll.result) ? obAll.result : [];
+                    items.forEach(function (item) {
+                      if (!item || !item.id) return;
+                      var ep = typeof item.endpoint === 'string' ? item.endpoint : '';
+                      if (/account_key=(?:default|guest_local)(?:&|$)/i.test(ep) || /(?:@|%40)7amgym\.app/i.test(ep)) {
+                        obStore.delete(item.id);
+                      } else if (typeof item.payloadJson === 'string' && /@7amgym\.app/i.test(item.payloadJson)) {
+                        try {
+                          var p = JSON.parse(item.payloadJson);
+                          if (scrubPlaceholderFromStateObject(p)) {
+                            item.payloadJson = JSON.stringify(p);
+                            obStore.put(item);
+                          }
+                        } catch (_pe) {}
+                      }
+                    });
+                  };
+                }
+              } catch (_txErr) {
+                try { db.close(); } catch (_ce2) {}
+                doneAndClear();
+              }
+            };
+          } catch (_openErr) {
+            doneAndClear();
+          }
+        });
       }
       function isLegacyScript(url) {
         return /\/sw\.js(?:[?#].*)?$/.test(String(url || ''));
@@ -251,12 +434,19 @@
 
       try { validateStorage(); } catch (_e) {}
       try { sanitizeLegacyPlaceholderIdentity(); } catch (_e) {}
-      var done;
+      var idbDone;
       try {
-        done = cleanupLegacyServiceWorkers();
+        idbDone = sanitizeLegacyPlaceholderIndexedDb();
       } catch (_e) {
-        done = Promise.resolve();
+        idbDone = Promise.resolve();
       }
+      var swDone;
+      try {
+        swDone = cleanupLegacyServiceWorkers();
+      } catch (_e) {
+        swDone = Promise.resolve();
+      }
+      var done = Promise.all([idbDone, swDone]);
       window.__gymBootSelfHeal = result;
       window.__gymBootSelfHealDone = done.catch(function () {}).then(function () { return result; });
     })();
@@ -1404,11 +1594,11 @@
             <span id="watch-header-live-dot" aria-hidden="true" class="hidden w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping"></span>
             <span id="watch-header-btn-label" class="hidden sm:inline">Watch</span>
           </button>
-          <button id="open-smart-login-btn" type="button" data-auth-status="loading" aria-busy="true" aria-label="Checking account sign-in status" class="flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] whitespace-nowrap bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 px-2.5 py-2 rounded-xl text-[0.75rem] font-extrabold transition" title="Smart Login &amp; User Profile">
+          <button id="open-smart-login-btn" type="button" data-auth-status="signed-out" aria-busy="false" aria-label="Log in to your account" class="flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] whitespace-nowrap bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 px-2.5 py-2 rounded-xl text-[0.75rem] font-extrabold transition" title="Log In">
             <span id="header-auth-loading-spinner" data-testid="header-auth-loading-spinner" aria-hidden="true" class="hidden w-3.5 h-3.5 rounded-full border-2 border-emerald-300/35 border-t-emerald-300 animate-spin shrink-0"></span>
             <span id="header-user-avatar" data-testid="header-user-avatar" aria-hidden="true" class="hidden w-5 h-5 rounded-full items-center justify-center text-xs leading-none shrink-0"></span>
             <svg id="header-user-icon-svg" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span id="header-login-label" class="whitespace-nowrap">Checking...</span>
+            <span id="header-login-label" class="whitespace-nowrap">Log In</span>
           </button>
           <button id="open-share-store-btn" type="button" aria-label="Share app and open settings" class="flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-sky-200 px-2.5 py-2 rounded-xl text-[0.75rem] font-bold transition" title="Share App &amp; Fresh Start Reset">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
@@ -1432,17 +1622,18 @@
       <div
         id="cloud-sync-status-indicator"
         data-testid="cloud-sync-status-indicator"
-        data-sync-phase="syncing"
+        data-sync-phase="guest"
+        title="Local Guest Mode"
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        class="w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/45 bg-amber-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200"
+        class="w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-slate-600 bg-slate-900/85 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-200"
       >
         <span class="inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-          <span id="cloud-sync-status-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
-          <span id="cloud-sync-status-text" class="min-w-0 flex-1 break-words line-clamp-2 leading-snug">Syncing</span>
+          <span id="cloud-sync-status-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
+          <span id="cloud-sync-status-text" class="min-w-0 flex-1 break-words line-clamp-2 leading-snug">Local Guest Mode</span>
         </span>
-        <span id="cloud-sync-account-pill" class="text-[0.625rem] font-mono text-slate-200 shrink-0">Cloud DB</span>
+        <span id="cloud-sync-account-pill" class="text-[0.625rem] font-mono text-slate-200 shrink-0">Guest</span>
       </div>
 
       <!-- Contextual Interactive Rest Timer Bar (Idle-collapsed before Set 1; auto-expands on active set/timer) -->
@@ -3336,9 +3527,18 @@
               const list = JSON.parse(outboxRaw);
               if (Array.isArray(list)) {
                 let changed = false;
-                list.forEach((item) => {
+                const filteredList = list.filter((item) => {
+                  if (!item || typeof item !== 'object') return true;
+                  const ep = typeof item.endpoint === 'string' ? item.endpoint : '';
+                  if (/account_key=(?:default|guest_local)(?:&|$)/i.test(ep) || /(?:@|%40)7amgym\.app/i.test(ep)) {
+                    changed = true;
+                    return false;
+                  }
+                  return true;
+                });
+                filteredList.forEach((item) => {
                   if (!item || typeof item !== 'object') return;
-                  if (typeof item.endpoint === 'string' && item.endpoint !== 'pending_endpoint' && !isValidSyncUrlInline(item.endpoint)) {
+                  if (typeof item.endpoint === 'string' && item.endpoint !== '' && item.endpoint !== 'pending_endpoint' && !isValidSyncUrlInline(item.endpoint)) {
                     item.endpoint = '/api/state';
                     changed = true;
                     clearedAny = true;
@@ -3355,7 +3555,10 @@
                     } catch (_pe) {}
                   }
                 });
-                if (changed) localStorage.setItem(qKey, JSON.stringify(list));
+                if (changed) {
+                  if (filteredList.length) localStorage.setItem(qKey, JSON.stringify(filteredList));
+                  else localStorage.removeItem(qKey);
+                }
               }
             }
           } catch (_e) {}
@@ -3376,9 +3579,46 @@
       return clearedAny;
     }
 
+    function sanitizeStatePlaceholderIdentityInline(targetObj) {
+      if (!targetObj || typeof targetObj !== 'object' || Array.isArray(targetObj)) return false;
+      if (typeof window.sanitizeLegacyPlaceholderState === 'function') {
+        return window.sanitizeLegacyPlaceholderState(targetObj);
+      }
+      const isPh = (v) => /@7amgym\.app$/i.test(String(v || '').trim());
+      let mutated = false;
+      if (targetObj.userProfile && typeof targetObj.userProfile === 'object' && isPh(targetObj.userProfile.email)) {
+        targetObj.userProfile = Object.assign({}, targetObj.userProfile, {
+          name: '',
+          email: '',
+          isGuest: true,
+          authProvider: 'guest_local'
+        });
+        targetObj.isGuestMode = true;
+        mutated = true;
+      }
+      if (targetObj.accountsByEmail && typeof targetObj.accountsByEmail === 'object') {
+        Object.keys(targetObj.accountsByEmail).forEach((k) => {
+          const entry = targetObj.accountsByEmail[k];
+          if (isPh(k) || (entry && entry.profile && isPh(entry.profile.email))) {
+            delete targetObj.accountsByEmail[k];
+            mutated = true;
+          }
+        });
+      }
+      if (Array.isArray(targetObj.capturedLeads)) {
+        const nextLeads = targetObj.capturedLeads.filter((l) => !(l && isPh(l.email)));
+        if (nextLeads.length !== targetObj.capturedLeads.length) {
+          targetObj.capturedLeads = nextLeads;
+          mutated = true;
+        }
+      }
+      return mutated;
+    }
+
     function normalizeLoadedStateShape(merged, opts) {
       if (!merged || typeof merged !== 'object') merged = JSON.parse(JSON.stringify(DEFAULT_STATE));
       sanitizeStoredCustomSyncUrlInline(merged);
+      sanitizeStatePlaceholderIdentityInline(merged);
       if (!merged.userProfile || typeof merged.userProfile !== 'object') merged.userProfile = {};
       if (!merged.completedWeeks || typeof merged.completedWeeks !== 'object') merged.completedWeeks = {};
       if (!merged.clearedDaysMap || typeof merged.clearedDaysMap !== 'object') merged.clearedDaysMap = {};
@@ -4035,7 +4275,14 @@
     let inlineFallbackOutboxSeq = 0;
 
     function queueStateToSyncOutboxLocal(actionType, meta) {
-      const endpoint = getActiveCloudEndpoint();
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+      if (!acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default') {
+        try {
+          localStorage.setItem(STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state));
+        } catch (_e) {}
+        return Promise.resolve(null);
+      }
+      const endpoint = acctMeta.endpoint;
       const setKey = meta && meta.setKey ? String(meta.setKey) : null;
       const exerciseId = meta && meta.exerciseId ? String(meta.exerciseId) : null;
       if (typeof window.enqueueSyncOutboxAction === 'function') {
@@ -4196,6 +4443,12 @@
     window.autoSyncWorkoutToSupabase = autoSyncWorkoutToSupabaseLocal;
 
     function flushPendingCloudSyncNow(unloadOpt) {
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+      if (!acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default') {
+        clearTimeout(cloudSyncTimeout);
+        cloudSyncTimeout = null;
+        return;
+      }
       const isUnload = Boolean(unloadOpt === true || (unloadOpt && unloadOpt.type === 'pagehide') || (typeof document !== 'undefined' && document.visibilityState === 'hidden'));
       if (cloudSyncTimeout !== null) {
         clearTimeout(cloudSyncTimeout);
@@ -4449,6 +4702,11 @@
     }
 
     async function flushSyncOutboxAndNotifyLocal(options) {
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+      if (!acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default') {
+        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        return 0;
+      }
       const silent = Boolean(options && options.silent);
       let totalFlushed = 0;
       if (typeof window.flushSyncOutboxToSupabase === 'function') {
@@ -4848,15 +5106,26 @@
         ? state.cloudDbUrl.trim()
         : '';
       const currentOpenPanels = state.openImagePanels || {};
-      const localProfile = (state.userProfile && state.userProfile.email)
+      const localProfile = (state.userProfile && state.userProfile.email && !/@7amgym\.app$/i.test(String(state.userProfile.email).trim()))
         ? JSON.parse(JSON.stringify(state.userProfile))
         : null;
-      const localLeads = Array.isArray(state.capturedLeads) && state.capturedLeads.length > 0
-        ? JSON.parse(JSON.stringify(state.capturedLeads))
+      const cleanedLocalLeads = Array.isArray(state.capturedLeads)
+        ? state.capturedLeads.filter((l) => l && l.email && !/@7amgym\.app$/i.test(String(l.email).trim()))
+        : [];
+      const localLeads = cleanedLocalLeads.length > 0
+        ? JSON.parse(JSON.stringify(cleanedLocalLeads))
         : null;
-      const localAccounts = state.accountsByEmail && Object.keys(state.accountsByEmail).length > 0
-        ? JSON.parse(JSON.stringify(state.accountsByEmail))
-        : null;
+      const localAccounts = (() => {
+        if (!state.accountsByEmail || typeof state.accountsByEmail !== 'object') return null;
+        const copy = {};
+        Object.keys(state.accountsByEmail).forEach((k) => {
+          const entry = state.accountsByEmail[k];
+          if (!/@7amgym\.app$/i.test(String(k || '').trim()) && !(entry && entry.profile && /@7amgym\.app$/i.test(String(entry.profile.email || '').trim()))) {
+            copy[k] = entry;
+          }
+        });
+        return Object.keys(copy).length > 0 ? JSON.parse(JSON.stringify(copy)) : null;
+      })();
 
       // Strict Single Source of Truth: overwrite local state & localStorage with authoritative Supabase gym_state
       const nextState = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_STATE)), authoritativeRemote, {
@@ -4993,7 +5262,18 @@
       } catch (err) {}
       // Offline-First Local Storage (IndexedDB immediate write + localStorage mirror):
       // Write gym_state to IndexedDB immediately; push to Supabase in the background when online or on reconnect.
-      const activeEndpoint = getActiveCloudEndpoint();
+      // Guest mode (no authenticated session email): persist strictly in localStorage; never touch `/api/state`, IndexedDB outbox, or shared `default` row.
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+      const isGuestLocalOnly = !acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default';
+      if (isGuestLocalOnly) {
+        clearTimeout(cloudSyncTimeout);
+        cloudSyncTimeout = null;
+        if (!effectiveSkipCloud) {
+          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        }
+        return;
+      }
+      const activeEndpoint = acctMeta.endpoint;
       if (typeof window.saveGymStateToIndexedDB === 'function') {
         window.saveGymStateToIndexedDB(state).catch(() => {});
       }
@@ -33204,10 +33484,10 @@
     function claimAllPreviousLocalAndCloudDataIntoProfile(claimOpts) {
       let totalRecovered = 0;
       const isStartupInit = Boolean(claimOpts && claimOpts.isStartupInit);
-      // Auto-restore userProfile if it was previously cleared by a cloud pull but exists in capturedLeads or accountsByEmail
-      if (!state.userProfile || !state.userProfile.name || !state.userProfile.email) {
+      // Auto-restore userProfile ONLY when not in Guest Mode and a non-placeholder saved profile exists
+      if (!state.isGuestMode && !state.isExplicitLoggedOutGuest && (!state.userProfile || !state.userProfile.name || !state.userProfile.email)) {
         if (Array.isArray(state.capturedLeads) && state.capturedLeads.length > 0) {
-          const validLeads = state.capturedLeads.filter(l => l && l.email && l.email !== 'member@gmail.com' && l.email !== 'athlete@gmail.com');
+          const validLeads = state.capturedLeads.filter(l => l && l.email && l.email !== 'member@gmail.com' && l.email !== 'athlete@gmail.com' && !/@7amgym\.app$/i.test(String(l.email).trim()));
           if (validLeads.length > 0) {
             const latest = validLeads[validLeads.length - 1];
             state.userProfile = {
@@ -33221,10 +33501,10 @@
             };
           }
         } else if (state.accountsByEmail && typeof state.accountsByEmail === 'object') {
-          const keys = Object.keys(state.accountsByEmail).filter(k => k !== 'member@gmail.com' && k !== 'athlete@gmail.com');
+          const keys = Object.keys(state.accountsByEmail).filter(k => k !== 'member@gmail.com' && k !== 'athlete@gmail.com' && !/@7amgym\.app$/i.test(String(k).trim()));
           if (keys.length > 0) {
             const acct = state.accountsByEmail[keys[keys.length - 1]];
-            if (acct && acct.profile && acct.profile.email) {
+            if (acct && acct.profile && acct.profile.email && !/@7amgym\.app$/i.test(String(acct.profile.email).trim())) {
               state.userProfile = JSON.parse(JSON.stringify(acct.profile));
             }
           }
@@ -33355,20 +33635,24 @@
 
       const prevEmail = (state.userProfile.email || '').trim().toLowerCase();
       const nextEmail = (profileData.email || '').trim().toLowerCase();
+      if (!nextEmail || /@7amgym\.app$/i.test(nextEmail)) {
+        return;
+      }
 
-      // 1. Save previous account's workout/meal snapshot before switching
-      if (prevEmail) {
+      // 1. Save previous account's workout/meal snapshot before switching (never for placeholder identities)
+      if (prevEmail && !/@7amgym\.app$/i.test(prevEmail)) {
         state.accountsByEmail[prevEmail] = {
           profile: JSON.parse(JSON.stringify(state.userProfile)),
           snapshot: getAccountSnapshotFromCurrentState()
         };
       }
 
-      // 2. If transitioning from Guest Mode or a placeholder email ('member@gmail.com' / 'athlete@gmail.com'), KEEP all local Guest workouts intact for the Offline-First Pre-Login Merge!
+      // 2. If transitioning from Guest Mode or a placeholder email, KEEP all local Guest workouts intact for the Offline-First Pre-Login Merge!
       const isPlaceholderPrev = (
         !prevEmail ||
         prevEmail === 'member@gmail.com' ||
         prevEmail === 'athlete@gmail.com' ||
+        /@7amgym\.app$/i.test(prevEmail) ||
         Boolean(state.isGuestMode) ||
         Boolean(state.userProfile && state.userProfile.isGuest)
       );
@@ -36069,14 +36353,17 @@
       const profAccountWrap = document.getElementById('profile-account-section-wrap');
       const profGearWrap = document.getElementById('profile-gear-section-wrap');
 
-      // If previous state had a placeholder 'member@gmail.com' or 'athlete@gmail.com', clear it so the user is asked for their real Gmail & Name!
-      if (state.userProfile && (state.userProfile.email === 'member@gmail.com' || state.userProfile.email === 'athlete@gmail.com')) {
+      // If previous state had a placeholder email, clear it so the user starts cleanly in Local Guest Mode
+      if (state.userProfile && (state.userProfile.email === 'member@gmail.com' || state.userProfile.email === 'athlete@gmail.com' || /@7amgym\.app$/i.test(String(state.userProfile.email || '').trim()))) {
         state.userProfile.email = '';
         state.userProfile.name = '';
+        state.userProfile.isGuest = true;
+        state.userProfile.authProvider = 'guest_local';
+        state.isGuestMode = true;
       }
 
       function renderSavedAccountButtonsHtml() {
-        const leads = (state.capturedLeads || []).filter(l => l.email && l.email !== 'member@gmail.com' && l.email !== 'athlete@gmail.com');
+        const leads = (state.capturedLeads || []).filter(l => l.email && l.email !== 'member@gmail.com' && l.email !== 'athlete@gmail.com' && !/@7amgym\.app$/i.test(String(l.email).trim()));
         if (leads.length === 0) return '';
         const curEmail = (state.userProfile && state.userProfile.email || '').toLowerCase();
         return `<div class="text-[0.625rem] font-bold uppercase tracking-wider text-slate-400 mb-1">Saved Accounts on This Device (Tap to Switch):</div>` +
@@ -36579,18 +36866,24 @@
             signedOutLabel: 'Log In'
           });
         } else {
-          const sUser = liveSession && liveSession.user ? liveSession.user : null;
+          const rawSessUser = liveSession && liveSession.user ? liveSession.user : null;
+          const rawSessEmail = String((rawSessUser && rawSessUser.email) || '').trim().toLowerCase();
+          const sUser = rawSessUser && !/@7amgym\.app$/i.test(rawSessEmail) ? rawSessUser : null;
           const sMeta = (sUser && sUser.user_metadata) || {};
           const rawLocalName = String((localProf && localProf.name) || '').trim();
-          const rawLocalEmail = String((localProf && localProf.email) || '').trim();
+          const candidateLocalEmail = String((localProf && localProf.email) || '').trim();
+          const isPlaceholderLocal = /@7amgym\.app$/i.test(candidateLocalEmail);
+          const rawLocalEmail = isPlaceholderLocal ? '' : candidateLocalEmail;
           const isRealNamedLocalProf = Boolean(
             localProf &&
+            !isPlaceholderLocal &&
             rawLocalEmail &&
             rawLocalName &&
-            !/^(guest|sign in|profile|anonymous)$/i.test(rawLocalName) &&
+            !/^(guest|sign in|log in|profile|anonymous)$/i.test(rawLocalName) &&
             localProf.authProvider !== 'guest_local'
           );
           const isExplicitLoggedOut = Boolean(
+            isPlaceholderLocal ||
             (state && state.isExplicitLoggedOutGuest === true) ||
             (localProf && localProf.explicitLoggedOut === true)
           );
@@ -36609,7 +36902,7 @@
             (localProf && !effectiveIsLocalGuest && (rawLocalEmail || localProf.supabaseUserId || (resolved && resolved !== 'Sign In' && resolved !== 'Log In')))
           );
           const status = isAuthed ? 'authenticated' : (isLoading ? 'loading' : 'signed-out');
-          const signedOutText = isExplicitLoggedOut ? 'Log In' : 'Sign In';
+          const signedOutText = 'Log In';
           const displayName = isAuthed
             ? (resolved && resolved !== 'Sign In' ? resolved : 'Account')
             : (isLoading ? 'Checking...' : signedOutText);
@@ -36620,13 +36913,13 @@
             displayName,
             buttonDisplayLabel: isAuthed ? `👤 ${displayName}` : displayName,
             avatarInitial: (displayName.charAt(0) || 'U').toUpperCase(),
-            avatarUrl: sMeta.avatar_url || sMeta.picture || (localProf && localProf.avatarUrl) || null,
+            avatarUrl: sMeta.avatar_url || sMeta.picture || (!effectiveIsLocalGuest && localProf && localProf.avatarUrl) || null,
             email: mergedProf.email || null,
-            userId: (sUser && sUser.id) || (localProf && localProf.supabaseUserId) || null,
+            userId: (sUser && sUser.id) || (!effectiveIsLocalGuest && localProf && localProf.supabaseUserId) || null,
             authSource: sUser ? 'supabase_session' : (isAuthed ? 'local_profile' : 'signed_out'),
             ariaLabel: isAuthed
               ? `Logged in as ${displayName}. Open account profile`
-              : (isLoading ? 'Checking your account sign-in status' : 'Sign in to your account')
+              : (isLoading ? 'Checking your account sign-in status' : 'Log in to your account')
           };
         }
 
@@ -37526,11 +37819,13 @@
           return window.isWorkspaceAuthenticated(state, window.__liveSupabaseSession || null);
         }
         const sessUser = window.__liveSupabaseSession && window.__liveSupabaseSession.user;
-        if (sessUser && (sessUser.id || sessUser.email)) return true;
+        const sessEm = String((sessUser && sessUser.email) || '').trim().toLowerCase();
+        if (sessUser && !/@7amgym\.app$/i.test(sessEm) && (sessUser.id || sessEm)) return true;
         if (!state || state.isExplicitLoggedOutGuest === true) return false;
         const p = state.userProfile || {};
         if (p.explicitLoggedOut === true) return false;
         const em = String(p.email || '').trim().toLowerCase();
+        if (/@7amgym\.app$/i.test(em)) return false;
         const nm = String(p.name || '').trim();
         if ((p.isGuest || state.isGuestMode) && (p.authProvider === 'guest_local' || !em || /^(|guest|sign in|log in)$/i.test(nm))) {
           return false;
@@ -37623,7 +37918,7 @@
           state.userProfile.explicitLoggedOut = false;
         }
         if (typeof syncHeaderAuthButtonUI === 'function') syncHeaderAuthButtonUI();
-        if (!hasRealProfile && (state.isExplicitLoggedOutGuest || (state.userProfile && state.userProfile.explicitLoggedOut))) {
+        if (!hasRealProfile) {
           updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
         }
       }
@@ -40191,6 +40486,11 @@
         if (typeof updateOfflineConnectivityBannerUI === 'function') {
           updateOfflineConnectivityBannerUI();
         }
+        const onlineAcct = resolveActiveSyncAccountMetaLocal();
+        if (!onlineAcct.endpoint || !onlineAcct.email || onlineAcct.accountKey === 'guest_local') {
+          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+          return;
+        }
         // Step 3: Push all queued changes in sync_outbox to Supabase in the background FIRST, then inspect cloud non-destructively
         flushSyncOutboxAndNotifyLocal({ silent: false })
           .catch(() => 0)
@@ -40201,8 +40501,13 @@
           });
       });
       window.addEventListener('offline', () => {
-        const offMsg = 'Offline: Saved locally (will sync when online)';
-        updateCloudSyncBadgeUI('error', offMsg, offMsg);
+        const offlineAcct = resolveActiveSyncAccountMetaLocal();
+        if (!offlineAcct.endpoint || !offlineAcct.email || offlineAcct.accountKey === 'guest_local') {
+          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        } else {
+          const offMsg = 'Offline: Saved locally (will sync when online)';
+          updateCloudSyncBadgeUI('error', offMsg, offMsg);
+        }
         if (typeof updateOfflineConnectivityBannerUI === 'function') {
           updateOfflineConnectivityBannerUI();
         }
@@ -42169,6 +42474,7 @@
       window.hydrateGymStateLocalFirst({ localStorageState: state }).then((res) => {
         if (res && res.source === 'indexeddb' && res.state && typeof res.state === 'object') {
           sanitizeStoredCustomSyncUrlInline(res.state);
+          sanitizeStatePlaceholderIdentityInline(res.state);
           const idbMs = typeof window.parseTimestampMs === 'function'
             ? window.parseTimestampMs(res.state.updatedAt || res.state.last_updated)
             : 0;
@@ -42184,7 +42490,7 @@
               pullStateFromCloud({ forceRemoteTruth: false });
             }
           }
-        } else if (typeof window.saveGymStateToIndexedDB === 'function') {
+        } else if (getActiveCloudEndpoint() && typeof window.saveGymStateToIndexedDB === 'function') {
           window.saveGymStateToIndexedDB(state).catch(() => {});
         }
       }).catch(() => {});
@@ -42637,6 +42943,14 @@
       const forceSyncNowBtn = document.getElementById('force-sync-now-btn');
       if (forceSyncNowBtn) {
         forceSyncNowBtn.addEventListener('click', async () => {
+          const syncAcct = resolveActiveSyncAccountMetaLocal();
+          if (!syncAcct.endpoint || !syncAcct.email || syncAcct.accountKey === 'guest_local') {
+            const guestMsg = 'Local Guest Mode: sign in to sync across devices. Your progress is saved on this device.';
+            updateAutoSyncStatusReadoutUI('local_only', guestMsg);
+            updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+            if (typeof showToast === 'function') showToast(guestMsg);
+            return;
+          }
           const originalHtml = forceSyncNowBtn.innerHTML;
           forceSyncNowBtn.disabled = true;
           forceSyncNowBtn.textContent = 'Syncing now...';
@@ -42676,6 +42990,14 @@
       const forcePullCloudBtn = document.getElementById('force-pull-cloud-btn');
       if (forcePullCloudBtn) {
         forcePullCloudBtn.addEventListener('click', async () => {
+          const pullAcct = resolveActiveSyncAccountMetaLocal();
+          if (!pullAcct.endpoint || !pullAcct.email || pullAcct.accountKey === 'guest_local') {
+            const guestPullMsg = 'Local Guest Mode: sign in to sync across devices.';
+            updateAutoSyncStatusReadoutUI('local_only', guestPullMsg);
+            updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+            if (typeof showToast === 'function') showToast(guestPullMsg);
+            return;
+          }
           const originalHtml = forcePullCloudBtn.innerHTML;
           forcePullCloudBtn.disabled = true;
           forcePullCloudBtn.textContent = 'Downloading from cloud...';
@@ -42690,11 +43012,10 @@
               );
               if (typeof showToast === 'function') showToast(pullRes.toastMessage);
             } else if (typeof window.forcePullGymStateFromCloud === 'function') {
-              const activeEmail = state && state.userProfile ? state.userProfile.email : '';
               const pullRes = await window.forcePullGymStateFromCloud({
-                userEmail: activeEmail,
+                userEmail: pullAcct.email,
                 storageKey: STORAGE_KEY,
-                apiEndpoint: getActiveCloudEndpoint(),
+                apiEndpoint: pullAcct.endpoint,
                 onStateOverwritten: (cloudState, effectiveTs) => {
                   applyAuthoritativeRemoteStateLocal(cloudState, effectiveTs, 'cloud_pull');
                 }

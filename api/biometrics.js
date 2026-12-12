@@ -14,6 +14,18 @@ function clampNumber(val, min, max) {
   return Math.max(min, Math.min(max, num));
 }
 
+function isDisallowedBiometricAccountKey(raw) {
+  const clean = String(raw || '').trim().toLowerCase();
+  return (
+    !clean ||
+    clean.length > 160 ||
+    clean === 'default' ||
+    clean === 'guest' ||
+    clean === 'guest_local' ||
+    clean === 'anonymous' ||
+    /@7amgym\.app$/i.test(clean)
+  );
+}
 function sanitizeDateIso(raw) {
   const str = String(raw || '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
@@ -59,7 +71,7 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       const rawUserId = String(req?.query?.userId || req?.query?.email || '').trim().toLowerCase();
-      if (!rawUserId || rawUserId.length > 160) {
+      if (isDisallowedBiometricAccountKey(rawUserId)) {
         return res.status(400).json({ ok: false, error: 'Valid userId or email query parameter is required.' });
       }
       const queryUrl =
@@ -100,7 +112,7 @@ export default async function handler(req, res) {
     try {
       const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
       const accountKey = String(body.accountKey || body.userId || body.email || '').trim().toLowerCase();
-      if (!accountKey || accountKey.length > 160) {
+      if (isDisallowedBiometricAccountKey(accountKey)) {
         return res.status(400).json({ ok: false, error: 'accountKey (userId or email) is required.' });
       }
 

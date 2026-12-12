@@ -60,7 +60,7 @@ function extractBearerToken(req) {
 
 function normalizeEmail(raw) {
   const clean = String(raw || '').trim().toLowerCase();
-  if (!clean || DISALLOWED_EMAILS.has(clean)) return '';
+  if (!clean || DISALLOWED_EMAILS.has(clean) || clean === 'guest_local' || /@7amgym\.app$/i.test(clean)) return '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean) || clean.length > 254) return '';
   return clean;
 }

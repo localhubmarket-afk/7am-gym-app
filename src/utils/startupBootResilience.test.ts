@@ -141,8 +141,8 @@ test('failed /api/state fetch: hydrate (500, network error, hang) never leaves t
     const client = createCloudStateSyncClient({
       getState: () => baseState,
       resolveAccountEndpoint: () => ({
-        accountKey: 'user_boot@7amgym.app',
-        email: 'boot@7amgym.app',
+        accountKey: 'user_boot@example.com',
+        email: 'boot@example.com',
         endpoint: 'https://7am-gym-app.vercel.app/api/state'
       }),
       onApplyRemoteState: () => {},

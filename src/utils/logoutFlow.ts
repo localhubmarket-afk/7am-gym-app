@@ -1,7 +1,7 @@
 import { clearAllWebSessionCookies } from './deletionValidation';
 import { clearAllGymIndexedDbStores, getPendingIndexedDbSyncItems } from './gymIndexedDb';
 import { purgeSupabaseAuthStorageKeys, type SupabaseAuthDeleteClientLike } from './hardDeleteAccount';
-import { isValidSyncUrl } from './cloudDatabaseSync';
+import { isPlaceholderIdentityEmail, isValidSyncUrl } from './cloudDatabaseSync';
 
 export const DEFAULT_APP_STATE_STORAGE_KEY = 'bws_vegan_7am_app_v1';
 export const LOGGED_OUT_HEADER_BUTTON_LABEL = 'Log In';
@@ -49,7 +49,12 @@ export function isWorkspaceAuthenticated(
   liveSession?: { user?: { id?: string | null; email?: string | null } | null } | null
 ): boolean {
   const sessUser = liveSession?.user ?? null;
-  if (sessUser && (String(sessUser.id || '').trim() || String(sessUser.email || '').trim())) {
+  const sessEmail = String(sessUser?.email || '').trim().toLowerCase();
+  if (
+    sessUser &&
+    !isPlaceholderIdentityEmail(sessEmail) &&
+    (String(sessUser.id || '').trim() || sessEmail)
+  ) {
     return true;
   }
   if (!stateObj || typeof stateObj !== 'object') return false;
@@ -58,6 +63,7 @@ export function isWorkspaceAuthenticated(
   if (!prof || typeof prof !== 'object') return false;
   if (prof.explicitLoggedOut === true) return false;
   const email = String(prof.email || '').trim().toLowerCase();
+  if (isPlaceholderIdentityEmail(email)) return false;
   const name = String(prof.name || '').trim();
   const isPlaceholderGuest =
     Boolean(prof.isGuest || stateObj.isGuestMode) &&

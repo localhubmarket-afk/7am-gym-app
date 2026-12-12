@@ -62,8 +62,42 @@ function resolveSupabaseCredentials(env = process.env) {
 }
 
 // Legacy placeholder/demo identities (old hardcoded `francois@7amgym.app` seed) are never a real account.
-function isPlaceholderIdentityEmail(email) {
+export function isPlaceholderIdentityEmail(email) {
   return /@7amgym\.app$/i.test(String(email || '').trim());
+}
+
+function scrubPlaceholderIdentitiesFromStateData(dataObj) {
+  if (!dataObj || typeof dataObj !== 'object') return dataObj;
+  if (
+    dataObj.userProfile &&
+    typeof dataObj.userProfile === 'object' &&
+    isPlaceholderIdentityEmail(dataObj.userProfile.email)
+  ) {
+    dataObj.userProfile = {
+      ...dataObj.userProfile,
+      name: '',
+      email: '',
+      isGuest: true,
+      authProvider: 'guest_local'
+    };
+  }
+  if (dataObj.accountsByEmail && typeof dataObj.accountsByEmail === 'object') {
+    for (const key of Object.keys(dataObj.accountsByEmail)) {
+      const acct = dataObj.accountsByEmail[key];
+      if (
+        isPlaceholderIdentityEmail(key) ||
+        (acct && acct.profile && isPlaceholderIdentityEmail(acct.profile.email))
+      ) {
+        delete dataObj.accountsByEmail[key];
+      }
+    }
+  }
+  if (Array.isArray(dataObj.capturedLeads)) {
+    dataObj.capturedLeads = dataObj.capturedLeads.filter(
+      (lead) => !(lead && isPlaceholderIdentityEmail(lead.email))
+    );
+  }
+  return dataObj;
 }
 
 function normalizeEmailCandidate(raw) {
@@ -112,7 +146,7 @@ export function resolveAccountRecordIdentity(req, bodyObj) {
   }
 
   // No authenticated identity: callers MUST NOT read or write cloud state (never the shared `default` row).
-  return { activeEmail: '', recordId: 'default' };
+  return { activeEmail: '', recordId: null };
 }
 
 function getRowTimestampMs(row) {
@@ -175,10 +209,15 @@ function isMissingUpdatedAtColumnError(errMsg) {
 }
 
 async function fetchCandidateRowsFromSupabase({ supabaseUrl, supabaseKey, recordId, fetchImpl }) {
-  const idsFilter =
-    recordId === 'default'
-      ? 'id=eq.default'
-      : `id=in.(${encodeURIComponent(`"${recordId}","default"`)})`;
+  if (!recordId || recordId === 'default' || recordId === 'guest_local') {
+    return {
+      ok: false,
+      status: 401,
+      rows: [],
+      error: 'Authenticated user_<email> recordId is required.'
+    };
+  }
+  const idsFilter = `id=eq.${encodeURIComponent(recordId)}`;
   const headers = {
     apikey: supabaseKey,
     Authorization: `Bearer ${supabaseKey}`
@@ -291,7 +330,7 @@ export function createStateApiHandler(deps = {}) {
     const { activeEmail, recordId } = resolveAccountRecordIdentity(req, bodyObj || {});
 
     // Unauthenticated devices never sync: block reads/writes of the shared `default` row entirely.
-    if ((req.method === 'GET' || req.method === 'POST') && !activeEmail) {
+    if ((req.method === 'GET' || req.method === 'POST') && (!activeEmail || !recordId || recordId === 'default')) {
       return res.status(401).json({
         configured: true,
         ok: false,
@@ -338,17 +377,7 @@ export function createStateApiHandler(deps = {}) {
           });
         }
 
-        const exactRow = allRows.find((row) => row && row.id === recordId && row.data);
-        const defaultRow = allRows.find((row) => row && row.id === 'default' && row.data);
-        const defaultRowEmail = normalizeEmailCandidate(defaultRow?.data?.userProfile?.email);
-        const defaultMatchesRequester =
-          recordId === 'default' || (Boolean(activeEmail) && defaultRowEmail === activeEmail);
-
-        let chosenRow = exactRow || (defaultMatchesRequester ? defaultRow : null);
-        if (exactRow && defaultRow && defaultMatchesRequester && recordId !== 'default') {
-          chosenRow =
-            getRowTimestampMs(defaultRow) > getRowTimestampMs(exactRow) ? defaultRow : exactRow;
-        }
+        const chosenRow = allRows.find((row) => row && row.id === recordId && row.data) || null;
 
         const baseData =
           chosenRow && chosenRow.data && typeof chosenRow.data === 'object'
@@ -378,9 +407,11 @@ export function createStateApiHandler(deps = {}) {
 
         const authoritativeLastUpdated =
           getRowTimestampIso(chosenRow) || new Date().toISOString();
-        const migratedData = ensureParentChildArchitectureOnState(
-          baseData,
-          authoritativeLastUpdated
+        const migratedData = scrubPlaceholderIdentitiesFromStateData(
+          ensureParentChildArchitectureOnState(
+            baseData,
+            authoritativeLastUpdated
+          )
         );
         migratedData.last_updated = authoritativeLastUpdated;
         migratedData.updatedAt = authoritativeLastUpdated;
@@ -517,7 +548,9 @@ export function createStateApiHandler(deps = {}) {
             }
           : { ...cleanBody, last_updated: effectiveIso, updatedAt: effectiveIso };
 
-        const payloadToStore = ensureParentChildArchitectureOnState(rawPayloadToStore, effectiveIso);
+        const payloadToStore = scrubPlaceholderIdentitiesFromStateData(
+          ensureParentChildArchitectureOnState(rawPayloadToStore, effectiveIso)
+        );
         payloadToStore.last_updated = effectiveIso;
         payloadToStore.updatedAt = effectiveIso;
 

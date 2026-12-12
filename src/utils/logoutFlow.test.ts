@@ -78,7 +78,7 @@ function createMockAuthModalDom() {
     'smart-login-modal-title': { textContent: 'François — Progress, Body & Gear Hub' },
     'smart-login-modal-sub': { textContent: 'Analytics Dashboard, 7-Day Trend Weight, Progress Photos & Gear.' },
     'active-account-name-disp': { textContent: 'François' },
-    'active-account-email-disp': { textContent: 'francois@7amgym.app' },
+    'active-account-email-disp': { textContent: 'francois@example.com' },
     'saved-accounts-switcher-list': { innerHTML: '<button>François</button>' },
     'google-chooser-saved-list': { innerHTML: '<button>François</button>' },
     'open-smart-login-btn': {
@@ -106,7 +106,7 @@ function createMockAuthModalDom() {
     },
     'cloud-sync-status-dot': { className: 'bg-emerald-400' },
     'cloud-sync-status-text': { textContent: 'Synced' },
-    'cloud-sync-account-pill': { textContent: 'francois@7amgym.app' }
+    'cloud-sync-account-pill': { textContent: 'francois@example.com' }
   };
 
   const doc = {
@@ -127,7 +127,7 @@ test('1. Logout confirmation dialog & pre-logout sync check: Cancel leaves sessi
     isGuestMode: false,
     userProfile: {
       name: 'François',
-      email: 'francois@7amgym.app',
+      email: 'francois@example.com',
       isGuest: false,
       authProvider: 'magic_link'
     },
@@ -205,7 +205,7 @@ test('2. Confirming logout flushes queued updates, signs out Supabase, clears ac
   // Remote cloud DB holds François's workouts — must NOT be deleted on logout!
   const cloudDatabaseRows = new Map<string, any>([
     [
-      'user_francois@7amgym.app',
+      'user_francois@example.com',
       {
         workoutLogs: { w2_0_mon_bench_1: { weight: '165', reps: '8', done: true } }
       }
@@ -219,7 +219,7 @@ test('2. Confirming logout flushes queued updates, signs out Supabase, clears ac
     isGuestMode: false,
     userProfile: {
       name: 'François',
-      email: 'francois@7amgym.app',
+      email: 'francois@example.com',
       phone: '555-0100',
       isGuest: false,
       authProvider: 'google_oauth'
@@ -233,9 +233,9 @@ test('2. Confirming logout flushes queued updates, signs out Supabase, clears ac
     checkedMeals: { w2_d0_breakfast: true },
     shoeTracker: { brand: 'Nike', model: 'Metcon 9', wearPct: 76 },
     accountsByEmail: {
-      'francois@7amgym.app': { profile: { name: 'François', email: 'francois@7amgym.app' } }
+      'francois@example.com': { profile: { name: 'François', email: 'francois@example.com' } }
     },
-    capturedLeads: [{ name: 'François', email: 'francois@7amgym.app' }]
+    capturedLeads: [{ name: 'François', email: 'francois@example.com' }]
   };
 
   storage.setItem('bws_vegan_7am_app_v1', JSON.stringify(activeState));
@@ -255,7 +255,7 @@ test('2. Confirming logout flushes queued updates, signs out Supabase, clears ac
     name: 'BWS_STATE:{"userProfile":{"name":"François"}}',
     __liveSupabaseSession: {
       access_token: 'secret-jwt',
-      user: { id: 'uuid-francois', email: 'francois@7amgym.app' }
+      user: { id: 'uuid-francois', email: 'francois@example.com' }
     },
     __isAuthLoading: false,
     location: { pathname: '/', search: '', hash: '#state=eyJmb28iOiJiYXIifQ==' },
@@ -300,7 +300,7 @@ test('2. Confirming logout flushes queued updates, signs out Supabase, clears ac
   assert.equal(signOutCalled, 1);
   assert.equal(logoutRes.supabaseSignedOut, true);
   assert.equal(logoutRes.purgedAuthKeysCount, 2);
-  assert.equal(logoutRes.feedbackMessage, 'Signed out of francois@7amgym.app');
+  assert.equal(logoutRes.feedbackMessage, 'Signed out of francois@example.com');
   assert.equal(mockWindow.__liveSupabaseSession, null);
   assert.equal(mockWindow.name, '');
   assert.equal(mockWindow.location.hash, '');
@@ -322,7 +322,7 @@ test('2. Confirming logout flushes queued updates, signs out Supabase, clears ac
   assert.deepEqual(activeState.accountsByEmail, {});
   assert.deepEqual(activeState.capturedLeads, []);
   assert.equal(
-    cloudDatabaseRows.get('user_francois@7amgym.app')?.workoutLogs?.w2_0_mon_bench_1?.weight,
+    cloudDatabaseRows.get('user_francois@example.com')?.workoutLogs?.w2_0_mon_bench_1?.weight,
     '165',
     'Cloud data in Supabase must NOT be deleted on logout'
   );

@@ -170,6 +170,13 @@ async function runSwFifoFlush() {
     if (!rawEndpoint || rawEndpoint === 'pending_endpoint') {
       break;
     }
+    if (
+      /account_key=(?:default|guest_local)(?:&|$)/i.test(rawEndpoint) ||
+      /(?:@|%40)7amgym\.app/i.test(rawEndpoint)
+    ) {
+      await deleteIndexedDbOutboxItem(item.id);
+      continue;
+    }
     const endpoint = sanitizeSyncUrlSw(rawEndpoint);
     try {
       const isApi = endpoint.includes('/api/state');

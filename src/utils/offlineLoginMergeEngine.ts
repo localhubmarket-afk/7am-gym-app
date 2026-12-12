@@ -18,7 +18,9 @@ import {
   stampGymStateLastUpdated
 } from './workoutSyncEngine';
 import {
+  isPlaceholderIdentityEmail,
   isTransientRetryableSyncFailure,
+  sanitizeLegacyPlaceholderState,
   sanitizeStateSyncUrlFields,
   sanitizeSyncUrl
 } from './cloudDatabaseSync';
@@ -351,7 +353,9 @@ export function buildLocalWinsMergedState<T extends Record<string, any>>(
   nowIso: string = new Date().toISOString()
 ): T {
   const cloned = JSON.parse(JSON.stringify(localState || {})) as T;
-  const cleanEmail = String(identity.email || '').trim().toLowerCase();
+  sanitizeLegacyPlaceholderState(cloned);
+  const rawIdentityEmail = String(identity.email || '').trim().toLowerCase();
+  const cleanEmail = isPlaceholderIdentityEmail(rawIdentityEmail) ? '' : rawIdentityEmail;
   const cleanName = String(identity.name || '').trim();
   const existingProfile =
     cloned.userProfile && typeof cloned.userProfile === 'object' ? cloned.userProfile : {};
@@ -726,7 +730,20 @@ async function executeFifoFlushToSupabase(options?: {
     };
   }
 
-  const dynamicEndpoint = String(options?.resolveEndpoint?.() || '').trim();
+  const hasEndpointResolver = typeof options?.resolveEndpoint === 'function';
+  const dynamicEndpoint = hasEndpointResolver ? String(options.resolveEndpoint!() || '').trim() : '';
+  if (hasEndpointResolver && !dynamicEndpoint) {
+    // Guest Mode (no authenticated session): never flush queued outbox items to `/api/state`.
+    return {
+      online: true,
+      attempted: 0,
+      flushedCount: 0,
+      remainingCount: mergedQueue.length,
+      syncedAtIso: null,
+      lastError: null,
+      stoppedOnError: false
+    };
+  }
   const remainingQueue = [...mergedQueue];
   let attempted = 0;
   let flushedCount = 0;
@@ -742,6 +759,16 @@ async function executeFifoFlushToSupabase(options?: {
     const item = remainingQueue[0];
     const rawItemEndpoint =
       item.endpoint && item.endpoint !== 'pending_endpoint' ? item.endpoint.trim() : '';
+    if (
+      !dynamicEndpoint &&
+      (/account_key=(?:default|guest_local)(?:&|$)/i.test(rawItemEndpoint) ||
+        /(?:@|%40)7amgym\.app/i.test(rawItemEndpoint))
+    ) {
+      remainingQueue.shift();
+      writeSyncOutbox(remainingQueue, store);
+      await removeIndexedDbSyncItem(item.id).catch(() => {});
+      continue;
+    }
     const validDynamicEndpoint = dynamicEndpoint ? sanitizeSyncUrl(dynamicEndpoint) : '';
     const validItemEndpoint = rawItemEndpoint ? sanitizeSyncUrl(rawItemEndpoint) : '';
     const targetEndpoint = validDynamicEndpoint || validItemEndpoint;

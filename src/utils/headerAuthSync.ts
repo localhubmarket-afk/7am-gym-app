@@ -1,3 +1,4 @@
+import { isPlaceholderIdentityEmail } from './cloudDatabaseSync';
 import { resolveDisplayUsername } from './wizardValidation';
 import { STARTUP_AUTH_TIMEOUT_MS, resolvePromiseWithHardTimeout } from './startupBootResilience';
 
@@ -152,13 +153,21 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
   const isAuthLoading = Boolean(options.isAuthLoading);
 
   const meta = sessionUser?.user_metadata ?? null;
-  const sessionEmail = String(sessionUser?.email || '').trim().toLowerCase();
-  const sessionId = String(sessionUser?.id || '').trim();
-  const sessionMetaName = String(
-    meta?.given_name || meta?.name || meta?.full_name || meta?.display_name || ''
-  ).trim();
-  const sessionAvatarUrl = sanitizeAvatarUrl(meta?.avatar_url || meta?.picture);
-  const sessionProvider = String(sessionUser?.app_metadata?.provider || '').trim() || null;
+  const rawSessionEmail = String(sessionUser?.email || '').trim().toLowerCase();
+  const isPlaceholderSession = isPlaceholderIdentityEmail(rawSessionEmail);
+  const sessionEmail = isPlaceholderSession ? '' : rawSessionEmail;
+  const sessionId = isPlaceholderSession ? '' : String(sessionUser?.id || '').trim();
+  const sessionMetaName = isPlaceholderSession
+    ? ''
+    : String(
+        meta?.given_name || meta?.name || meta?.full_name || meta?.display_name || ''
+      ).trim();
+  const sessionAvatarUrl = isPlaceholderSession
+    ? null
+    : sanitizeAvatarUrl(meta?.avatar_url || meta?.picture);
+  const sessionProvider = isPlaceholderSession
+    ? null
+    : String(sessionUser?.app_metadata?.provider || '').trim() || null;
 
   const rawLocalName = String(localProfile?.name || '').trim();
   const rawLocalEmail = String(localProfile?.email || '').trim().toLowerCase();
@@ -167,9 +176,9 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
     rawLocalName && !GENERIC_PLACEHOLDER_NAMES.has(rawLocalName.toLowerCase())
   );
   // Treat as guest only when explicitly flagged as guest AND lacking a real named account
-  // (prevents a stale `isGuest: true` flag from hiding a real hydrated account like François).
-  // Legacy placeholder/demo identities (e.g. old hardcoded rancois@7amgym.app) are never a real account.
-  const isPlaceholderLocalIdentity = /@7amgym\.app$/i.test(rawLocalEmail);
+  // (prevents a stale `isGuest: true` flag from hiding a real hydrated account).
+  // Legacy placeholder/demo identities are never a real account.
+  const isPlaceholderLocalIdentity = isPlaceholderIdentityEmail(rawLocalEmail);
   const isLocalGuest = Boolean(
     isPlaceholderLocalIdentity ||
     localProfile?.explicitLoggedOut ||

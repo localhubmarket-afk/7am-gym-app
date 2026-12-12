@@ -523,7 +523,7 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     }
 
     const client = resolveClient();
-    const recordId = options.getRecordId() || 'default';
+    const recordId = options.getRecordId() || 'guest_local';
 
     if (isGuestRealtimeRecordId(recordId)) {
       unsubscribe();
@@ -585,6 +585,13 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     // Always stamp and save locally first so no progress is ever lost
     const stamped = stampGymStateLastUpdated(nextState, new Date().toISOString());
     persistLocalSnapshot(stamped);
+
+    const recordId = options.getRecordId() || resolveGymStateRecordId(stamped?.userProfile?.email);
+    if (isGuestRealtimeRecordId(recordId)) {
+      debouncedPush.cancel();
+      updateStatus('local_only', GUEST_REALTIME_STATUS_MESSAGE);
+      return;
+    }
 
     if (!enabled) {
       updateStatus('disabled', 'Saved on this device only.');

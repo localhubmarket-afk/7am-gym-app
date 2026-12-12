@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { isPlaceholderIdentityEmail } from '../utils/cloudDatabaseSync';
 import { resolveDisplayUsername } from '../utils/wizardValidation';
 import {
   authenticateWithBiometricPasskey,
@@ -230,7 +231,7 @@ export const AccountLoginModal: React.FC<AccountLoginModalProps> = ({
     setErrorMessage('');
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+    if (!cleanEmail || !cleanEmail.includes('@') || isPlaceholderIdentityEmail(cleanEmail)) {
       setErrorMessage('Please enter a valid email address.');
       return;
     }
@@ -258,27 +259,37 @@ export const AccountLoginModal: React.FC<AccountLoginModalProps> = ({
     });
   }
 
-  function handleProviderClick(provider: OAuthProvider) {
+  async function handleProviderClick(provider: OAuthProvider) {
     setErrorMessage('');
     const cleanEmail = email.trim().toLowerCase();
-    const fallbackEmail =
-      cleanEmail && cleanEmail.includes('@')
-        ? cleanEmail
-        : provider === 'apple'
-          ? 'francois@icloud.com'
-          : 'francois@gmail.com';
-    const displayName = resolveDisplayUsername({
-      name: firstName.trim(),
-      email: fallbackEmail,
-      authProvider: `${provider}_oauth`
-    });
+    if (cleanEmail) {
+      if (!cleanEmail.includes('@') || isPlaceholderIdentityEmail(cleanEmail)) {
+        setErrorMessage('Please enter a valid email address.');
+        return;
+      }
+      const displayName = resolveDisplayUsername({
+        name: firstName.trim(),
+        email: cleanEmail,
+        authProvider: `${provider}_oauth`
+      });
 
-    setPendingVerification({
-      displayName,
-      email: fallbackEmail,
-      provider: `${provider}_oauth`,
-      oauthProvider: provider
-    });
+      setPendingVerification({
+        displayName,
+        email: cleanEmail,
+        provider: `${provider}_oauth`,
+        oauthProvider: provider
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await onOAuthLogin(provider);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to complete login. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   async function handleConfirmVerification() {

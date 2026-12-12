@@ -1,3 +1,5 @@
+import { isPlaceholderIdentityEmail } from './cloudDatabaseSync';
+
 export type WizardDifficulty = 'easy' | 'medium' | 'hard';
 
 export type WizardBaseDiet =
@@ -869,7 +871,11 @@ export function resolveDisplayUsername(profile: {
 } | null | undefined): string {
   if (!profile || typeof profile !== 'object') return 'Sign In';
   const rawName = String(profile.name || '').trim();
-  const rawEmail = String(profile.email || '').trim().toLowerCase();
+  const candidateEmail = String(profile.email || '').trim().toLowerCase();
+  const rawEmail = isPlaceholderIdentityEmail(candidateEmail) ? '' : candidateEmail;
+  if (isPlaceholderIdentityEmail(candidateEmail)) {
+    return 'Sign In';
+  }
 
   if (rawName && !PROVIDER_ONLY_LABELS.has(rawName.toLowerCase())) {
     return rawName.split(/\s+/)[0];

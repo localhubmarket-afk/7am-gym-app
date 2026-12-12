@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { GUEST_LOCAL_ACCOUNT_KEY, normalizeSyncEmail } from '../utils/cloudDatabaseSync';
 import { createTimeoutSafeAuthLock, SUPABASE_LOCK_TIMEOUT_MS } from '../utils/startupBootResilience';
 
 export interface SupabasePublicConfig {
@@ -87,12 +88,12 @@ export function isSupabaseRealtimeConfigured(): boolean {
 /**
  * Matches the exact row `id` convention used by `/api/state.js` in the `gym_state` table:
  * - Signed-in email: `user_<lowercase_email>`
- * - Guest / shared default row: `default`
+ * - Unauthenticated / guest / placeholder identity: `guest_local` (never `default`)
  */
 export function resolveGymStateRecordId(email?: string | null): string {
-  const clean = String(email || '').trim().toLowerCase();
-  if (clean && clean !== 'default' && clean.includes('@')) {
-    return `user_${clean}`;
+  const normalized = normalizeSyncEmail(email);
+  if (normalized) {
+    return `user_${normalized}`;
   }
-  return 'default';
+  return GUEST_LOCAL_ACCOUNT_KEY;
 }

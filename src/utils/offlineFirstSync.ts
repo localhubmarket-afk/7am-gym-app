@@ -16,6 +16,7 @@ import {
 import { parseTimestampMs } from './workoutSyncEngine';
 import {
   isTransientRetryableSyncFailure,
+  sanitizeLegacyPlaceholderState,
   sanitizeStateSyncUrlFields,
   sanitizeSyncUrl
 } from './cloudDatabaseSync';
@@ -88,8 +89,19 @@ export async function hydrateGymStateLocalFirst(options: {
     options.recordKey || DEFAULT_GYM_STATE_RECORD_KEY
   );
   const lsState = options.localStorageState || null;
-  if (idbRecord?.gymState) sanitizeStateSyncUrlFields(idbRecord.gymState);
-  if (lsState) sanitizeStateSyncUrlFields(lsState);
+  if (idbRecord?.gymState) {
+    sanitizeStateSyncUrlFields(idbRecord.gymState);
+    if (sanitizeLegacyPlaceholderState(idbRecord.gymState)) {
+      await saveGymStateToIndexedDB(
+        idbRecord.gymState,
+        options.recordKey || DEFAULT_GYM_STATE_RECORD_KEY
+      ).catch(() => {});
+    }
+  }
+  if (lsState) {
+    sanitizeStateSyncUrlFields(lsState);
+    sanitizeLegacyPlaceholderState(lsState);
+  }
 
   if (!idbRecord && !lsState) {
     return { state: null, source: 'none' };
@@ -145,7 +157,18 @@ async function runFlushIndexedDbSyncOutbox(options?: {
     };
   }
 
-  const dynamicEndpoint = String(options?.resolveEndpoint?.() || '').trim();
+  const hasEndpointResolver = typeof options?.resolveEndpoint === 'function';
+  const dynamicEndpoint = hasEndpointResolver ? String(options.resolveEndpoint!() || '').trim() : '';
+  if (hasEndpointResolver && !dynamicEndpoint) {
+    // Guest Mode (no authenticated session): never flush queued outbox items to `/api/state`.
+    return {
+      attempted: 0,
+      flushed: 0,
+      remaining: pending.length,
+      syncedAtIso: null,
+      stoppedOnError: false
+    };
+  }
   let attempted = 0;
   let flushed = 0;
   let stoppedOnError = false;
@@ -156,6 +179,14 @@ async function runFlushIndexedDbSyncOutbox(options?: {
   for (const item of pending) {
     const rawItemEndpoint =
       item.endpoint && item.endpoint !== 'pending_endpoint' ? item.endpoint.trim() : '';
+    if (
+      !dynamicEndpoint &&
+      (/account_key=(?:default|guest_local)(?:&|$)/i.test(rawItemEndpoint) ||
+        /(?:@|%40)7amgym\.app/i.test(rawItemEndpoint))
+    ) {
+      await removeIndexedDbSyncItem(item.id);
+      continue;
+    }
     const validDynamicEndpoint = dynamicEndpoint ? sanitizeSyncUrl(dynamicEndpoint) : '';
     const validItemEndpoint = rawItemEndpoint ? sanitizeSyncUrl(rawItemEndpoint) : '';
     const targetEndpoint = validDynamicEndpoint || validItemEndpoint;

@@ -13,6 +13,7 @@ import { serializeStateForPersistence } from '../utils/workoutLogic';
 import {
   AUTO_SYNC_DEBOUNCE_MS,
   createSupabaseRealtimeSyncManager,
+  isGuestRealtimeRecordId,
   loadAutoSyncPreference,
   saveAutoSyncPreference,
   type ForceSyncResult,
@@ -136,6 +137,21 @@ export function useAutoGymSync<T extends GymStateTimestamped>({
   const hasMountedMutationEffectRef = useRef(false);
   const lastPushedSignatureRef = useRef<string>('');
 
+  const resolveCurrentRecordId = useCallback((): string => {
+    if (userEmailRef.current !== undefined) {
+      return resolveGymStateRecordId(userEmailRef.current);
+    }
+    const st = stateRef.current;
+    if (
+      st?.isGuestMode ||
+      st?.userProfile?.isGuest ||
+      st?.userProfile?.explicitLoggedOut ||
+      st?.userProfile?.authProvider === 'guest_local'
+    ) {
+      return 'guest_local';
+    }
+    return resolveGymStateRecordId(st?.userProfile?.email);
+  }, []);
   const persistLocalOnly = useCallback(
     (nextState: T) => {
       if (typeof window === 'undefined') return;
@@ -164,8 +180,7 @@ export function useAutoGymSync<T extends GymStateTimestamped>({
   if (!realtimeManagerRef.current) {
     realtimeManagerRef.current = createSupabaseRealtimeSyncManager<T>({
       getLocalState: () => stateRef.current,
-      getRecordId: () =>
-        resolveGymStateRecordId(userEmailRef.current || stateRef.current?.userProfile?.email),
+      getRecordId: () => resolveCurrentRecordId(),
       getApiEndpoint: () => endpointRef.current,
       storageKey,
       debounceMs: backgroundDebounceMs,
@@ -208,7 +223,13 @@ export function useAutoGymSync<T extends GymStateTimestamped>({
   const reconcileWithSupabase = useCallback(
     async (forceRemoteOnInit = false) => {
       const endpoint = endpointRef.current;
-      if (!endpoint || isReconcilingRef.current) return;
+      const recordId = resolveCurrentRecordId();
+      if (!endpoint || isGuestRealtimeRecordId(recordId) || isReconcilingRef.current) {
+        if (isGuestRealtimeRecordId(recordId)) {
+          setSyncStatus('local_only');
+        }
+        return;
+      }
       if (!isAutoSyncEnabled && !forceRemoteOnInit) return;
       isReconcilingRef.current = true;
       engineRef.current?.cancelPendingBackgroundPush();
@@ -266,16 +287,24 @@ export function useAutoGymSync<T extends GymStateTimestamped>({
     lastPushedSignatureRef.current = serialized;
     persistLocalOnly(gymState);
 
-    if (!isAutoSyncEnabled) {
+    if (!isAutoSyncEnabled || isGuestRealtimeRecordId(resolveCurrentRecordId())) {
       setSyncStatus('local_only');
       return;
     }
     setSyncStatus('syncing');
     realtimeManagerRef.current?.scheduleDebouncedPush(gymState, 'state_mutation');
-  }, [gymState, isAutoSyncEnabled, persistLocalOnly]);
+  }, [gymState, isAutoSyncEnabled, persistLocalOnly, resolveCurrentRecordId]);
 
   // Task 3 & Task 4: Supabase Realtime UPDATE Subscription + Online/Offline Graceful Fallback
-  const activeRecordId = resolveGymStateRecordId(userEmail || gymState?.userProfile?.email);
+  const activeRecordId =
+    userEmail !== undefined
+      ? resolveGymStateRecordId(userEmail)
+      : gymState?.isGuestMode ||
+          gymState?.userProfile?.isGuest ||
+          gymState?.userProfile?.explicitLoggedOut ||
+          gymState?.userProfile?.authProvider === 'guest_local'
+        ? 'guest_local'
+        : resolveGymStateRecordId(gymState?.userProfile?.email);
   useEffect(() => {
     const manager = realtimeManagerRef.current;
     if (!manager) return;
@@ -459,7 +488,7 @@ export function useAutoGymSync<T extends GymStateTimestamped>({
         const stamped = stampGymStateLastUpdated({ ...draft }, new Date().toISOString());
         stateRef.current = stamped;
         persistLocalOnly(stamped);
-        if (isAutoSyncEnabled && immediate) {
+        if (isAutoSyncEnabled && immediate && !isGuestRealtimeRecordId(resolveCurrentRecordId())) {
           void engineRef.current?.pushGymStateInBackground(reason, true);
         }
         return stamped;

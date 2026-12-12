@@ -430,7 +430,20 @@ export function sanitizeStoredCustomSyncUrl(
       const list = JSON.parse(outboxRaw);
       if (!Array.isArray(list)) continue;
       let mutated = false;
-      const cleaned = list.map((entry) => {
+      const cleaned = list
+        .filter((entry) => {
+          if (!entry || typeof entry !== 'object') return true;
+          const ep = typeof entry.endpoint === 'string' ? entry.endpoint : '';
+          if (
+            /account_key=(?:default|guest_local)(?:&|$)/i.test(ep) ||
+            /(?:@|%40)7amgym\.app/i.test(ep)
+          ) {
+            mutated = true;
+            return false;
+          }
+          return true;
+        })
+        .map((entry) => {
         if (!entry || typeof entry !== 'object') return entry;
         const nextEntry = { ...entry };
         if (
@@ -487,11 +500,77 @@ export const GUEST_LOCAL_ACCOUNT_KEY = 'guest_local';
 export const GUEST_LOCAL_SYNC_LABEL = 'Local Guest Mode';
 
 /**
- * Legacy placeholder / demo identities (e.g. the old hardcoded `francois@7amgym.app` seed) are NEVER a real
- * authenticated account and must never become a `gym_state` row key.
+ * Legacy placeholder / demo identities are NEVER a real authenticated account
+ * and must never become a `gym_state` row key.
  */
 export function isPlaceholderIdentityEmail(raw: unknown): boolean {
   return /@7amgym\.app$/i.test(String(raw || '').trim());
+}
+
+/**
+ * Strips any legacy placeholder identity (`*@7amgym.app`) from `userProfile`, `accountsByEmail`,
+ * `capturedLeads`, `undoBackup`, and `fullStateUndoBackup` without erasing workout or nutrition logs.
+ */
+export function sanitizeLegacyPlaceholderState(stateObj?: Record<string, any> | null): boolean {
+  if (!stateObj || typeof stateObj !== 'object' || Array.isArray(stateObj)) return false;
+  let changed = false;
+
+  if (stateObj.userProfile && typeof stateObj.userProfile === 'object') {
+    if (isPlaceholderIdentityEmail(stateObj.userProfile.email)) {
+      stateObj.userProfile = {
+        ...stateObj.userProfile,
+        name: '',
+        email: '',
+        isGuest: true,
+        authProvider: 'guest_local'
+      };
+      stateObj.isGuestMode = true;
+      changed = true;
+    }
+  }
+
+  if (stateObj.accountsByEmail && typeof stateObj.accountsByEmail === 'object') {
+    for (const key of Object.keys(stateObj.accountsByEmail)) {
+      const entry = stateObj.accountsByEmail[key];
+      if (
+        isPlaceholderIdentityEmail(key) ||
+        (entry &&
+          typeof entry === 'object' &&
+          entry.profile &&
+          isPlaceholderIdentityEmail(entry.profile.email))
+      ) {
+        delete stateObj.accountsByEmail[key];
+        changed = true;
+      } else if (entry && typeof entry === 'object' && entry.snapshot) {
+        if (sanitizeLegacyPlaceholderState(entry.snapshot)) {
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(stateObj.capturedLeads)) {
+    const filtered = stateObj.capturedLeads.filter(
+      (lead: any) => !(lead && isPlaceholderIdentityEmail(lead.email))
+    );
+    if (filtered.length !== stateObj.capturedLeads.length) {
+      stateObj.capturedLeads = filtered;
+      changed = true;
+    }
+  }
+
+  if (stateObj.undoBackup && typeof stateObj.undoBackup === 'object') {
+    if (sanitizeLegacyPlaceholderState(stateObj.undoBackup)) {
+      changed = true;
+    }
+  }
+  if (stateObj.fullStateUndoBackup && typeof stateObj.fullStateUndoBackup === 'object') {
+    if (sanitizeLegacyPlaceholderState(stateObj.fullStateUndoBackup)) {
+      changed = true;
+    }
+  }
+
+  return changed;
 }
 
 export interface CloudSyncStatusSnapshot {
@@ -500,6 +579,7 @@ export interface CloudSyncStatusSnapshot {
   detail: string;
   updatedAt: string | null;
   accountKey: string;
+  email?: string | null;
   httpStatus?: number | null;
 }
 
@@ -512,7 +592,15 @@ export interface LiveAuthSessionLike {
 
 export function normalizeSyncEmail(raw: unknown): string {
   const clean = String(raw || '').trim().toLowerCase();
-  if (!clean || clean === 'default' || clean === 'guest' || clean === 'anonymous') return '';
+  if (
+    !clean ||
+    clean === 'default' ||
+    clean === 'guest' ||
+    clean === 'guest_local' ||
+    clean === 'anonymous'
+  ) {
+    return '';
+  }
   if (clean.startsWith('user_')) {
     const inner = clean.slice(5).trim();
     return inner.includes('@') && !isPlaceholderIdentityEmail(inner) ? inner : '';
@@ -862,14 +950,24 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
   let isHydratingRemote = false;
 
   const initialAcct = options.resolveAccountEndpoint();
-  const isGuestAccount = (acct: { accountKey: string; endpoint: string }) =>
-    !acct.endpoint || acct.accountKey === GUEST_LOCAL_ACCOUNT_KEY || acct.accountKey === 'default';
+  const isGuestAccount = (acct: { accountKey: string; email?: string; endpoint: string }) => {
+    if (!acct.endpoint || !acct.accountKey) return true;
+    if (acct.accountKey === GUEST_LOCAL_ACCOUNT_KEY || acct.accountKey === 'default') return true;
+    if (!acct.accountKey.startsWith('user_')) return true;
+    const keyEmail = acct.accountKey.slice(5).trim();
+    if (!keyEmail || isPlaceholderIdentityEmail(keyEmail)) return true;
+    if (acct.email !== undefined && (!acct.email || isPlaceholderIdentityEmail(acct.email))) {
+      return true;
+    }
+    return false;
+  };
   const guestStatus = (updatedAt: string | null): CloudSyncStatusSnapshot => ({
     phase: 'guest',
     label: GUEST_LOCAL_SYNC_LABEL,
     detail: GUEST_LOCAL_SYNC_LABEL,
     updatedAt,
     accountKey: GUEST_LOCAL_ACCOUNT_KEY,
+    email: null,
     httpStatus: null
   });
   const initialIsGuest = isGuestAccount(initialAcct);
@@ -881,10 +979,18 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
     detail: 'Checking cloud database...',
     updatedAt: getStateLastUpdatedIso(options.getState()),
     accountKey: initialAcct.accountKey,
+    email: normalizeSyncEmail(initialAcct.email) || null,
     httpStatus: null
   };
 
   function emitStatus(next: CloudSyncStatusSnapshot) {
+    if (next.phase !== 'guest' && next.email === undefined) {
+      const latestAcct = options.resolveAccountEndpoint();
+      next = {
+        ...next,
+        email: normalizeSyncEmail(latestAcct?.email) || null
+      };
+    }
     currentStatus = next;
     options.onStatusChange?.(next);
   }

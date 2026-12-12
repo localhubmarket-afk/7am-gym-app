@@ -5,16 +5,36 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 import { createStateApiHandler, resolveAccountRecordIdentity } from '../../api/state.js';
+import authLeadHandler from '../../api/auth-lead.js';
+import { resolveGymStateRecordId } from '../lib/supabaseClient.ts';
 import {
   createCloudStateSyncClient,
   normalizeSyncEmail,
   resolveSyncAccountEndpoint
 } from './cloudDatabaseSync.ts';
-import { resolveHeaderAuthState } from './headerAuthSync.ts';
+import {
+  forcePullGymStateFromCloud,
+  resolveAuthenticatedGymStateIds
+} from './dataMigrationAndPull.ts';
+import {
+  clearAllGymIndexedDbStores,
+  enqueueIndexedDbSyncItem,
+  loadGymStateFromIndexedDB,
+  saveGymStateToIndexedDB
+} from './gymIndexedDb.ts';
+import { resolveHeaderAuthState, syncDomHeaderAuthButton } from './headerAuthSync.ts';
 import {
   LOGGED_OUT_HEADER_BUTTON_LABEL,
-  LOGGED_OUT_SYNC_STATUS_LABEL
+  LOGGED_OUT_SYNC_STATUS_LABEL,
+  isWorkspaceAuthenticated
 } from './logoutFlow.ts';
+import {
+  flushIndexedDbSyncOutbox,
+  hydrateGymStateLocalFirst
+} from './offlineFirstSync.ts';
+import { flushSyncOutboxToSupabase, writeSyncOutbox } from './offlineLoginMergeEngine.ts';
+import { createSupabaseRealtimeSyncManager } from './realtimeAutoSync.ts';
+import { resolveDisplayUsername } from './wizardValidation.ts';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..', '..');
 const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
@@ -45,11 +65,29 @@ test('(a) source has no hardcoded owner/demo identity (francois@7amgym.app / Fra
   const withoutHeal = html.replace(/<script id="boot-self-heal">[\s\S]*?<\/script>/, '');
   assert.doesNotMatch(withoutHeal, /7amgym\.app/i);
 
-  for (const rel of ['api/state.js', 'src/utils/cloudDatabaseSync.ts', 'src/utils/headerAuthSync.ts', 'src/utils/wizardValidation.ts']) {
+  for (const rel of [
+    'api/state.js',
+    'api/auth-lead.js',
+    'src/components/AccountLoginModal.tsx',
+    'src/lib/supabaseClient.ts',
+    'src/hooks/useAutoGymSync.ts',
+    'src/utils/cloudDatabaseSync.ts',
+    'src/utils/dataMigrationAndPull.ts',
+    'src/utils/headerAuthSync.ts',
+    'src/utils/logoutFlow.ts',
+    'src/utils/wizardValidation.ts'
+  ]) {
     const src = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
     assert.doesNotMatch(src, /francois@7amgym\.app'/i, `${rel} must not hardcode the owner email as an identity`);
+    assert.doesNotMatch(src, /francois@icloud\.com|francois@gmail\.com/i, `${rel} must not hardcode owner OAuth fallback emails`);
     assert.doesNotMatch(src, /return 'François'/);
   }
+
+  // Static HTML defaults directly to "Log In" and "Local Guest Mode" with zero placeholder emails
+  assert.match(html, /<span id="header-login-label"[^>]*>Log In<\/span>/);
+  assert.match(html, /id="cloud-sync-status-indicator"[\s\S]{0,260}?data-sync-phase="guest"/);
+  assert.match(html, /<span id="cloud-sync-status-text"[^>]*>Local Guest Mode<\/span>/);
+  assert.match(html, /<span id="cloud-sync-account-pill"[^>]*>Guest<\/span>/);
 });
 
 test('(a) default state boots unauthenticated: blank guest profile, no saved accounts, no seeded logs/photos/weights', () => {
@@ -104,6 +142,14 @@ test('(a) a stale cached placeholder profile never shows as an account in the he
   assert.equal(header.status, 'signed-out');
   assert.equal(header.displayName, 'Log In');
   assert.equal(header.email, null);
+  assert.equal(
+    isWorkspaceAuthenticated(
+      { userProfile: { name: 'François', email: PLACEHOLDER, isGuest: false } },
+      { user: { id: 'legacy-id', email: PLACEHOLDER } }
+    ),
+    false
+  );
+  assert.equal(resolveDisplayUsername({ name: '', email: PLACEHOLDER }), 'Sign In');
 });
 
 test('(a) legacy placeholder is cleared on next load without erasing valid local workout logs', async () => {
@@ -114,18 +160,38 @@ test('(a) legacy placeholder is cleared on next load without erasing valid local
     userProfile: { name: 'François', email: PLACEHOLDER, isGuest: false },
     accountsByEmail: {
       [PLACEHOLDER]: { profile: { email: PLACEHOLDER }, workoutLogs: {} },
-      'real.person@example.com': { profile: { email: 'real.person@example.com' } }
+      'real.person@example.com': {
+        profile: { email: 'real.person@example.com' },
+        snapshot: { userProfile: { email: PLACEHOLDER }, workoutLogs }
+      }
+    },
+    undoBackup: {
+      userProfile: { name: 'François', email: PLACEHOLDER },
+      workoutLogs
     },
     capturedLeads: [{ email: PLACEHOLDER }, { email: 'lead@example.com' }]
   };
   const backing = new Map<string, string>([
     ['bws_vegan_7am_app_v1', JSON.stringify(staleState)],
+    [
+      'budget_gym_conflict_backup_snapshot_v1',
+      JSON.stringify({
+        accountEmail: PLACEHOLDER,
+        gymState: { userProfile: { email: PLACEHOLDER }, workoutLogs }
+      })
+    ],
+    ['sb-legacy-auth-token', JSON.stringify({ user: { email: PLACEHOLDER } })],
     ['budget_gym_last_sync_email', PLACEHOLDER],
     [
       'sync_outbox',
       JSON.stringify([
         { id: 'a', endpoint: 'https://7am-gym-app.vercel.app/api/state?account_key=default' },
-        { id: 'b', endpoint: 'https://7am-gym-app.vercel.app/api/state?account_key=user_athlete.test%40example.com' }
+        { id: 'g', endpoint: 'https://7am-gym-app.vercel.app/api/state?account_key=guest_local' },
+        {
+          id: 'b',
+          endpoint: 'https://7am-gym-app.vercel.app/api/state?account_key=user_athlete.test%40example.com',
+          payloadJson: JSON.stringify({ userProfile: { email: PLACEHOLDER }, workoutLogs })
+        }
       ])
     ],
     ['unrelated', 'keep me']
@@ -143,8 +209,8 @@ test('(a) legacy placeholder is cleared on next load without erasing valid local
     localStorage,
     sessionStorage: { getItem: () => null, setItem() {} },
     navigator: {},
-    location: { reload() {} },
-    name: '',
+    location: { reload() {}, hash: '' },
+    name: 'BWS_STATE:' + JSON.stringify({ userProfile: { name: 'François', email: PLACEHOLDER }, workoutLogs }),
     URL
   };
   win.window = win;
@@ -161,10 +227,32 @@ test('(a) legacy placeholder is cleared on next load without erasing valid local
   assert.deepEqual(Object.keys(cleaned.accountsByEmail), ['real.person@example.com']);
   assert.equal(cleaned.capturedLeads.length, 1);
   assert.equal(backing.has('budget_gym_last_sync_email'), false);
+  assert.equal(backing.has('sb-legacy-auth-token'), false);
   assert.equal(backing.get('unrelated'), 'keep me');
   const outbox = JSON.parse(backing.get('sync_outbox')!);
-  assert.deepEqual(outbox.map((i: any) => i.id), ['b'], 'outbox entries for the shared default row are dropped');
+  assert.deepEqual(outbox.map((i: any) => i.id), ['b'], 'outbox entries for shared default / guest_local rows are dropped');
   assert.doesNotMatch(Array.from(backing.values()).join('\n'), /7amgym\.app/);
+  assert.doesNotMatch(win.name, /7amgym\.app/);
+  const cleanedWindowNameState = JSON.parse(win.name.slice('BWS_STATE:'.length));
+  assert.deepEqual(cleanedWindowNameState.workoutLogs, workoutLogs, 'window.name fallback workout logs preserved');
+
+  // IndexedDB hydration also sanitizes any cached placeholder identity without losing workout logs
+  await clearAllGymIndexedDbStores();
+  await saveGymStateToIndexedDB({
+    currentWeek: 2,
+    userProfile: { name: 'François', email: PLACEHOLDER, isGuest: false },
+    accountsByEmail: { [PLACEHOLDER]: { profile: { email: PLACEHOLDER } } },
+    workoutLogs,
+    last_updated: '2026-12-10T07:00:00.000Z'
+  });
+  const hydratedIdb = await hydrateGymStateLocalFirst({ localStorageState: null });
+  assert.equal(hydratedIdb.state?.userProfile?.email, '');
+  assert.equal(hydratedIdb.state?.userProfile?.isGuest, true);
+  assert.deepEqual(hydratedIdb.state?.accountsByEmail, {});
+  assert.deepEqual(hydratedIdb.state?.workoutLogs, workoutLogs);
+  const storedIdb = await loadGymStateFromIndexedDB();
+  assert.equal(storedIdb?.gymState?.userProfile?.email, '');
+  await clearAllGymIndexedDbStores();
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -273,9 +361,12 @@ test('(b) guest sync client never issues a fetch (push, debounced mutation push,
   assert.equal(persisted[persisted.length - 1].workoutLogs.w1_0_mon_bench_1.weight, '95');
 });
 
-test('(b) legacy placeholder emails never resolve to an account or the default row', () => {
+test('(b) legacy placeholder emails never resolve to an account or the default row', async () => {
   assert.equal(normalizeSyncEmail(PLACEHOLDER), '');
   assert.equal(normalizeSyncEmail(`user_${PLACEHOLDER}`), '');
+  assert.equal(resolveGymStateRecordId(''), 'guest_local');
+  assert.equal(resolveGymStateRecordId('default'), 'guest_local');
+  assert.equal(resolveGymStateRecordId(PLACEHOLDER), 'guest_local');
   const acct = resolveSyncAccountEndpoint({
     state: { userProfile: { email: PLACEHOLDER } },
     liveSession: { user: { email: PLACEHOLDER } },
@@ -283,6 +374,139 @@ test('(b) legacy placeholder emails never resolve to an account or the default r
   });
   assert.equal(acct.accountKey, 'guest_local');
   assert.equal(acct.endpoint, '');
+
+  const authIds = await resolveAuthenticatedGymStateIds({
+    userEmail: PLACEHOLDER,
+    recordId: 'default',
+    supabaseClient: null
+  });
+  assert.deepEqual(authIds.candidateIds, []);
+  assert.equal(authIds.primaryId, '');
+
+  let pullFetchCount = 0;
+  const pullRes = await forcePullGymStateFromCloud({
+    userEmail: PLACEHOLDER,
+    apiEndpoint: '/api/state',
+    supabaseClient: null,
+    isOnlineFn: () => true,
+    fetchImpl: (async () => {
+      pullFetchCount += 1;
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch
+  });
+  assert.equal(pullRes.ok, false);
+  assert.equal(pullRes.recordId, null);
+  assert.equal(pullFetchCount, 0, 'forcePullGymStateFromCloud must never fetch /api/state without a valid account');
+});
+
+test('(b) realtime sync manager and offline outbox flushers never issue network calls or default writes in guest mode', async () => {
+  await clearAllGymIndexedDbStores();
+  const fetchCalls: string[] = [];
+  const upsertedRows: any[] = [];
+  const spyFetch = (async (url: any) => {
+    fetchCalls.push(String(url));
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+
+  const memMap = new Map<string, string>();
+  const memStore = {
+    getItem: (k: string) => (memMap.has(k) ? memMap.get(k)! : null),
+    setItem: (k: string, v: string) => void memMap.set(k, String(v)),
+    removeItem: (k: string) => void memMap.delete(k)
+  };
+
+  let guestState: any = {
+    isGuestMode: true,
+    userProfile: { name: '', email: '', isGuest: true, authProvider: 'guest_local' },
+    workoutLogs: { w1_0_mon_bench_1: { weight: '115', reps: '10', done: true } }
+  };
+  let scheduledTimers = 0;
+  const rtMgr = createSupabaseRealtimeSyncManager({
+    getLocalState: () => guestState,
+    getRecordId: () => resolveGymStateRecordId(guestState.userProfile.email),
+    getApiEndpoint: () => '',
+    storage: memStore,
+    storageKey: 'bws_vegan_7am_app_v1',
+    fetchImpl: spyFetch,
+    isOnlineFn: () => true,
+    setTimer: () => {
+      scheduledTimers += 1;
+      return 1;
+    },
+    clearTimer: () => {},
+    supabaseClient: {
+      channel: () => {
+        throw new Error('guest mode must never open a Realtime channel');
+      },
+      removeChannel: async () => {},
+      from: () => ({
+        upsert: async (rows: any[]) => {
+          upsertedRows.push(...rows);
+          return { error: null };
+        }
+      })
+    },
+    onRemoteStateApplied: (next) => {
+      guestState = next;
+    }
+  });
+
+  rtMgr.subscribe();
+  rtMgr.scheduleDebouncedPush(guestState, 'set_logged');
+  assert.equal(scheduledTimers, 0, 'guest mode must not schedule debounced cloud push timers');
+  const pushNowRes = await rtMgr.pushNow(guestState, 'set_logged');
+  assert.equal(pushNowRes.pushed, false);
+  const forceRes = await rtMgr.forceSyncNow();
+  assert.equal(forceRes.pushed, false);
+  assert.equal(forceRes.pulled, false);
+  const pullRes = await rtMgr.forcePullFromCloud();
+  assert.equal(pullRes.ok, false);
+  assert.equal(upsertedRows.length, 0);
+  assert.equal(fetchCalls.length, 0);
+  assert.ok(memStore.getItem('bws_vegan_7am_app_v1')?.includes('"115"'), 'guest workouts persist in localStorage');
+
+  // Even if stale items exist in IndexedDB / localStorage sync_outbox, flushing while resolveEndpoint() is '' (guest) makes 0 calls
+  await enqueueIndexedDbSyncItem({
+    id: 'stale_item_1',
+    endpoint: '/api/state?account_key=default',
+    payloadJson: JSON.stringify(guestState)
+  });
+  writeSyncOutbox(
+    [
+      {
+        id: 'stale_item_1',
+        seq: 1,
+        createdAtMs: Date.now(),
+        status: 'pending',
+        actionType: 'set_logged',
+        endpoint: '/api/state?account_key=default',
+        payloadJson: JSON.stringify(guestState),
+        updatedAt: new Date().toISOString(),
+        queuedAt: new Date().toISOString(),
+        attempts: 0
+      }
+    ],
+    memStore
+  );
+
+  const idbFlush = await flushIndexedDbSyncOutbox({
+    fetchImpl: spyFetch,
+    onlineOverride: true,
+    resolveEndpoint: () => ''
+  });
+  assert.equal(idbFlush.attempted, 0);
+  assert.equal(idbFlush.flushed, 0);
+
+  const fifoFlush = await flushSyncOutboxToSupabase({
+    resolveEndpoint: () => '',
+    storage: memStore,
+    fetchImpl: spyFetch,
+    navigatorLike: { onLine: true }
+  });
+  assert.equal(fifoFlush.attempted, 0);
+  assert.equal(fifoFlush.flushedCount, 0);
+  assert.equal(fetchCalls.length, 0);
+  await clearAllGymIndexedDbStores();
 });
 
 test('(b) /api/state rejects unauthenticated GET/POST (no Supabase call, never the `default` row)', async () => {
@@ -317,6 +541,29 @@ test('(b) /api/state rejects unauthenticated GET/POST (no Supabase call, never t
     }
   }
   assert.equal(resolveAccountRecordIdentity({ headers: {}, query: {} }, {}).activeEmail, '');
+  assert.equal(resolveAccountRecordIdentity({ headers: {}, query: {} }, {}).recordId, null);
+
+  // /api/auth-lead also blocks placeholder and guest identities from writing to leads_profiles or gym_state
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.SUPABASE_URL = 'https://proj.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-key';
+  try {
+    for (const badEmail of ['', 'default', 'guest_local', PLACEHOLDER]) {
+      const leadRes = makeRes();
+      await authLeadHandler(
+        { method: 'POST', body: { lead: { email: badEmail, name: 'François' }, state: { workoutLogs: {} } } },
+        leadRes
+      );
+      assert.equal(leadRes.statusCode, 401);
+      assert.equal(leadRes.body.saved, false);
+    }
+  } finally {
+    if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -365,12 +612,71 @@ test('(c) an authenticated session resolves, displays and syncs strictly to its 
   assert.equal(pushed.saved, true);
   assert.equal(client.getStatus().phase, 'synced');
   assert.equal(client.getStatus().accountKey, `user_${REAL_EMAIL}`);
+  assert.equal(client.getStatus().email, REAL_EMAIL);
+
+  // Header button displays the authenticated session user's name
+  const headerState = resolveHeaderAuthState({
+    session: { user: { id: 'u-1', email: REAL_EMAIL, user_metadata: { name: 'Athlete Test' } } },
+    localProfile: state.userProfile,
+    isAuthLoading: false
+  });
+  assert.equal(headerState.status, 'authenticated');
+  assert.equal(headerState.displayName, 'Athlete');
+  assert.equal(headerState.email, REAL_EMAIL);
+  const lblEl = { textContent: 'Log In' };
+  syncDomHeaderAuthButton(headerState, {
+    getElementById: (id: string) => (id === 'header-login-label' ? lblEl : null),
+    createElement: () => ({})
+  } as unknown as Document);
+  assert.equal(lblEl.textContent, 'Athlete');
 
   const writes = supabaseCalls.filter((c) => c.method === 'POST');
   assert.equal(writes.length, 1);
   assert.equal(writes[0].body.length, 1, 'exactly one row is written');
   assert.equal(writes[0].body[0].id, `user_${REAL_EMAIL}`);
   assert.ok(writes.every((w) => w.body.every((row: any) => row.id !== 'default')), 'the shared default row is never written');
+});
+
+test('(c) an authenticated session ignores even a newer shared default row with matching email and reads strictly user_<email>', async () => {
+  const ownerEmail = 'bergeretforestier.francois@gmail.com';
+  const { handler, supabaseCalls } = makeApi([
+    {
+      id: 'default',
+      data: {
+        userProfile: { email: ownerEmail },
+        workoutLogs: { polluted_from_default: { weight: '999', done: true } },
+        updatedAt: '2026-12-12T10:00:00.000Z',
+        last_updated: '2026-12-12T10:00:00.000Z'
+      }
+    },
+    {
+      id: `user_${ownerEmail}`,
+      data: {
+        userProfile: { email: ownerEmail },
+        workoutLogs: { w1_0_mon_bench_1: { weight: '185', reps: '8', done: true } },
+        updatedAt: '2026-12-11T10:00:00.000Z',
+        last_updated: '2026-12-11T10:00:00.000Z'
+      }
+    }
+  ]);
+  const res = makeRes();
+  await handler(
+    {
+      method: 'GET',
+      headers: { 'x-account-key': `user_${ownerEmail}` },
+      query: { account_key: `user_${ownerEmail}`, email: ownerEmail }
+    },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.accountId, `user_${ownerEmail}`);
+  assert.equal(res.body.sourceRowId, `user_${ownerEmail}`);
+  assert.equal(res.body.data?.workoutLogs?.w1_0_mon_bench_1?.weight, '185');
+  assert.equal(res.body.data?.workoutLogs?.polluted_from_default, undefined);
+  assert.ok(
+    supabaseCalls.every((c) => !decodeURIComponent(c.url).includes('default')),
+    'GET /api/state must query strictly id=eq.user_<email> and never request default'
+  );
 });
 
 test('(c) an account never reads another identity\'s shared default row', async () => {
