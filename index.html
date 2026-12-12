@@ -61,7 +61,7 @@
       var ARRAY_KEYS = ['sync_outbox', 'budget_gym_offline_sync_queue_v1'];
       var URL_KEYS = ['cloudDbUrl', 'customSyncUrl', 'budget_gym_cloud_db_url', 'budget_gym_custom_sync_url'];
       var AUTH_KEY_RE = /^sb-.+-auth-token$/;
-      var result = { removedKeys: [], unregistered: 0, deletedCaches: [], reloaded: false };
+      var result = { removedKeys: [], clearedPlaceholderIdentityKeys: [], unregistered: 0, deletedCaches: [], reloaded: false };
 
       function getStore(name) {
         try { return window[name] || null; } catch (_e) { return null; }
@@ -114,6 +114,87 @@
         });
       }
 
+      var PLACEHOLDER_EMAIL_RE = /@7amgym\.app$/i;
+      var STATE_STORAGE_KEYS = ['bws_vegan_7am_app_v1', 'bws_5day_gym_state_v1'];
+
+      // Clears the legacy hardcoded demo/owner placeholder identity (any `*@7amgym.app` address) from any device that cached it as
+      // an active or saved local account. Workout logs and every other valid state field are preserved untouched.
+      function sanitizeLegacyPlaceholderIdentity() {
+        var store = getStore('localStorage');
+        if (!store) return;
+        var keys = [];
+        try {
+          for (var i = 0; i < store.length; i++) keys.push(store.key(i));
+        } catch (_e) {}
+        function isPlaceholderEmail(v) { return PLACEHOLDER_EMAIL_RE.test(String(v || '').trim()); }
+        STATE_STORAGE_KEYS.forEach(function (key) {
+          var raw;
+          try { raw = store.getItem(key); } catch (_e) { return; }
+          if (!raw) return;
+          var parsed;
+          try { parsed = JSON.parse(raw); } catch (_e) { return; }
+          if (!isPlainObject(parsed)) return;
+          var changed = false;
+          if (isPlainObject(parsed.userProfile) && isPlaceholderEmail(parsed.userProfile.email)) {
+            parsed.userProfile = { name: '', email: '', isGuest: true, authProvider: 'guest_local' };
+            parsed.isGuestMode = true;
+            changed = true;
+          }
+          if (isPlainObject(parsed.accountsByEmail)) {
+            Object.keys(parsed.accountsByEmail).forEach(function (acctKey) {
+              var acct = parsed.accountsByEmail[acctKey];
+              if (isPlaceholderEmail(acctKey) || (isPlainObject(acct) && isPlainObject(acct.profile) && isPlaceholderEmail(acct.profile.email))) {
+                delete parsed.accountsByEmail[acctKey];
+                changed = true;
+              }
+            });
+          }
+          if (Array.isArray(parsed.capturedLeads)) {
+            var keptLeads = parsed.capturedLeads.filter(function (lead) { return !(lead && isPlaceholderEmail(lead.email)); });
+            if (keptLeads.length !== parsed.capturedLeads.length) {
+              parsed.capturedLeads = keptLeads;
+              changed = true;
+            }
+          }
+          if (changed) {
+            try {
+              store.setItem(key, JSON.stringify(parsed));
+              result.clearedPlaceholderIdentityKeys.push(key);
+            } catch (_e) {}
+          }
+        });
+        ARRAY_KEYS.forEach(function (key) {
+          var raw;
+          try { raw = store.getItem(key); } catch (_e) { return; }
+          if (!raw) return;
+          try {
+            var list = JSON.parse(raw);
+            if (!Array.isArray(list)) return;
+            var kept = list.filter(function (item) {
+              var endpoint = item && typeof item.endpoint === 'string' ? item.endpoint : '';
+              return !(/account_key=default(?:&|$)/i.test(endpoint) || /(?:@|%40)7amgym\.app/i.test(endpoint));
+            });
+            if (kept.length !== list.length) {
+              if (kept.length) store.setItem(key, JSON.stringify(kept)); else store.removeItem(key);
+              result.clearedPlaceholderIdentityKeys.push(key);
+            }
+          } catch (_e) {}
+        });
+        keys.forEach(function (key) {
+          if (typeof key !== 'string' || STATE_STORAGE_KEYS.indexOf(key) !== -1 || ARRAY_KEYS.indexOf(key) !== -1 || AUTH_KEY_RE.test(key)) return;
+          var raw;
+          try { raw = store.getItem(key); } catch (_e) { return; }
+          if (typeof raw === 'string' && raw.length <= 500 && /@7amgym\.app/i.test(raw)) {
+            try { store.removeItem(key); } catch (_e) {}
+            result.clearedPlaceholderIdentityKeys.push(key);
+          }
+        });
+        try {
+          if (typeof window.name === 'string' && window.name.indexOf('BWS_STATE:') === 0 && /@7amgym\.app/i.test(window.name)) {
+            window.name = '';
+          }
+        } catch (_e) {}
+      }
       function isLegacyScript(url) {
         return /\/sw\.js(?:[?#].*)?$/.test(String(url || ''));
       }
@@ -169,6 +250,7 @@
       }
 
       try { validateStorage(); } catch (_e) {}
+      try { sanitizeLegacyPlaceholderIdentity(); } catch (_e) {}
       var done;
       try {
         done = cleanupLegacyServiceWorkers();
@@ -2737,11 +2819,10 @@
     const TODAY_DAY_INDEX = (new Date().getDay() + 6) % 7; // 0 = Mon ... 3 = Thu ... 6 = Sun
 
     /*__BAKED_STATE_START__*/
-    const FRANCOIS_WEEK1_SEED_LOGS = {"w1_0_day1_pullups_1": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "0_day1_pullups_1": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_0_day1_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "0_day1_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_0_day1_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "0_day1_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_0_day1_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "0_day1_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_0_day1_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "0_day1_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_1_day2_pullups_1": {"weight": "0", "reps": "1", "done": true, "unit": "lbs"}, "1_day2_pullups_1": {"weight": "0", "reps": "1", "done": true, "unit": "lbs"}, "w1_1_day2_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "1_day2_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_1_day2_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "1_day2_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_1_day2_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "1_day2_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_1_day2_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "1_day2_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_1": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_1": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_6": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_6": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_7": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_7": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_8": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_8": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_2_day3_pullups_9": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "2_day3_pullups_9": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_3_fri_pullups_1": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "3_fri_pullups_1": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_3_fri_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "3_fri_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_3_fri_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "3_fri_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_3_fri_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "3_fri_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_3_fri_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "3_fri_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_4_day5_pullups_1": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "4_day5_pullups_1": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_4_day5_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "4_day5_pullups_2": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_4_day5_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "4_day5_pullups_3": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_4_day5_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "4_day5_pullups_4": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_4_day5_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "4_day5_pullups_5": {"weight": "0", "reps": "2", "done": true, "unit": "lbs"}, "w1_0_mon_bench_1": {"weight": "45", "reps": "8", "done": true, "unit": "lbs"}, "0_mon_bench_1": {"weight": "45", "reps": "8", "done": true, "unit": "lbs"}, "w1_0_mon_bench_2": {"weight": "45", "reps": "8", "done": true, "unit": "lbs"}, "0_mon_bench_2": {"weight": "45", "reps": "8", "done": true, "unit": "lbs"}, "w1_0_mon_bench_3": {"weight": "45", "reps": "8", "done": true, "unit": "lbs"}, "0_mon_bench_3": {"weight": "45", "reps": "8", "done": true, "unit": "lbs"}, "w1_0_mon_cs_row_1": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "0_mon_cs_row_1": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "w1_0_mon_cs_row_2": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "0_mon_cs_row_2": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "w1_0_mon_cs_row_3": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "0_mon_cs_row_3": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "w1_0_mon_ohp_1": {"weight": "85", "reps": "8", "done": true, "unit": "lbs"}, "0_mon_ohp_1": {"weight": "85", "reps": "8", "done": true, "unit": "lbs"}, "w1_0_mon_ohp_2": {"weight": "85", "reps": "8", "done": true, "unit": "lbs"}, "0_mon_ohp_2": {"weight": "85", "reps": "8", "done": true, "unit": "lbs"}, "w1_0_mon_ohp_3": {"weight": "85", "reps": "8", "done": true, "unit": "lbs"}, "0_mon_ohp_3": {"weight": "85", "reps": "8", "done": true, "unit": "lbs"}, "w1_0_mon_lat_pd_1": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "0_mon_lat_pd_1": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "w1_0_mon_lat_pd_2": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "0_mon_lat_pd_2": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "w1_0_mon_lat_pd_3": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "0_mon_lat_pd_3": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "w1_0_mon_cable_fly_1": {"weight": "12.5", "reps": "12", "done": true, "unit": "lbs"}, "0_mon_cable_fly_1": {"weight": "12.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_0_mon_cable_fly_2": {"weight": "12.5", "reps": "12", "done": true, "unit": "lbs"}, "0_mon_cable_fly_2": {"weight": "12.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_0_mon_cable_fly_3": {"weight": "12.5", "reps": "12", "done": true, "unit": "lbs"}, "0_mon_cable_fly_3": {"weight": "12.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_0_mon_lat_raise_1": {"weight": "2.8", "reps": "15", "done": true, "unit": "lbs"}, "0_mon_lat_raise_1": {"weight": "2.8", "reps": "15", "done": true, "unit": "lbs"}, "w1_0_mon_lat_raise_2": {"weight": "2.8", "reps": "15", "done": true, "unit": "lbs"}, "0_mon_lat_raise_2": {"weight": "2.8", "reps": "15", "done": true, "unit": "lbs"}, "w1_0_mon_lat_raise_3": {"weight": "2.8", "reps": "15", "done": true, "unit": "lbs"}, "0_mon_lat_raise_3": {"weight": "2.8", "reps": "15", "done": true, "unit": "lbs"}, "w1_0_mon_face_pull_1": {"weight": "13.8", "reps": "10", "done": true, "unit": "lbs"}, "0_mon_face_pull_1": {"weight": "13.8", "reps": "10", "done": true, "unit": "lbs"}, "w1_0_mon_face_pull_2": {"weight": "13.8", "reps": "10", "done": true, "unit": "lbs"}, "0_mon_face_pull_2": {"weight": "13.8", "reps": "10", "done": true, "unit": "lbs"}, "w1_0_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "0_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_0_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "0_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_0_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "0_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_tue_squat_1": {"weight": "135", "reps": "8", "done": true, "unit": "lbs"}, "1_tue_squat_1": {"weight": "135", "reps": "8", "done": true, "unit": "lbs"}, "w1_1_tue_squat_2": {"weight": "135", "reps": "8", "done": true, "unit": "lbs"}, "1_tue_squat_2": {"weight": "135", "reps": "8", "done": true, "unit": "lbs"}, "w1_1_tue_squat_3": {"weight": "135", "reps": "8", "done": true, "unit": "lbs"}, "1_tue_squat_3": {"weight": "135", "reps": "8", "done": true, "unit": "lbs"}, "w1_1_tue_rdl_1": {"weight": "50", "reps": "10", "done": true, "unit": "lbs"}, "1_tue_rdl_1": {"weight": "50", "reps": "10", "done": true, "unit": "lbs"}, "w1_1_tue_rdl_2": {"weight": "50", "reps": "10", "done": true, "unit": "lbs"}, "1_tue_rdl_2": {"weight": "50", "reps": "10", "done": true, "unit": "lbs"}, "w1_1_tue_rdl_3": {"weight": "50", "reps": "10", "done": true, "unit": "lbs"}, "1_tue_rdl_3": {"weight": "50", "reps": "10", "done": true, "unit": "lbs"}, "w1_1_tue_leg_ext_1": {"weight": "90", "reps": "12", "done": true, "unit": "lbs"}, "1_tue_leg_ext_1": {"weight": "90", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_tue_leg_ext_2": {"weight": "90", "reps": "12", "done": true, "unit": "lbs"}, "1_tue_leg_ext_2": {"weight": "90", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_tue_leg_ext_3": {"weight": "90", "reps": "12", "done": true, "unit": "lbs"}, "1_tue_leg_ext_3": {"weight": "90", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_tue_lunges_1": {"weight": "30", "reps": "10", "done": true, "unit": "lbs"}, "1_tue_lunges_1": {"weight": "30", "reps": "10", "done": true, "unit": "lbs"}, "w1_1_tue_lunges_2": {"weight": "30", "reps": "10", "done": true, "unit": "lbs"}, "1_tue_lunges_2": {"weight": "30", "reps": "10", "done": true, "unit": "lbs"}, "w1_1_tue_lunges_3": {"weight": "30", "reps": "10", "done": true, "unit": "lbs"}, "1_tue_lunges_3": {"weight": "30", "reps": "10", "done": true, "unit": "lbs"}, "w1_1_tue_calf_1": {"weight": "100", "reps": "12", "done": true, "unit": "lbs"}, "1_tue_calf_1": {"weight": "100", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_tue_calf_2": {"weight": "100", "reps": "12", "done": true, "unit": "lbs"}, "1_tue_calf_2": {"weight": "100", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_tue_calf_3": {"weight": "100", "reps": "12", "done": true, "unit": "lbs"}, "1_tue_calf_3": {"weight": "100", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_tue_side_plank_1": {"weight": "0", "reps": "30", "done": true, "unit": "lbs"}, "1_tue_side_plank_1": {"weight": "0", "reps": "30", "done": true, "unit": "lbs"}, "w1_1_tue_side_plank_2": {"weight": "0", "reps": "30", "done": true, "unit": "lbs"}, "1_tue_side_plank_2": {"weight": "0", "reps": "30", "done": true, "unit": "lbs"}, "w1_1_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "1_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "1_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_1_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "1_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_thu_inc_db_1": {"weight": "40", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_inc_db_1": {"weight": "40", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_thu_inc_db_2": {"weight": "40", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_inc_db_2": {"weight": "40", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_thu_inc_db_3": {"weight": "40", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_inc_db_3": {"weight": "40", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_thu_mid_fly_1": {"weight": "15", "reps": "12", "done": true, "unit": "lbs"}, "2_thu_mid_fly_1": {"weight": "15", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_thu_mid_fly_2": {"weight": "15", "reps": "12", "done": true, "unit": "lbs"}, "2_thu_mid_fly_2": {"weight": "15", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_thu_mid_fly_3": {"weight": "15", "reps": "12", "done": true, "unit": "lbs"}, "2_thu_mid_fly_3": {"weight": "15", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_thu_flat_db_1": {"weight": "45", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_flat_db_1": {"weight": "45", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_thu_flat_db_2": {"weight": "45", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_flat_db_2": {"weight": "45", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_thu_flat_db_3": {"weight": "45", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_flat_db_3": {"weight": "45", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_thu_db_lat_1": {"weight": "15", "reps": "15", "done": true, "unit": "lbs"}, "2_thu_db_lat_1": {"weight": "15", "reps": "15", "done": true, "unit": "lbs"}, "w1_2_thu_db_lat_2": {"weight": "15", "reps": "15", "done": true, "unit": "lbs"}, "2_thu_db_lat_2": {"weight": "15", "reps": "15", "done": true, "unit": "lbs"}, "w1_2_thu_db_lat_3": {"weight": "15", "reps": "15", "done": true, "unit": "lbs"}, "2_thu_db_lat_3": {"weight": "15", "reps": "15", "done": true, "unit": "lbs"}, "w1_2_thu_oh_ext_1": {"weight": "25", "reps": "12", "done": true, "unit": "lbs"}, "2_thu_oh_ext_1": {"weight": "25", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_thu_oh_ext_2": {"weight": "25", "reps": "12", "done": true, "unit": "lbs"}, "2_thu_oh_ext_2": {"weight": "25", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_thu_oh_ext_3": {"weight": "25", "reps": "12", "done": true, "unit": "lbs"}, "2_thu_oh_ext_3": {"weight": "25", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_thu_pushdown_1": {"weight": "35", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_pushdown_1": {"weight": "35", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_thu_pushdown_2": {"weight": "35", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_pushdown_2": {"weight": "35", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_thu_pushdown_3": {"weight": "35", "reps": "10", "done": true, "unit": "lbs"}, "2_thu_pushdown_3": {"weight": "35", "reps": "10", "done": true, "unit": "lbs"}, "w1_2_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "2_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "2_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_2_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "2_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_3_fri_lat_row_1": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_lat_row_1": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_lat_row_2": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_lat_row_2": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_lat_row_3": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_lat_row_3": {"weight": "70", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_rear_row_1": {"weight": "55", "reps": "12", "done": true, "unit": "lbs"}, "3_fri_rear_row_1": {"weight": "55", "reps": "12", "done": true, "unit": "lbs"}, "w1_3_fri_rear_row_2": {"weight": "55", "reps": "12", "done": true, "unit": "lbs"}, "3_fri_rear_row_2": {"weight": "55", "reps": "12", "done": true, "unit": "lbs"}, "w1_3_fri_rear_row_3": {"weight": "55", "reps": "12", "done": true, "unit": "lbs"}, "3_fri_rear_row_3": {"weight": "55", "reps": "12", "done": true, "unit": "lbs"}, "w1_3_fri_inc_curl_1": {"weight": "20", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_inc_curl_1": {"weight": "20", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_inc_curl_2": {"weight": "20", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_inc_curl_2": {"weight": "20", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_inc_curl_3": {"weight": "20", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_inc_curl_3": {"weight": "20", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_hammer_1": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_hammer_1": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_hammer_2": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_hammer_2": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_hammer_3": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_hammer_3": {"weight": "25", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_face_pull_1": {"weight": "13.8", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_face_pull_1": {"weight": "13.8", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_fri_face_pull_2": {"weight": "13.8", "reps": "10", "done": true, "unit": "lbs"}, "3_fri_face_pull_2": {"weight": "13.8", "reps": "10", "done": true, "unit": "lbs"}, "w1_3_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "3_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_3_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "3_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_3_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "3_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_deadlift_1": {"weight": "185", "reps": "6", "done": true, "unit": "lbs"}, "4_sat_deadlift_1": {"weight": "185", "reps": "6", "done": true, "unit": "lbs"}, "w1_4_sat_deadlift_2": {"weight": "185", "reps": "6", "done": true, "unit": "lbs"}, "4_sat_deadlift_2": {"weight": "185", "reps": "6", "done": true, "unit": "lbs"}, "w1_4_sat_deadlift_3": {"weight": "185", "reps": "6", "done": true, "unit": "lbs"}, "4_sat_deadlift_3": {"weight": "185", "reps": "6", "done": true, "unit": "lbs"}, "w1_4_sat_bss_1": {"weight": "30", "reps": "8", "done": true, "unit": "lbs"}, "4_sat_bss_1": {"weight": "30", "reps": "8", "done": true, "unit": "lbs"}, "w1_4_sat_bss_2": {"weight": "30", "reps": "8", "done": true, "unit": "lbs"}, "4_sat_bss_2": {"weight": "30", "reps": "8", "done": true, "unit": "lbs"}, "w1_4_sat_bss_3": {"weight": "30", "reps": "8", "done": true, "unit": "lbs"}, "4_sat_bss_3": {"weight": "30", "reps": "8", "done": true, "unit": "lbs"}, "w1_4_sat_hip_thrust_1": {"weight": "155", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_hip_thrust_1": {"weight": "155", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_hip_thrust_2": {"weight": "155", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_hip_thrust_2": {"weight": "155", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_hip_thrust_3": {"weight": "155", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_hip_thrust_3": {"weight": "155", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_leg_curl_1": {"weight": "70", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_leg_curl_1": {"weight": "70", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_leg_curl_2": {"weight": "70", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_leg_curl_2": {"weight": "70", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_leg_curl_3": {"weight": "70", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_leg_curl_3": {"weight": "70", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_abduction_1": {"weight": "0", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_abduction_1": {"weight": "0", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_abduction_2": {"weight": "0", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_abduction_2": {"weight": "0", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_abduction_3": {"weight": "0", "reps": "12", "done": true, "unit": "lbs"}, "4_sat_abduction_3": {"weight": "0", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_sat_seated_calf_1": {"weight": "90", "reps": "10", "done": true, "unit": "lbs"}, "4_sat_seated_calf_1": {"weight": "90", "reps": "10", "done": true, "unit": "lbs"}, "w1_4_sat_seated_calf_2": {"weight": "90", "reps": "10", "done": true, "unit": "lbs"}, "4_sat_seated_calf_2": {"weight": "90", "reps": "10", "done": true, "unit": "lbs"}, "w1_4_sat_seated_calf_3": {"weight": "90", "reps": "10", "done": true, "unit": "lbs"}, "4_sat_seated_calf_3": {"weight": "90", "reps": "10", "done": true, "unit": "lbs"}, "w1_4_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "4_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "4_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_4_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "4_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_5_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "5_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_5_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "5_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_5_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "5_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_6_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "6_cable_ab_crunch_1": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_6_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "6_cable_ab_crunch_2": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "w1_6_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}, "6_cable_ab_crunch_3": {"weight": "57.5", "reps": "12", "done": true, "unit": "lbs"}};
-    const FRANCOIS_WEEK1_SEED_PULLUPS = {"w1_day_1_set_1": {"reps": "2", "done": true}, "day_1_set_1": {"reps": "2", "done": true}, "w1_day_1_set_2": {"reps": "2", "done": true}, "day_1_set_2": {"reps": "2", "done": true}, "w1_day_1_set_3": {"reps": "2", "done": true}, "day_1_set_3": {"reps": "2", "done": true}, "w1_day_1_set_4": {"reps": "2", "done": true}, "day_1_set_4": {"reps": "2", "done": true}, "w1_day_1_set_5": {"reps": "2", "done": true}, "day_1_set_5": {"reps": "2", "done": true}, "w1_day_2_set_1": {"reps": "1", "done": true}, "day_2_set_1": {"reps": "1", "done": true}, "w1_day_2_set_2": {"reps": "2", "done": true}, "day_2_set_2": {"reps": "2", "done": true}, "w1_day_2_set_3": {"reps": "2", "done": true}, "day_2_set_3": {"reps": "2", "done": true}, "w1_day_2_set_4": {"reps": "2", "done": true}, "day_2_set_4": {"reps": "2", "done": true}, "w1_day_2_set_5": {"reps": "2", "done": true}, "day_2_set_5": {"reps": "2", "done": true}, "w1_day_3_set_1": {"reps": "2", "done": true}, "day_3_set_1": {"reps": "2", "done": true}, "w1_day_3_set_2": {"reps": "2", "done": true}, "day_3_set_2": {"reps": "2", "done": true}, "w1_day_3_set_3": {"reps": "2", "done": true}, "day_3_set_3": {"reps": "2", "done": true}, "w1_day_3_set_4": {"reps": "2", "done": true}, "day_3_set_4": {"reps": "2", "done": true}, "w1_day_3_set_5": {"reps": "2", "done": true}, "day_3_set_5": {"reps": "2", "done": true}, "w1_day_3_set_6": {"reps": "2", "done": true}, "day_3_set_6": {"reps": "2", "done": true}, "w1_day_3_set_7": {"reps": "2", "done": true}, "day_3_set_7": {"reps": "2", "done": true}, "w1_day_3_set_8": {"reps": "2", "done": true}, "day_3_set_8": {"reps": "2", "done": true}, "w1_day_3_set_9": {"reps": "2", "done": true}, "day_3_set_9": {"reps": "2", "done": true}, "w1_day_4_set_1": {"reps": "2", "done": true}, "day_4_set_1": {"reps": "2", "done": true}, "w1_day_4_set_2": {"reps": "2", "done": true}, "day_4_set_2": {"reps": "2", "done": true}, "w1_day_4_set_3": {"reps": "2", "done": true}, "day_4_set_3": {"reps": "2", "done": true}, "w1_day_4_set_4": {"reps": "2", "done": true}, "day_4_set_4": {"reps": "2", "done": true}, "w1_day_4_set_5": {"reps": "2", "done": true}, "day_4_set_5": {"reps": "2", "done": true}, "w1_day_4_set_6": {"reps": "2", "done": true}, "day_4_set_6": {"reps": "2", "done": true}, "w1_day_4_set_7": {"reps": "2", "done": true}, "day_4_set_7": {"reps": "2", "done": true}, "w1_day_4_set_8": {"reps": "2", "done": true}, "day_4_set_8": {"reps": "2", "done": true}, "w1_day_4_set_9": {"reps": "2", "done": true}, "day_4_set_9": {"reps": "2", "done": true}, "w1_day_5_set_1": {"reps": "2", "done": true}, "day_5_set_1": {"reps": "2", "done": true}, "w1_day_5_set_2": {"reps": "2", "done": true}, "day_5_set_2": {"reps": "2", "done": true}, "w1_day_5_set_3": {"reps": "2", "done": true}, "day_5_set_3": {"reps": "2", "done": true}, "w1_day_5_set_4": {"reps": "2", "done": true}, "day_5_set_4": {"reps": "2", "done": true}, "w1_day_5_set_5": {"reps": "2", "done": true}, "day_5_set_5": {"reps": "2", "done": true}};
-    const FRANCOIS_DEFAULT_PROFILE = {
-      "name": "François",
-      "email": "francois@7amgym.app",
+    // No hardcoded owner/demo identity: a clean boot is an unauthenticated, local-only guest (no email, no name, no seeded logs).
+    const GUEST_DEFAULT_PROFILE = {
+      "name": "",
+      "email": "",
       "phone": "",
       "goal": "6-Pack Recomp",
       "goalType": "Recomp / Lean Mass",
@@ -2756,39 +2837,10 @@
       "isHsaFsaEligible": false,
       "isCorporateWellnessSponsored": false,
       "billingRouteStub": "free_beta_direct",
-      "signedInAt": "2026-11-01T07:00:00.000Z"
+      "isGuest": true,
+      "authProvider": "guest_local"
     };
-    const FRANCOIS_SEED_WEIGHT_LOGS = [
-      { date: '2026-11-05', weight: 172.0, unit: 'lbs', note: 'Week 1 Baseline' },
-      { date: '2026-11-06', weight: 171.4, unit: 'lbs', note: 'Morning weigh-in' },
-      { date: '2026-11-07', weight: 171.8, unit: 'lbs', note: 'High leg-day glycogen' },
-      { date: '2026-11-08', weight: 170.6, unit: 'lbs', note: 'Post-rest drop' },
-      { date: '2026-11-09', weight: 169.8, unit: 'lbs', note: 'On track (1,300 kcal)' },
-      { date: '2026-11-10', weight: 169.2, unit: 'lbs', note: 'Upper Push session' },
-      { date: '2026-11-11', weight: 168.5, unit: 'lbs', note: 'Week 2 Check-in' }
-    ];
-    const FRANCOIS_SEED_PROGRESS_PHOTOS = [
-      {
-        id: 'photo_seed_wk1',
-        date: '2026-11-01',
-        week: 1,
-        weight: 172.0,
-        unit: 'lbs',
-        pose: 'Front',
-        note: 'Week 1 Baseline — Starting 6-Pack Recomp',
-        dataUrl: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 380"><defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="100%" stop-color="#020617"/></linearGradient></defs><rect width="300" height="380" fill="url(#bg1)"/><circle cx="150" cy="72" r="24" fill="#334155" stroke="#64748b" stroke-width="2"/><path d="M104 114 C118 102 182 102 196 114 L184 212 L116 212 Z" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5"/><rect x="122" y="132" width="56" height="68" rx="8" fill="#0f172a" stroke="#475569" stroke-width="1.5"/><path d="M116 214 L108 320 L138 320 L146 238 L154 238 L162 320 L192 320 L184 214 Z" fill="#1e293b" stroke="#475569" stroke-width="2"/><text x="150" y="34" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="11" font-weight="bold">WEEK 1 • START SNAPSHOT</text></svg>`)
-      },
-      {
-        id: 'photo_seed_wk2',
-        date: '2026-11-11',
-        week: 2,
-        weight: 168.5,
-        unit: 'lbs',
-        pose: 'Front',
-        note: 'Week 2 Check-In — Leaner Waist & Fuller Lats',
-        dataUrl: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 380"><defs><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#064e3b"/><stop offset="100%" stop-color="#020617"/></linearGradient></defs><rect width="300" height="380" fill="url(#bg2)"/><circle cx="150" cy="72" r="24" fill="#1e293b" stroke="#10b981" stroke-width="2.5"/><path d="M98 112 C116 98 184 98 202 112 L176 212 L124 212 Z" fill="#0f172a" stroke="#10b981" stroke-width="2.5"/><line x1="150" y1="128" x2="150" y2="202" stroke="#10b981" stroke-width="1.8"/><line x1="128" y1="150" x2="172" y2="150" stroke="#10b981" stroke-width="1.5"/><line x1="130" y1="172" x2="170" y2="172" stroke="#10b981" stroke-width="1.5"/><path d="M124 214 L112 320 L140 320 L147 238 L153 238 L160 320 L188 320 L176 214 Z" fill="#0f172a" stroke="#10b981" stroke-width="2"/><text x="150" y="34" text-anchor="middle" fill="#6ee7b7" font-family="sans-serif" font-size="11" font-weight="bold">WEEK 2 • RECOMP PROGRESS</text></svg>`)
-      }
-    ];
+
     const LEGACY_PULLUP_LOGS_KEY = ['u', 's', 'm', 'c', 'Logs'].join('');
 
     const DEFAULT_STATE = {
@@ -2813,10 +2865,10 @@
         targetDropBpm: 25,
         wristAlertsEnabled: false
       },
-      bodyWeightLogs: JSON.parse(JSON.stringify(FRANCOIS_SEED_WEIGHT_LOGS)),
-      progressPhotos: JSON.parse(JSON.stringify(FRANCOIS_SEED_PROGRESS_PHOTOS)),
-      comparePhotoBeforeId: 'photo_seed_wk1',
-      comparePhotoAfterId: 'photo_seed_wk2',
+      bodyWeightLogs: [],
+      progressPhotos: [],
+      comparePhotoBeforeId: '',
+      comparePhotoAfterId: '',
       timedHoldSeconds: {},
       exerciseNotes: {},
       openNotePanels: {},
@@ -2981,27 +3033,16 @@
       francoisWeek1RestoredV2: true,
       geminiModel: 'gemini-3.8-flash',
       geminiApiKeyLocal: '',
-      userProfile: JSON.parse(JSON.stringify(FRANCOIS_DEFAULT_PROFILE)),
+      userProfile: JSON.parse(JSON.stringify(GUEST_DEFAULT_PROFILE)),
       capturedLeads: [],
-      accountsByEmail: {
-        'francois@7amgym.app': {
-          profile: JSON.parse(JSON.stringify(FRANCOIS_DEFAULT_PROFILE)),
-          workoutLogs: JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_LOGS)),
-          pullupLogs: JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_PULLUPS)),
-          completedWeeks: { 1: true },
-          currentWeek: 1,
-          selectedWeek: 1,
-          maxUnlockedWeek: 2,
-          updatedAt: '2026-11-07T19:25:00.000Z'
-        }
-      },
+      accountsByEmail: {},
       geminiChatHistory: [],
       expandedDoneCards: {},
       manualCollapsedCards: {},
       openImagePanels: {},
       convertedExercises: {},
-      workoutLogs: JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_LOGS)),
-      pullupLogs: JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_PULLUPS)),
+      workoutLogs: {},
+      pullupLogs: {},
       diet: 'Vegan',
       shopBrandOverrides: {},
       forceShowRiceTimerInKeto: false,
@@ -3071,7 +3112,7 @@
       }
     }
 
-    function ensureFrancoisWeek1Data(target, forceOverwrite) {
+    function normalizeLocalWorkoutLogShape(target) {
       if (!target || typeof target !== 'object') return target;
       if (!target.workoutLogs || typeof target.workoutLogs !== 'object') target.workoutLogs = {};
       if (!target.pullupLogs || typeof target.pullupLogs !== 'object') target.pullupLogs = {};
@@ -3080,120 +3121,6 @@
         delete target[LEGACY_PULLUP_LOGS_KEY];
       }
       if (!target.completedWeeks || typeof target.completedWeeks !== 'object') target.completedWeeks = {};
-
-      // Respect explicit logged-out Guest Mode: never re-inject François profile or seeded Week 1 workouts when logged out
-      const isExplicitLoggedOutGuest = Boolean(
-        !forceOverwrite && (
-          target.isExplicitLoggedOutGuest === true ||
-          (target.userProfile && target.userProfile.explicitLoggedOut === true) ||
-          (target.isGuestMode === true && target.userProfile && target.userProfile.authProvider === 'guest_local')
-        )
-      );
-      if (isExplicitLoggedOutGuest) {
-        syncProgressiveWeekState(target);
-        return target;
-      }
-
-      // Ensure François is always the active signed-in profile if empty or generic 'Google'
-      if (!target.userProfile || !target.userProfile.name || target.userProfile.name.trim() === '' || target.userProfile.name.trim().toLowerCase() === 'google' || target.userProfile.name.trim().toLowerCase() === 'google athlete') {
-        target.userProfile = Object.assign({}, JSON.parse(JSON.stringify(FRANCOIS_DEFAULT_PROFILE)), target.userProfile || {}, {
-          name: 'François',
-          email: (target.userProfile && target.userProfile.email) ? target.userProfile.email : 'francois@7amgym.app'
-        });
-      }
-
-      // Respect explicit "Start Fresh" complete data clearance: never re-inject seeded Week 1 workouts on reload
-      if (!forceOverwrite && (target.hasStartedFresh === true || Boolean(target.startFreshResetAt))) {
-        syncProgressiveWeekState(target);
-        return target;
-      }
-
-      const activeProfName = (target.userProfile && target.userProfile.name) ? target.userProfile.name.trim().toLowerCase() : 'françois';
-      const activeProfEmail = (target.userProfile && target.userProfile.email) ? target.userProfile.email.trim().toLowerCase() : 'francois@7amgym.app';
-      const isFrancoisActive = !activeProfName || activeProfName.includes('fran') || activeProfEmail.includes('francois') || activeProfEmail === 'francois@7amgym.app';
-
-      // Check if Week 1 logs are missing for François (e.g., overwritten by empty localStorage or #state= hash)
-      const clearedMap = (target.clearedDaysMap && typeof target.clearedDaysMap === 'object') ? target.clearedDaysMap : {};
-      const hasAnyClearedWeek1Day = Object.keys(clearedMap).some(k => k.startsWith('w1_d') && clearedMap[k]);
-      const hasWeek1Data = Boolean(
-        hasAnyClearedWeek1Day ||
-        (target.workoutLogs['w1_0_mon_cs_row_1'] &&
-        target.workoutLogs['w1_0_mon_cs_row_1'].done &&
-        target.workoutLogs['w1_0_mon_ohp_1'] &&
-        target.workoutLogs['w1_0_mon_ohp_1'].done)
-      );
-
-      if (forceOverwrite || (isFrancoisActive && (!target.francoisWeek1RestoredV2 || !hasWeek1Data))) {
-        Object.keys(FRANCOIS_WEEK1_SEED_LOGS).forEach(k => {
-          const dayMatch = /^(?:w1_)?(\d+)_/.exec(k);
-          if (!forceOverwrite && dayMatch && clearedMap[`w1_d${dayMatch[1]}`]) return;
-          const cur = target.workoutLogs[k];
-          if (forceOverwrite || !cur || !cur.done || !cur.weight || cur.weight === '0') {
-            target.workoutLogs[k] = JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_LOGS[k]));
-          }
-        });
-        Object.keys(FRANCOIS_WEEK1_SEED_PULLUPS).forEach(k => {
-          const pMatch = /^(?:w1_)?day_(\d+)_/.exec(k);
-          if (!forceOverwrite && pMatch && clearedMap[`w1_d${Math.max(0, parseInt(pMatch[1], 10) - 1)}`]) return;
-          const cur = target.pullupLogs[k];
-          if (forceOverwrite || !cur || !cur.done) {
-            target.pullupLogs[k] = JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_PULLUPS[k]));
-          }
-        });
-        if (!hasAnyClearedWeek1Day) target.completedWeeks[1] = true;
-        target.francoisWeek1RestoredV2 = true;
-      }
-
-      // Also keep accountsByEmail synced with Week 1 logs (supporting both .snapshot and top-level .workoutLogs safely!)
-      try {
-        if (!target.accountsByEmail || typeof target.accountsByEmail !== 'object') {
-          target.accountsByEmail = {};
-        }
-        const activeEmail = 'francois@7amgym.app';
-        if (!target.accountsByEmail[activeEmail] || typeof target.accountsByEmail[activeEmail] !== 'object') {
-          target.accountsByEmail[activeEmail] = {
-            profile: JSON.parse(JSON.stringify(target.userProfile)),
-            workoutLogs: {},
-            pullupLogs: {},
-            snapshot: { workoutLogs: {}, pullupLogs: {}, completedWeeks: { 1: true }, currentWeek: target.currentWeek || 1 },
-            completedWeeks: { 1: true },
-            currentWeek: target.currentWeek || 1
-          };
-        }
-        const acctObj = target.accountsByEmail[activeEmail];
-        if (!acctObj.workoutLogs || typeof acctObj.workoutLogs !== 'object') acctObj.workoutLogs = {};
-        if (!acctObj.pullupLogs || typeof acctObj.pullupLogs !== 'object') acctObj.pullupLogs = {};
-        if (acctObj[LEGACY_PULLUP_LOGS_KEY] && typeof acctObj[LEGACY_PULLUP_LOGS_KEY] === 'object') {
-          acctObj.pullupLogs = Object.assign({}, acctObj[LEGACY_PULLUP_LOGS_KEY], acctObj.pullupLogs);
-          delete acctObj[LEGACY_PULLUP_LOGS_KEY];
-        }
-        if (!acctObj.snapshot || typeof acctObj.snapshot !== 'object') {
-          acctObj.snapshot = { workoutLogs: {}, pullupLogs: {}, completedWeeks: { 1: true }, currentWeek: target.currentWeek || 1 };
-        }
-        if (!acctObj.snapshot.workoutLogs || typeof acctObj.snapshot.workoutLogs !== 'object') acctObj.snapshot.workoutLogs = {};
-        if (!acctObj.snapshot.pullupLogs || typeof acctObj.snapshot.pullupLogs !== 'object') acctObj.snapshot.pullupLogs = {};
-        if (acctObj.snapshot[LEGACY_PULLUP_LOGS_KEY] && typeof acctObj.snapshot[LEGACY_PULLUP_LOGS_KEY] === 'object') {
-          acctObj.snapshot.pullupLogs = Object.assign({}, acctObj.snapshot[LEGACY_PULLUP_LOGS_KEY], acctObj.snapshot.pullupLogs);
-          delete acctObj.snapshot[LEGACY_PULLUP_LOGS_KEY];
-        }
-
-        Object.keys(FRANCOIS_WEEK1_SEED_LOGS).forEach(k => {
-          if (!acctObj.workoutLogs[k] || !acctObj.workoutLogs[k].done) {
-            acctObj.workoutLogs[k] = JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_LOGS[k]));
-          }
-          if (!acctObj.snapshot.workoutLogs[k] || !acctObj.snapshot.workoutLogs[k].done) {
-            acctObj.snapshot.workoutLogs[k] = JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_LOGS[k]));
-          }
-        });
-        Object.keys(FRANCOIS_WEEK1_SEED_PULLUPS).forEach(k => {
-          if (!acctObj.pullupLogs[k] || !acctObj.pullupLogs[k].done) {
-            acctObj.pullupLogs[k] = JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_PULLUPS[k]));
-          }
-          if (!acctObj.snapshot.pullupLogs[k] || !acctObj.snapshot.pullupLogs[k].done) {
-            acctObj.snapshot.pullupLogs[k] = JSON.parse(JSON.stringify(FRANCOIS_WEEK1_SEED_PULLUPS[k]));
-          }
-        });
-      } catch (err) {}
       syncProgressiveWeekState(target);
       return target;
     }
@@ -3476,7 +3403,7 @@
         merged.last_updated = null;
       }
       if (opts && opts.runSeedCheck) {
-        ensureFrancoisWeek1Data(merged, false);
+        normalizeLocalWorkoutLogShape(merged);
       }
       syncProgressiveWeekState(merged);
       // Always start with all Setup & Image panels and Rest Day Mobility drawer hidden so no card ever gets stuck open
@@ -3735,7 +3662,7 @@
       merged.bleDeviceName = '';
       merged.hrRecoveryForcePreview = false;
       if (!merged.userProfile || typeof merged.userProfile !== 'object') {
-        merged.userProfile = JSON.parse(JSON.stringify(FRANCOIS_DEFAULT_PROFILE));
+        merged.userProfile = JSON.parse(JSON.stringify(GUEST_DEFAULT_PROFILE));
       } else {
         if (!merged.userProfile.heightCm) merged.userProfile.heightCm = 178;
         if (!merged.userProfile.heightUnit) merged.userProfile.heightUnit = 'cm';
@@ -3745,12 +3672,8 @@
         if (!merged.userProfile.unitPreference) merged.userProfile.unitPreference = 'lbs';
         if (!merged.userProfile.goalType) merged.userProfile.goalType = 'Recomp / Lean Mass';
       }
-      if (!Array.isArray(merged.bodyWeightLogs) || merged.bodyWeightLogs.length === 0) {
-        merged.bodyWeightLogs = JSON.parse(JSON.stringify(FRANCOIS_SEED_WEIGHT_LOGS));
-      }
-      if (!Array.isArray(merged.progressPhotos) || merged.progressPhotos.length === 0) {
-        merged.progressPhotos = JSON.parse(JSON.stringify(FRANCOIS_SEED_PROGRESS_PHOTOS));
-      }
+      if (!Array.isArray(merged.bodyWeightLogs)) merged.bodyWeightLogs = [];
+      if (!Array.isArray(merged.progressPhotos)) merged.progressPhotos = [];
       if (!merged.pullUpHardestChoiceByWeek || typeof merged.pullUpHardestChoiceByWeek !== 'object') {
         merged.pullUpHardestChoiceByWeek = {};
       }
@@ -3962,6 +3885,7 @@
       const cleanEmailFn = (raw) => {
         const s = String(raw || '').trim().toLowerCase();
         if (!s || s === 'default' || s === 'guest' || s === 'anonymous') return '';
+        if (/@7amgym\.app$/i.test(s)) return '';
         return s.includes('@') ? s : '';
       };
 
@@ -3970,15 +3894,13 @@
         window.__liveSupabaseSession.user &&
         window.__liveSupabaseSession.user.email
       );
-      const prof = (typeof state === 'object' && state && state.userProfile) ? state.userProfile : {};
-      if (!sessEmail && ((state && state.isExplicitLoggedOutGuest === true) || prof.explicitLoggedOut === true)) {
+      // Only the active authenticated session email (`user.email`) may identify a cloud account.
+      // No session -> strictly local-only Local Guest Mode (never `/api/state`, never the shared `default` row).
+      if (!sessEmail) {
         return { accountKey: 'guest_local', email: '', endpoint: '' };
       }
-      const isPlaceholderGuest = Boolean(prof.isGuest || (state && state.isGuestMode)) &&
-        (prof.authProvider === 'guest_local' || !cleanEmailFn(prof.email));
-      const profEmail = isPlaceholderGuest ? '' : cleanEmailFn(prof.email);
-      const email = sessEmail || profEmail;
-      const accountKey = email ? ('user_' + email) : 'default';
+      const email = sessEmail;
+      const accountKey = 'user_' + email;
 
       if (typeof state === 'object' && state && typeof state.cloudDbUrl === 'string' && state.cloudDbUrl.trim()) {
         const candidateCustom = state.cloudDbUrl.trim();
@@ -4158,6 +4080,13 @@
 
     function autoSyncWorkoutToSupabaseLocal(reason, meta) {
       const syncReason = reason || 'set_logged';
+      // Guest mode (no authenticated session email): persist strictly in localStorage; no outbox, no `/api/state`.
+      const guestSyncMeta = resolveActiveSyncAccountMetaLocal();
+      if (!guestSyncMeta.endpoint || guestSyncMeta.accountKey === 'guest_local') {
+        try { localStorage.setItem(STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state)); } catch (_guestSaveErr) {}
+        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        return Promise.resolve({ synced: false, guestLocalOnly: true, queuedToOutbox: false, blockedByUndoGuard: false, blockedByEmptyStateGuard: false, reason: syncReason });
+      }
       const isDestructiveReset =
         syncReason === 'start_fresh_reset' ||
         syncReason === 'delete_all_weeks' ||
@@ -6967,7 +6896,6 @@
       if (rawName && !blocked.has(rawName.toLowerCase())) {
         return rawName.split(/\s+/)[0];
       }
-      if (rawEmail.includes('francois')) return 'François';
       if (rawEmail && rawEmail.includes('@')) {
         const parts = rawEmail.split('@')[0].replace(/[._+-]+/g, ' ').trim().split(/\s+/).filter(p => p && !blocked.has(p.toLowerCase()));
         if (parts.length > 0) return parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
@@ -36365,7 +36293,7 @@
           ? typedEmail
           : ((matchedOAuthAcct && matchedOAuthAcct.profile && matchedOAuthAcct.profile.email)
               || (currentValidProfile && currentValidProfile.email)
-              || (providerKey === 'apple' ? 'francois@icloud.com' : 'francois@gmail.com'));
+              || '');
         const derivedName = resolveHeaderDisplayNameInline({
           name: (matchedOAuthAcct && matchedOAuthAcct.profile && matchedOAuthAcct.profile.name)
             || (currentValidProfile && currentValidProfile.name)
@@ -36387,6 +36315,10 @@
               } catch (err) {
                 // Fall through to local + Supabase profile sync
               }
+            }
+            if (!oauthEmail) {
+              showToast('Sign-in with ' + providerLabel + ' is unavailable right now. Please try again or continue in Local Guest Mode.');
+              return;
             }
             state.onboardingComplete = true;
             state.userHasCompletedOnboarding = true;
@@ -36644,7 +36576,7 @@
             session: liveSession,
             localProfile: localProf,
             isAuthLoading: isLoading,
-            signedOutLabel: (state && state.isExplicitLoggedOutGuest === true) ? 'Log In' : undefined
+            signedOutLabel: 'Log In'
           });
         } else {
           const sUser = liveSession && liveSession.user ? liveSession.user : null;
@@ -36778,6 +36710,8 @@
 
           let lastInterceptedAuthEmail = '';
           const handleAuthTransition = (authState, event, session) => {
+            const hadLiveEmailBefore = Boolean(window.__liveSupabaseSession && window.__liveSupabaseSession.user && window.__liveSupabaseSession.user.email);
+            let mergeGuardScheduledForTransition = false;
             window.__isAuthLoading = Boolean(authState && authState.isAuthLoading);
             window.__liveSupabaseSession = event === 'SIGNED_OUT' ? null : (session || null);
             if (event === 'SIGNED_OUT') {
@@ -36826,6 +36760,7 @@
                   if (smartLoginModal) smartLoginModal.classList.add('hidden');
                 }
                 if (typeof runPreLoginMergeGuard === 'function') {
+                  mergeGuardScheduledForTransition = true;
                   const deferredAuthPayload = {
                     email: signedEmail,
                     name: metaName || (state && state.userProfile && state.userProfile.name) || '',
@@ -36855,6 +36790,21 @@
               }
             }
             syncHeaderAuthButtonUI(window.__liveSupabaseSession, window.__isAuthLoading);
+            // Returning authenticated user: cloud sync only starts once the session email is known (never before).
+            if (!hadLiveEmailBefore && session && session.user && session.user.email && event !== 'SIGNED_OUT') {
+              setTimeout(() => {
+                try {
+                  if (window.__gymRealtimeSyncManager && typeof window.__gymRealtimeSyncManager.subscribe === 'function') {
+                    window.__gymRealtimeSyncManager.subscribe();
+                  }
+                } catch (_rtErr) {}
+              }, 0);
+            }
+            if (!hadLiveEmailBefore && !mergeGuardScheduledForTransition && session && session.user && session.user.email && event !== 'SIGNED_OUT') {
+              setTimeout(() => {
+                try { pullStateFromCloud({ forceRemoteTruth: false }); } catch (_pullErr) {}
+              }, 0);
+            }
           };
 
           if (typeof window.subscribeGlobalHeaderAuthState === 'function') {
@@ -37704,24 +37654,9 @@
       }
 
       // Immediately persist restored Week 1 data to localStorage & #state= hash on boot
-      ensureFrancoisWeek1Data(state, false);
+      normalizeLocalWorkoutLogShape(state);
       saveState(false);
 
-      const triggerRestoreWeek1 = () => {
-        ensureFrancoisWeek1Data(state, true);
-        state.currentWeek = 1;
-        state.selectedDayIndex = 0;
-        saveState(false);
-        renderWorkoutView();
-        renderPullupView();
-        renderVeganView();
-        renderShoppingView();
-        showToast(' François Week 1 Data (All 5 Lift Days + Pull-Ups) Restored!');
-      };
-      const restoreTopBtn = null;
-      if (restoreTopBtn) restoreTopBtn.addEventListener('click', triggerRestoreWeek1);
-      const restoreDrawerBtn = null;
-      if (restoreDrawerBtn) restoreDrawerBtn.addEventListener('click', triggerRestoreWeek1);
 
       const quickNextWeekBtn = document.getElementById('quick-next-week-btn');
       if (quickNextWeekBtn) {
@@ -39544,13 +39479,11 @@
             return;
           }
 
-          const isFrancoisMatch = emailVal.includes('francois') || rawName.toLowerCase().includes('fran');
           const finalName = resolveHeaderDisplayNameInline({
-            name: rawName || (existingSavedAcct && existingSavedAcct.name) || (isFrancoisMatch ? 'François' : ''),
+            name: rawName || (existingSavedAcct && existingSavedAcct.name),
             email: emailVal,
             authProvider: 'email_password'
           });
-          const isFrancoisLogin = finalName.toLowerCase().includes('fran') || emailVal.includes('francois');
 
           openAccountVerificationModal(
             { name: finalName, email: emailVal, authProvider: 'email_password' },
@@ -39571,7 +39504,7 @@
                 passwordHash: enteredHash,
                 authProvider: 'email_password',
                 isGuest: false,
-                startFreshNewAccount: currentAuthTabMode === 'signup' && !isFrancoisLogin && !existingSavedAcct,
+                startFreshNewAccount: currentAuthTabMode === 'signup' && !existingSavedAcct,
                 skipInitialPush: true
               });
               if (typeof runPreLoginMergeGuard === 'function') {
@@ -40168,6 +40101,7 @@
         state.userProfile &&
         state.userProfile.email &&
         String(state.userProfile.email).trim() &&
+        !/@7amgym\.app$/i.test(String(state.userProfile.email).trim()) &&
         state.userProfile.authProvider !== 'guest_local' &&
         !(state.userProfile.isGuest && /^(|guest)$/i.test(String(state.userProfile.name || '').trim()))
       );
@@ -41091,7 +41025,7 @@
           </div>
           <div class="min-w-0">
             <div id="post-delete-switch-name" class="text-sm font-extrabold text-white truncate">Saved Account</div>
-            <div id="post-delete-switch-email" class="text-xs text-slate-300 truncate">account@7amgym.app</div>
+            <div id="post-delete-switch-email" class="text-xs text-slate-300 truncate">your account</div>
           </div>
         </div>
         <button type="button" id="one-click-switch-account-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">
@@ -41201,8 +41135,8 @@
           F
         </div>
         <div class="min-w-0 flex-1">
-          <div id="verify-acct-name" class="text-sm font-extrabold text-white truncate">François</div>
-          <div id="verify-acct-email" class="text-xs text-slate-300 truncate">francois@gmail.com</div>
+          <div id="verify-acct-name" class="text-sm font-extrabold text-white truncate">Your account</div>
+          <div id="verify-acct-email" class="text-xs text-slate-300 truncate"></div>
           <div id="verify-acct-provider" class="text-[0.6875rem] font-bold text-sky-300 mt-0.5">Google Sign-In</div>
         </div>
       </div>
@@ -41591,7 +41525,7 @@
       <div class="shrink-0 flex items-start justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
         <div class="min-w-0">
           <span id="smart-login-badge" class="inline-block text-[0.625rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-green-100 text-gray-900 border border-green-300">● 4-Tab Athlete Hub</span>
-          <h3 class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate" id="smart-login-modal-title">François — Progress, Body &amp; Gear Hub</h3>
+          <h3 class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate" id="smart-login-modal-title">Progress, Body &amp; Gear Hub</h3>
           <p class="text-[0.6875rem] text-slate-300 mt-0.5 truncate" id="smart-login-modal-sub">Analytics Dashboard, 7-Day Trend Weight, Progress Photos &amp; Gear.</p>
         </div>
         <button type="button" id="close-smart-login-btn" aria-label="Close Account Modal" class="min-h-[48px] min-w-[48px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold shrink-0">✕</button>
@@ -41633,10 +41567,10 @@
                 <div id="active-account-avatar" class="w-9 h-9 rounded-full bg-green-700 text-white font-extrabold text-sm flex items-center justify-center shrink-0">F</div>
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5">
-                    <span class="text-xs font-extrabold text-white truncate" id="active-account-name-disp">François</span>
+                    <span class="text-xs font-extrabold text-white truncate" id="active-account-name-disp">Guest</span>
                     <span class="inline-block w-2 h-2 rounded-full bg-emerald-400" title="Account Active"></span>
                   </div>
-                  <div class="text-[0.625rem] text-slate-300 truncate" id="active-account-email-disp">francois@7amgym.app</div>
+                  <div class="text-[0.625rem] text-slate-300 truncate" id="active-account-email-disp">Local Guest Mode</div>
                 </div>
               </div>
               <span class="shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-green-100 text-gray-900 border border-green-300">Active</span>
@@ -42442,12 +42376,11 @@
         const manager = window.createSupabaseRealtimeSyncManager({
           getLocalState: () => state,
           getRecordId: () => {
-            const email = state && state.userProfile ? state.userProfile.email : '';
-            if (typeof window.resolveGymStateRecordId === 'function') {
-              return window.resolveGymStateRecordId(email);
-            }
-            const clean = String(email || '').trim().toLowerCase();
-            return clean && clean.includes('@') ? 'user_' + clean : 'default';
+            // Only the active authenticated session email identifies a cloud row; otherwise strictly local-only (never `default`).
+            const sessUser = window.__liveSupabaseSession && window.__liveSupabaseSession.user ? window.__liveSupabaseSession.user : null;
+            const sessEmail = String((sessUser && sessUser.email) || '').trim().toLowerCase();
+            if (!sessEmail || !sessEmail.includes('@') || /@7amgym\.app$/i.test(sessEmail)) return 'guest_local';
+            return 'user_' + sessEmail;
           },
           getApiEndpoint: () => getActiveCloudEndpoint(),
           storageKey: STORAGE_KEY,

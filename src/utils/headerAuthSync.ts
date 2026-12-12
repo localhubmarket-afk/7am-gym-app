@@ -168,7 +168,10 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
   );
   // Treat as guest only when explicitly flagged as guest AND lacking a real named account
   // (prevents a stale `isGuest: true` flag from hiding a real hydrated account like François).
+  // Legacy placeholder/demo identities (e.g. old hardcoded rancois@7amgym.app) are never a real account.
+  const isPlaceholderLocalIdentity = /@7amgym\.app$/i.test(rawLocalEmail);
   const isLocalGuest = Boolean(
+    isPlaceholderLocalIdentity ||
     localProfile?.explicitLoggedOut ||
       (localProfile?.isGuest &&
         (!rawLocalEmail || !hasRealRawLocalName || rawLocalProvider === 'guest_local'))
@@ -214,7 +217,7 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
 
     const signedOutText =
       options.signedOutLabel ||
-      (localProfile?.explicitLoggedOut ? 'Log In' : 'Sign In');
+      'Log In';
     const signedOutAria =
       signedOutText === 'Log In' ? 'Log in to your account' : 'Sign in to your account';
 

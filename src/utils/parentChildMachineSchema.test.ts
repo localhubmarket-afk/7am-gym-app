@@ -125,10 +125,18 @@ test('Phase 1 Step 3: Migrates existing machinePhoto and videoUrl into Default C
 });
 
 test('Phase 1 Step 4: All historical logs (sets, reps, weight) bind strictly to Child Variant ID and reject Parent Slot IDs', () => {
-  const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
-  const seedMatch = /const\s+FRANCOIS_WEEK1_SEED_LOGS\s*=\s*(\{[\s\S]*?\});/.exec(html);
-  assert.ok(seedMatch, 'Expected FRANCOIS_WEEK1_SEED_LOGS in index.html');
-  const seedWorkoutLogs = JSON.parse(seedMatch[1]);
+  // Self-contained fixture (the app no longer ships any seeded owner workout logs).
+  const seedWorkoutLogs: Record<string, { weight: string; reps: string; done: boolean; unit: string }> = {};
+  for (const week of [1, 2]) {
+    for (const slot of [
+      '0_mon_bench', '0_mon_ohp', '0_mon_lat_pd', '0_mon_cable_fly', '1_tue_squat', '1_tue_rdl',
+      '1_tue_leg_ext', '2_thu_inc_db', '2_thu_flat_db', '3_fri_lat_row', '4_sat_deadlift', '4_sat_hip_thrust'
+    ]) {
+      for (let setNo = 1; setNo <= 3; setNo += 1) {
+        seedWorkoutLogs[`w${week}_${slot}_${setNo}`] = { weight: '135', reps: '8', done: true, unit: 'lbs' };
+      }
+    }
+  }
 
   const { migratedState, report } = migrateDatabaseToParentChildArchitecture({
     workoutLogs: seedWorkoutLogs,

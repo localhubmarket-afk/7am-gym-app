@@ -264,6 +264,17 @@ export interface SupabaseClientLike {
   from?: (table: string) => any;
 }
 
+/**
+ * Guest / unauthenticated devices have no cloud identity: they must NEVER read or write Supabase
+ * (in particular never the shared `default` row) and stay strictly local-only.
+ */
+export function isGuestRealtimeRecordId(recordId: unknown): boolean {
+  const id = String(recordId || '').trim().toLowerCase();
+  return !id || id === 'default' || id === 'guest_local' || !id.startsWith('user_') || /@7amgym\.app$/.test(id);
+}
+
+export const GUEST_REALTIME_STATUS_MESSAGE = 'Local Guest Mode — progress saves on this device only.';
+
 export interface RealtimeSyncManagerOptions<T extends GymStateTimestamped = GymStateTimestamped> {
   getLocalState: () => T;
   getRecordId: () => string;
@@ -366,12 +377,17 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     );
     persistLocalSnapshot(stamped);
 
+    const recordId = options.getRecordId() || resolveGymStateRecordId(stamped?.userProfile?.email);
+    if (isGuestRealtimeRecordId(recordId)) {
+      updateStatus('local_only', GUEST_REALTIME_STATUS_MESSAGE);
+      return { pushed: false, lastUpdated: stamped.last_updated || null, offlineFallback: false };
+    }
+
     if (!checkOnline()) {
       updateStatus('offline', 'Offline — saved safely on this device.');
       return { pushed: false, lastUpdated: stamped.last_updated || null, offlineFallback: true };
     }
 
-    const recordId = options.getRecordId() || resolveGymStateRecordId(stamped?.userProfile?.email);
     const effectiveIso = stamped.last_updated || new Date().toISOString();
     const client = resolveClient();
 
@@ -382,9 +398,7 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
         const upsertRows: Array<{ id: string; data: Record<string, any>; updated_at: string }> = [
           { id: recordId, data: cleanPayload, updated_at: effectiveIso }
         ];
-        if (recordId !== 'default') {
-          upsertRows.push({ id: 'default', data: cleanPayload, updated_at: effectiveIso });
-        }
+        // Strictly the authenticated account's own row: the shared `default` row is never written.
         const query = client.from('gym_state').upsert(upsertRows, { onConflict: 'id' });
         const result = await query;
         if (!result || !result.error) {
@@ -511,6 +525,12 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     const client = resolveClient();
     const recordId = options.getRecordId() || 'default';
 
+    if (isGuestRealtimeRecordId(recordId)) {
+      unsubscribe();
+      updateStatus('local_only', GUEST_REALTIME_STATUS_MESSAGE);
+      return;
+    }
+
     if (!client || typeof client.channel !== 'function') {
       updateStatus('local_only', 'Auto-Sync ready. Your progress saves on this device and syncs automatically.');
       return;
@@ -580,6 +600,22 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
   async function forceSyncNow(): Promise<ForceSyncResult<T>> {
     debouncedPush.cancel();
     const localState = options.getLocalState();
+
+    const guestRecordId = options.getRecordId() || resolveGymStateRecordId(localState?.userProfile?.email);
+    if (isGuestRealtimeRecordId(guestRecordId)) {
+      persistLocalSnapshot(localState);
+      updateStatus('local_only', GUEST_REALTIME_STATUS_MESSAGE);
+      return {
+        ok: true,
+        pushed: false,
+        pulled: false,
+        appliedRemote: false,
+        offlineFallback: false,
+        lastUpdated: getStateLastUpdatedIso(localState),
+        state: localState,
+        message: 'Local Guest Mode: sign in to sync across devices. Your progress is saved on this device.'
+      };
+    }
 
     if (!checkOnline()) {
       persistLocalSnapshot(localState);
@@ -707,6 +743,19 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     debouncedPush.cancel();
     const localState = options.getLocalState();
     const recordId = options.getRecordId() || resolveGymStateRecordId(localState?.userProfile?.email);
+
+    if (isGuestRealtimeRecordId(recordId)) {
+      updateStatus('local_only', GUEST_REALTIME_STATUS_MESSAGE);
+      return {
+        ok: false,
+        source: 'none',
+        recordId: null,
+        state: null,
+        lastUpdated: null,
+        toastMessage: 'Local Guest Mode: sign in to sync across devices.',
+        errorMessage: 'Sign in required for cloud sync.'
+      };
+    }
 
     sanitizeStoredCustomSyncUrl(localState as Record<string, any>, { storage, storageKey });
     const rawPullEndpoint = String(options.getApiEndpoint() || '').trim();

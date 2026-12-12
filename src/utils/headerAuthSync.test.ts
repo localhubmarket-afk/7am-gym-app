@@ -53,11 +53,11 @@ test('Task 2: resolves name from gym_state.userProfile.name when user_metadata.n
     session: {
       user: {
         id: 'uuid-456',
-        email: 'francois@7amgym.app',
+        email: 'francois@example.com',
         user_metadata: {}
       }
     },
-    localProfile: { name: 'François', email: 'francois@7amgym.app' }
+    localProfile: { name: 'François', email: 'francois@example.com' }
   });
 
   assert.equal(result.status, 'authenticated');
@@ -70,7 +70,7 @@ test('Task 2: hydrated local profile stays authenticated when Supabase session i
     session: null,
     localProfile: {
       name: 'François',
-      email: 'francois@7amgym.app',
+      email: 'francois@example.com',
       isGuest: false
     },
     isAuthLoading: false
@@ -103,7 +103,7 @@ test('Task 1: renders neutral loading state while isAuthLoading is true and only
   assert.equal(guestResult.status, 'signed-out');
   assert.equal(guestResult.isAuthLoading, false);
   assert.equal(guestResult.isAuthenticated, false);
-  assert.equal(guestResult.displayName, 'Sign In');
+  assert.equal(guestResult.displayName, 'Log In');
 });
 
 test('sanitizeAvatarUrl rejects unsafe schemes and allows https and base64 images', () => {
@@ -166,7 +166,7 @@ test('Task 1: subscribeGlobalHeaderAuthState emits loading first before getSessi
         access_token: 'tok-1',
         user: {
           id: 'user-1',
-          email: 'francois@7amgym.app',
+          email: 'francois@example.com',
           user_metadata: { name: 'François B.' }
         }
       }
@@ -190,7 +190,7 @@ test('Task 1: subscribeGlobalHeaderAuthState emits loading first before getSessi
   assert.equal(latestAfterSignOut.event, 'SIGNED_OUT');
   assert.equal(latestAfterSignOut.state.status, 'signed-out');
   assert.equal(latestAfterSignOut.state.isAuthLoading, false);
-  assert.equal(latestAfterSignOut.state.displayName, 'Sign In');
+  assert.equal(latestAfterSignOut.state.displayName, 'Log In');
 
   handle.unsubscribe();
   assert.equal(unsubscribed, true);
@@ -246,7 +246,7 @@ test('Task 1 & Task 2: syncDomHeaderAuthButton drives loading spinner, 👤 Name
     session: {
       user: {
         id: 'u-1',
-        email: 'francois@7amgym.app',
+        email: 'francois@example.com',
         user_metadata: { name: 'François' }
       }
     }
@@ -263,7 +263,7 @@ test('Task 1 & Task 2: syncDomHeaderAuthButton drives loading spinner, 👤 Name
   // 3. Confirmed signed-out state -> Sign In
   const signedOut = resolveHeaderAuthState({ session: null, localProfile: null, isAuthLoading: false });
   syncDomHeaderAuthButton(signedOut, fakeDoc);
-  assert.equal(elements['header-login-label'].textContent, 'Sign In');
+  assert.equal(elements['header-login-label'].textContent, 'Log In');
   assert.equal(elements['header-user-avatar'].classList.contains('hidden'), true);
   assert.equal(elements['header-auth-loading-spinner'].classList.contains('hidden'), true);
   assert.equal(elements['header-user-icon-svg'].classList.contains('hidden'), false);
@@ -368,6 +368,6 @@ test('Header first-name rule & stale isGuest recovery on hydrated real account',
     isAuthLoading: false
   });
   assert.equal(explicitGuestLocal.status, 'signed-out');
-  assert.equal(explicitGuestLocal.displayName, 'Sign In');
+  assert.equal(explicitGuestLocal.displayName, 'Log In');
 });
 

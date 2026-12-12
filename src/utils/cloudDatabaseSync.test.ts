@@ -30,6 +30,8 @@ import { flushIndexedDbSyncOutbox } from './offlineFirstSync.ts';
 import { createSupabaseRealtimeSyncManager } from './realtimeAutoSync.ts';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..', '..');
+// Cloud sync only identifies an account by the active authenticated session email (never a saved profile label).
+const TEST_SESSION = { user: { id: 'user-id-1', email: 'athlete.test@example.com' } };
 const INDEX_HTML_PATH = path.join(ROOT_DIR, 'index.html');
 
 interface InMemorySupabaseOptions {
@@ -202,7 +204,7 @@ test('1. Round-trip Phone POST -> Supabase -> Desktop GET hydrates newer remote 
     currentWeek: 2,
     selectedWeek: 2,
     selectedDayIndex: 0,
-    userProfile: { name: 'François', email: 'francois@7amgym.app', isGuest: false },
+    userProfile: { name: 'Test Athlete', email: 'athlete.test@example.com', isGuest: false },
     workoutLogs: {
       w1_0_mon_bench_1: { weight: '135', reps: '8', done: true, unit: 'lbs' }
     },
@@ -219,6 +221,7 @@ test('1. Round-trip Phone POST -> Supabase -> Desktop GET hydrates newer remote 
     getState: () => phoneState,
     resolveAccountEndpoint: () =>
       resolveSyncAccountEndpoint({
+        liveSession: TEST_SESSION,
         state: phoneState,
         origin: 'https://7am-gym-app.vercel.app'
       }),
@@ -254,7 +257,7 @@ test('1. Round-trip Phone POST -> Supabase -> Desktop GET hydrates newer remote 
 
   assert.equal(phoneSync.getStatus().phase, 'synced');
   assert.equal(phoneSync.getStatus().label, 'Synced');
-  assert.ok(harness.rows.has('user_francois@7amgym.app'), 'Supabase must hold user_francois@7amgym.app row');
+  assert.ok(harness.rows.has('user_athlete.test@example.com'), 'Supabase must hold user_athlete.test@example.com row');
 
   // Desktop opens with STALE localStorage (older updatedAt, Week 1, old bench weight 135, zero Week 2 sets or meals)
   let desktopLocalStorageJson = '';
@@ -262,7 +265,7 @@ test('1. Round-trip Phone POST -> Supabase -> Desktop GET hydrates newer remote 
     currentWeek: 1,
     selectedWeek: 1,
     selectedDayIndex: 0,
-    userProfile: { name: 'François', email: 'francois@7amgym.app', isGuest: false },
+    userProfile: { name: 'Test Athlete', email: 'athlete.test@example.com', isGuest: false },
     workoutLogs: {
       w1_0_mon_bench_1: { weight: '135', reps: '8', done: true, unit: 'lbs' },
       w1_0_mon_ohp_1: { weight: '85', reps: '8', done: true, unit: 'lbs' } // Extra stale set that used to trigger conflict_prompt!
@@ -277,6 +280,7 @@ test('1. Round-trip Phone POST -> Supabase -> Desktop GET hydrates newer remote 
     getState: () => desktopState,
     resolveAccountEndpoint: () =>
       resolveSyncAccountEndpoint({
+        liveSession: TEST_SESSION,
         state: desktopState,
         origin: 'https://7am-gym-app.vercel.app'
       }),
@@ -309,13 +313,13 @@ test('2. Timestamped conflict resolution: newer local pushes to cloud, and stale
   const harness = createInMemoryCloudHarness();
 
   // Seed cloud with an older 10:00 snapshot
-  harness.rows.set('user_francois@7amgym.app', {
-    id: 'user_francois@7amgym.app',
+  harness.rows.set('user_athlete.test@example.com', {
+    id: 'user_athlete.test@example.com',
     updated_at: '2026-12-07T10:00:00.000Z',
     data: {
       currentWeek: 1,
       selectedDayIndex: 0,
-      userProfile: { email: 'francois@7amgym.app' },
+      userProfile: { email: 'athlete.test@example.com' },
       workoutLogs: { w1_0_mon_bench_1: { weight: '135', reps: '8', done: true } },
       updatedAt: '2026-12-07T10:00:00.000Z',
       last_updated: '2026-12-07T10:00:00.000Z'
@@ -326,7 +330,7 @@ test('2. Timestamped conflict resolution: newer local pushes to cloud, and stale
   let phoneState: Record<string, any> = {
     currentWeek: 2,
     selectedDayIndex: 2,
-    userProfile: { email: 'francois@7amgym.app' },
+    userProfile: { email: 'athlete.test@example.com' },
     workoutLogs: {
       w1_0_mon_bench_1: { weight: '135', reps: '8', done: true },
       w2_2_thu_inc_db_1: { weight: '50', reps: '10', done: true }
@@ -339,6 +343,7 @@ test('2. Timestamped conflict resolution: newer local pushes to cloud, and stale
     getState: () => phoneState,
     resolveAccountEndpoint: () =>
       resolveSyncAccountEndpoint({
+        liveSession: TEST_SESSION,
         state: phoneState,
         origin: 'https://7am-gym-app.vercel.app'
       }),
@@ -352,7 +357,7 @@ test('2. Timestamped conflict resolution: newer local pushes to cloud, and stale
   assert.equal(phoneHydrate.ok, true);
   assert.equal(phoneHydrate.winner, 'local');
   assert.equal(
-    harness.rows.get('user_francois@7amgym.app')?.data?.workoutLogs?.w2_2_thu_inc_db_1?.weight,
+    harness.rows.get('user_athlete.test@example.com')?.data?.workoutLogs?.w2_2_thu_inc_db_1?.weight,
     '50',
     'Newer local state must automatically push up and update Supabase'
   );
@@ -361,7 +366,7 @@ test('2. Timestamped conflict resolution: newer local pushes to cloud, and stale
   let staleTabState: Record<string, any> = {
     currentWeek: 1,
     selectedDayIndex: 0,
-    userProfile: { email: 'francois@7amgym.app' },
+    userProfile: { email: 'athlete.test@example.com' },
     workoutLogs: { w1_0_mon_bench_1: { weight: '120', reps: '6', done: true } },
     updatedAt: '2026-12-07T11:00:00.000Z',
     last_updated: '2026-12-07T11:00:00.000Z'
@@ -371,6 +376,7 @@ test('2. Timestamped conflict resolution: newer local pushes to cloud, and stale
     getState: () => staleTabState,
     resolveAccountEndpoint: () =>
       resolveSyncAccountEndpoint({
+        liveSession: TEST_SESSION,
         state: staleTabState,
         origin: 'https://7am-gym-app.vercel.app'
       }),
@@ -384,7 +390,7 @@ test('2. Timestamped conflict resolution: newer local pushes to cloud, and stale
   assert.equal(stalePush.appliedRemoteConflict, true, 'Server 409 conflict guard must reject stale write and return newer cloud data');
   assert.equal(staleTabState.workoutLogs.w2_2_thu_inc_db_1?.weight, '50');
   assert.equal(
-    harness.rows.get('user_francois@7amgym.app')?.data?.workoutLogs?.w2_2_thu_inc_db_1?.weight,
+    harness.rows.get('user_athlete.test@example.com')?.data?.workoutLogs?.w2_2_thu_inc_db_1?.weight,
     '50',
     'Supabase row must NOT be clobbered by stale tab'
   );
@@ -403,13 +409,14 @@ test('3. Legacy 2-column gym_state fallback succeeds, while real Supabase errors
     last_updated: '2026-12-07T16:00:00.000Z'
   };
 
-  // Verify guest / single-owner deployment still resolves `/api/state?account_key=default` (never empty string!)
+  // Verify an authenticated session resolves its own `user_<email>` row (the shared `default` row is never used)
   const resolvedAcct = resolveSyncAccountEndpoint({
+        liveSession: TEST_SESSION,
     state: guestDeviceState,
     origin: 'https://7am-gym-app.vercel.app'
   });
-  assert.equal(resolvedAcct.accountKey, 'default');
-  assert.equal(resolvedAcct.endpoint, 'https://7am-gym-app.vercel.app/api/state?account_key=default');
+  assert.equal(resolvedAcct.accountKey, 'user_athlete.test@example.com');
+  assert.equal(resolvedAcct.endpoint, 'https://7am-gym-app.vercel.app/api/state?account_key=user_athlete.test%40example.com&email=athlete.test%40example.com');
 
   const guestSync = createCloudStateSyncClient({
     getState: () => guestDeviceState,
@@ -423,7 +430,7 @@ test('3. Legacy 2-column gym_state fallback succeeds, while real Supabase errors
   const legacyPush = await guestSync.pushToCloudNow({ reason: 'set_logged' });
   assert.equal(legacyPush.saved, true, 'Must retry without updated_at column and save cleanly');
   assert.equal(guestSync.getStatus().phase, 'synced');
-  assert.equal(legacyHarness.rows.get('default')?.data?.workoutLogs?.w1_1_tue_squat_1?.weight, '185');
+  assert.equal(legacyHarness.rows.get('user_athlete.test@example.com')?.data?.workoutLogs?.w1_1_tue_squat_1?.weight, '185');
 
   // Part B: Simulate Supabase 401 / RLS rejection -> MUST NOT return { saved: true } or swallow error!
   legacyHarness.setFailure(401, 'Invalid API key or RLS policy blocked gym_state write');
@@ -448,8 +455,8 @@ test('4. Payload slimming, pure timestamp comparator, and visible sync indicator
     workoutLogs: { w2_0_bench_1: { weight: '160', reps: '8', done: true } },
     undoBackup: { huge: 'backup' },
     accountsByEmail: {
-      'francois@7amgym.app': {
-        profile: { name: 'François', email: 'francois@7amgym.app' },
+      'athlete.test@example.com': {
+        profile: { name: 'Test Athlete', email: 'athlete.test@example.com' },
         workoutLogs: { duplicate_1: { weight: '45', reps: '8', done: true } },
         snapshot: { workoutLogs: { duplicate_2: { weight: '45', reps: '8', done: true } } },
         currentWeek: 2,
@@ -461,9 +468,9 @@ test('4. Payload slimming, pure timestamp comparator, and visible sync indicator
   const parsed = JSON.parse(slimmed.json);
   assert.equal(parsed.undoBackup, undefined);
   assert.equal(parsed.workoutLogs.w2_0_bench_1.weight, '160');
-  assert.equal(parsed.accountsByEmail['francois@7amgym.app'].workoutLogs, undefined);
-  assert.equal(parsed.accountsByEmail['francois@7amgym.app'].snapshot, undefined);
-  assert.equal(parsed.accountsByEmail['francois@7amgym.app'].profile.email, 'francois@7amgym.app');
+  assert.equal(parsed.accountsByEmail['athlete.test@example.com'].workoutLogs, undefined);
+  assert.equal(parsed.accountsByEmail['athlete.test@example.com'].snapshot, undefined);
+  assert.equal(parsed.accountsByEmail['athlete.test@example.com'].profile.email, 'athlete.test@example.com');
 
   // Untimestamped seeded local state (`localMs === 0`) yields to valid remote cloud data
   const untimestampedLocal = { workoutLogs: { seeded: { done: true } }, last_updated: null };
@@ -508,8 +515,8 @@ test('5. Centralized sanitizeSyncUrl & isValidSyncUrl (URL.canParse + new URL fa
   );
   assert.equal(sanitizeSyncUrl('/api/state'), '/api/state');
   assert.equal(
-    sanitizeSyncUrl('/api/state?account_key=user_francois%407amgym.app'),
-    '/api/state?account_key=user_francois%407amgym.app'
+    sanitizeSyncUrl('/api/state?account_key=user_athlete.test%40example.com'),
+    '/api/state?account_key=user_athlete.test%40example.com'
   );
 
   // Empty or invalid inputs, pasted Apps Script code, whitespace/newlines, JS syntax (`//`, `function`, `{`, `}`), and non-HTTPS schemes return '/api/state'
@@ -573,7 +580,7 @@ test('6. Pasted Google Apps Script snippet in localStorage and sync_outbox is re
     currentWeek: 2,
     selectedDayIndex: 0,
     cloudDbUrl: CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET,
-    userProfile: { name: 'François', email: 'francois@7amgym.app', isGuest: false },
+    userProfile: { name: 'Test Athlete', email: 'athlete.test@example.com', isGuest: false },
     workoutLogs: {
       w2_0_mon_bench_1: { weight: '165', reps: '8', done: true, unit: 'lbs' }
     },
@@ -610,6 +617,7 @@ test('6. Pasted Google Apps Script snippet in localStorage and sync_outbox is re
 
   // Step A: Verify resolveSyncAccountEndpoint auto-clears corrupted state, localStorage, and sync_outbox
   const resolved = resolveSyncAccountEndpoint({
+        liveSession: TEST_SESSION,
     state: liveState,
     origin: 'https://7am-gym-app.vercel.app',
     storage: mockLocalStorage,
@@ -619,7 +627,7 @@ test('6. Pasted Google Apps Script snippet in localStorage and sync_outbox is re
   assert.equal(resolved.clearedInvalidCustomUrl, true);
   assert.equal(
     resolved.endpoint,
-    'https://7am-gym-app.vercel.app/api/state?account_key=user_francois%407amgym.app&email=francois%407amgym.app'
+    'https://7am-gym-app.vercel.app/api/state?account_key=user_athlete.test%40example.com&email=athlete.test%40example.com'
   );
   assert.equal(liveState.cloudDbUrl, '', 'In-memory state.cloudDbUrl must be auto-cleared');
 
@@ -637,6 +645,7 @@ test('6. Pasted Google Apps Script snippet in localStorage and sync_outbox is re
     getState: () => liveState,
     resolveAccountEndpoint: () =>
       resolveSyncAccountEndpoint({
+        liveSession: TEST_SESSION,
         state: liveState,
         origin: 'https://7am-gym-app.vercel.app',
         storage: mockLocalStorage,
@@ -657,12 +666,13 @@ test('6. Pasted Google Apps Script snippet in localStorage and sync_outbox is re
 
   // Also test local http://localhost:3000 dev origin fallback -> produces relative `/api/state?...` passing isValidSyncUrl
   const localDevResolved = resolveSyncAccountEndpoint({
+        liveSession: TEST_SESSION,
     state: liveState,
     origin: 'http://localhost:3000'
   });
   assert.equal(
     localDevResolved.endpoint,
-    '/api/state?account_key=user_francois%407amgym.app&email=francois%407amgym.app'
+    '/api/state?account_key=user_athlete.test%40example.com&email=athlete.test%40example.com'
   );
   assert.equal(isValidSyncUrl(localDevResolved.endpoint), true);
 
@@ -670,11 +680,11 @@ test('6. Pasted Google Apps Script snippet in localStorage and sync_outbox is re
   assert.equal(hydrateResult.ok, true);
   assert.ok(fetchedUrls.length >= 2);
   assert.ok(
-    fetchedUrls.every((u) => u.includes('/api/state?account_key=user_francois%407amgym.app')),
+    fetchedUrls.every((u) => u.includes('/api/state?account_key=user_athlete.test%40example.com')),
     'Every fetch call must safely route to /api/state'
   );
   assert.equal(
-    harness.rows.get('user_francois@7amgym.app')?.data?.workoutLogs?.w2_0_mon_bench_1?.weight,
+    harness.rows.get('user_athlete.test@example.com')?.data?.workoutLogs?.w2_0_mon_bench_1?.weight,
     '165'
   );
 });
@@ -779,7 +789,7 @@ test('8. Self-healing JSON backup import, 210 queued offline updates flush to /a
       selectedWeek: 3,
       selectedDayIndex: 2,
       cloudDbUrl: CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET,
-      userProfile: { name: 'François', email: 'francois@7amgym.app', isGuest: false },
+      userProfile: { name: 'Test Athlete', email: 'athlete.test@example.com', isGuest: false },
       workoutLogs: {
         w3_2_thu_inc_db_1: { weight: '55', reps: '10', done: true, unit: 'lbs' }
       },
@@ -792,7 +802,7 @@ test('8. Self-healing JSON backup import, 210 queued offline updates flush to /a
   let appliedImportedState: Record<string, any> | null = null;
   const realtimeMgr = createSupabaseRealtimeSyncManager({
     getLocalState: () => appliedImportedState || {},
-    getRecordId: () => 'user_francois@7amgym.app',
+    getRecordId: () => 'user_athlete.test@example.com',
     // Simulate a caller accidentally returning the corrupted Apps Script snippet from getApiEndpoint()
     getApiEndpoint: () => CORRUPTED_GOOGLE_APPS_SCRIPT_SNIPPET,
     storage: mockStorage,
@@ -859,9 +869,11 @@ test('8. Self-healing JSON backup import, 210 queued offline updates flush to /a
     'All 210 queued items must have their corrupted endpoints sanitized to /api/state'
   );
 
+  // The flush resolves the authenticated account's own endpoint (queued items never carry a shared/default account).
   const flush210 = await flushIndexedDbSyncOutbox({
     fetchImpl: strictBrowserFetch,
-    onlineOverride: true
+    onlineOverride: true,
+    resolveEndpoint: () => '/api/state?account_key=user_athlete.test%40example.com&email=athlete.test%40example.com'
   });
   assert.equal(flush210.attempted, 210);
   assert.equal(flush210.flushed, 210);

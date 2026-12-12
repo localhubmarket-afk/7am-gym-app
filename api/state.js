@@ -61,14 +61,19 @@ function resolveSupabaseCredentials(env = process.env) {
   return { supabaseUrl: rawUrl, supabaseKey: rawKey };
 }
 
+// Legacy placeholder/demo identities (old hardcoded `francois@7amgym.app` seed) are never a real account.
+function isPlaceholderIdentityEmail(email) {
+  return /@7amgym\.app$/i.test(String(email || '').trim());
+}
+
 function normalizeEmailCandidate(raw) {
   const clean = String(raw || '').trim().toLowerCase();
-  if (!clean || clean === 'default' || clean === 'guest' || clean === 'anonymous') return '';
+  if (!clean || clean === 'default' || clean === 'guest' || clean === 'anonymous' || clean === 'guest_local') return '';
   if (clean.startsWith('user_')) {
     const stripped = clean.slice(5).trim();
-    return stripped.includes('@') ? stripped : '';
+    return stripped.includes('@') && !isPlaceholderIdentityEmail(stripped) ? stripped : '';
   }
-  return clean.includes('@') ? clean : '';
+  return clean.includes('@') && !isPlaceholderIdentityEmail(clean) ? clean : '';
 }
 
 export function resolveAccountRecordIdentity(req, bodyObj) {
@@ -101,10 +106,12 @@ export function resolveAccountRecordIdentity(req, bodyObj) {
   }
 
   const explicitKey = (queryAccountKey || headerAccountKey || bodyAccountKey).toLowerCase();
-  if (explicitKey && explicitKey.startsWith('user_') && explicitKey.length > 5) {
-    return { activeEmail: explicitKey.slice(5), recordId: explicitKey };
+  const explicitEmail = explicitKey.startsWith('user_') ? normalizeEmailCandidate(explicitKey) : '';
+  if (explicitEmail) {
+    return { activeEmail: explicitEmail, recordId: `user_${explicitEmail}` };
   }
 
+  // No authenticated identity: callers MUST NOT read or write cloud state (never the shared `default` row).
   return { activeEmail: '', recordId: 'default' };
 }
 
@@ -282,6 +289,21 @@ export function createStateApiHandler(deps = {}) {
     }
 
     const { activeEmail, recordId } = resolveAccountRecordIdentity(req, bodyObj || {});
+
+    // Unauthenticated devices never sync: block reads/writes of the shared `default` row entirely.
+    if ((req.method === 'GET' || req.method === 'POST') && !activeEmail) {
+      return res.status(401).json({
+        configured: true,
+        ok: false,
+        saved: false,
+        requiresAuth: true,
+        accountId: null,
+        last_updated: null,
+        updatedAt: null,
+        data: null,
+        error: 'Sign in required: cloud sync is disabled in Local Guest Mode.'
+      });
+    }
 
     if (req.method === 'GET') {
       try {
@@ -499,10 +521,8 @@ export function createStateApiHandler(deps = {}) {
         payloadToStore.last_updated = effectiveIso;
         payloadToStore.updatedAt = effectiveIso;
 
+        // Strictly the authenticated account's own `user_<email>` row. The shared `default` row is never written.
         const upsertRowsWithTs = [{ id: recordId, data: payloadToStore, updated_at: effectiveIso }];
-        if (recordId !== 'default') {
-          upsertRowsWithTs.push({ id: 'default', data: payloadToStore, updated_at: effectiveIso });
-        }
 
         const postHeaders = {
           'Content-Type': 'application/json',

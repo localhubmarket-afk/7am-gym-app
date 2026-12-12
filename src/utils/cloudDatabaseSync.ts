@@ -481,7 +481,18 @@ export function sanitizeStoredCustomSyncUrl(
   };
 }
 
-export type CloudSyncIndicatorPhase = 'synced' | 'syncing' | 'error';
+export type CloudSyncIndicatorPhase = 'synced' | 'syncing' | 'error' | 'guest';
+
+export const GUEST_LOCAL_ACCOUNT_KEY = 'guest_local';
+export const GUEST_LOCAL_SYNC_LABEL = 'Local Guest Mode';
+
+/**
+ * Legacy placeholder / demo identities (e.g. the old hardcoded `francois@7amgym.app` seed) are NEVER a real
+ * authenticated account and must never become a `gym_state` row key.
+ */
+export function isPlaceholderIdentityEmail(raw: unknown): boolean {
+  return /@7amgym\.app$/i.test(String(raw || '').trim());
+}
 
 export interface CloudSyncStatusSnapshot {
   phase: CloudSyncIndicatorPhase;
@@ -504,9 +515,9 @@ export function normalizeSyncEmail(raw: unknown): string {
   if (!clean || clean === 'default' || clean === 'guest' || clean === 'anonymous') return '';
   if (clean.startsWith('user_')) {
     const inner = clean.slice(5).trim();
-    return inner.includes('@') ? inner : '';
+    return inner.includes('@') && !isPlaceholderIdentityEmail(inner) ? inner : '';
   }
-  return clean.includes('@') ? clean : '';
+  return clean.includes('@') && !isPlaceholderIdentityEmail(clean) ? clean : '';
 }
 
 /**
@@ -527,45 +538,34 @@ export function resolveSyncAccountEndpoint(options: {
   endpoint: string;
   clearedInvalidCustomUrl?: boolean;
 } {
-  const st = options.state || {};
   const sanitizedCustom = sanitizeStoredCustomSyncUrl(options.state || null, {
     storage: options.storage,
     storageKey: options.storageKey
   });
 
-  if (sanitizedCustom.activeCustomUrl) {
-    const sessionEmail = normalizeSyncEmail(options.liveSession?.user?.email);
-    const profEmail = normalizeSyncEmail(st.userProfile?.email);
-    const email = sessionEmail || profEmail;
+  // The ONLY identity allowed to sync is the email of the active authenticated session (`user.email`).
+  // Never a fallback constant, saved profile label, or stale cached account: without a live session the app is
+  // strictly local-only (Local Guest Mode) and NEVER touches `/api/state` or the shared `default` row.
+  const email = normalizeSyncEmail(options.liveSession?.user?.email);
+  if (!email) {
     return {
-      accountKey: email ? `user_${email}` : 'default',
+      accountKey: GUEST_LOCAL_ACCOUNT_KEY,
+      email: '',
+      endpoint: '',
+      clearedInvalidCustomUrl: sanitizedCustom.wasInvalid
+    };
+  }
+
+  if (sanitizedCustom.activeCustomUrl) {
+    return {
+      accountKey: `user_${email}`,
       email,
       endpoint: sanitizedCustom.activeCustomUrl,
       clearedInvalidCustomUrl: false
     };
   }
 
-  const sessionEmail = normalizeSyncEmail(options.liveSession?.user?.email);
-  const profileObj = st.userProfile && typeof st.userProfile === 'object' ? st.userProfile : {};
-  const isExplicitLoggedOutGuest =
-    !sessionEmail &&
-    Boolean(st.isExplicitLoggedOutGuest === true || profileObj.explicitLoggedOut === true);
-
-  if (isExplicitLoggedOutGuest) {
-    return {
-      accountKey: 'guest_local',
-      email: '',
-      endpoint: '',
-      clearedInvalidCustomUrl: sanitizedCustom.wasInvalid
-    };
-  }
-  const isExplicitPlaceholderGuest =
-    Boolean(profileObj.isGuest || st.isGuestMode) &&
-    (profileObj.authProvider === 'guest_local' || !normalizeSyncEmail(profileObj.email));
-  const profileEmail = isExplicitPlaceholderGuest ? '' : normalizeSyncEmail(profileObj.email);
-
-  const email = sessionEmail || profileEmail;
-  const accountKey = email ? `user_${email}` : 'default';
+  const accountKey = `user_${email}`;
 
   const prodOrigin = (options.prodFallbackOrigin || 'https://7am-gym-app.vercel.app').replace(/\/+$/, '');
   const rawOrigin = String(options.origin || '').trim().replace(/\/+$/, '');
@@ -862,7 +862,20 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
   let isHydratingRemote = false;
 
   const initialAcct = options.resolveAccountEndpoint();
-  let currentStatus: CloudSyncStatusSnapshot = {
+  const isGuestAccount = (acct: { accountKey: string; endpoint: string }) =>
+    !acct.endpoint || acct.accountKey === GUEST_LOCAL_ACCOUNT_KEY || acct.accountKey === 'default';
+  const guestStatus = (updatedAt: string | null): CloudSyncStatusSnapshot => ({
+    phase: 'guest',
+    label: GUEST_LOCAL_SYNC_LABEL,
+    detail: GUEST_LOCAL_SYNC_LABEL,
+    updatedAt,
+    accountKey: GUEST_LOCAL_ACCOUNT_KEY,
+    httpStatus: null
+  });
+  const initialIsGuest = isGuestAccount(initialAcct);
+  let currentStatus: CloudSyncStatusSnapshot = initialIsGuest
+    ? guestStatus(getStateLastUpdatedIso(options.getState()))
+    : {
     phase: 'syncing',
     label: 'Syncing',
     detail: 'Checking cloud database...',
@@ -897,7 +910,8 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
     cancelPendingPush();
     const state = options.getState();
     sanitizeStateSyncUrlFields(state as Record<string, any>);
-    const { accountKey, endpoint: resolvedEndpoint } = options.resolveAccountEndpoint();
+    const resolvedAcct = options.resolveAccountEndpoint();
+    const { accountKey, endpoint: resolvedEndpoint } = resolvedAcct;
     const endpoint = sanitizeSyncUrl(resolvedEndpoint);
 
     const existingIso = getStateLastUpdatedIso(state);
@@ -905,6 +919,12 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
     state.updatedAt = effectiveIso;
     state.last_updated = effectiveIso;
     options.persistLocalState?.(state);
+
+    // Guest mode: persist strictly in local storage, never call `/api/state` or write the shared `default` row.
+    if (isGuestAccount(resolvedAcct)) {
+      emitStatus(guestStatus(effectiveIso));
+      return { saved: false, updatedAt: effectiveIso, error: null };
+    }
 
     if (!isOnline()) {
       const errMsg = 'Device is offline — saved locally and queued for cloud sync.';
@@ -1081,7 +1101,12 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
     const nextIso = stampMonotonicStateUpdatedAt(state);
     options.persistLocalState?.(state);
 
-    const { accountKey } = options.resolveAccountEndpoint();
+    const scheduledAcct = options.resolveAccountEndpoint();
+    const { accountKey } = scheduledAcct;
+    if (isGuestAccount(scheduledAcct)) {
+      emitStatus(guestStatus(nextIso));
+      return;
+    }
     if (!isOnline()) {
       const errMsg = 'Device is offline — saved locally and queued for cloud sync.';
       emitStatus({
@@ -1140,9 +1165,16 @@ export function createCloudStateSyncClient<T extends GymStateTimestamped = GymSt
   }> {
     const localState = options.getState();
     sanitizeStateSyncUrlFields(localState as Record<string, any>);
-    const { accountKey, endpoint: resolvedEndpoint } = options.resolveAccountEndpoint();
+    const hydrateAcct = options.resolveAccountEndpoint();
+    const { accountKey, endpoint: resolvedEndpoint } = hydrateAcct;
     const endpoint = sanitizeSyncUrl(resolvedEndpoint);
     const localIso = getStateLastUpdatedIso(localState);
+
+    // Guest mode never pulls from the cloud: no authenticated identity means no `/api/state` request at all.
+    if (isGuestAccount(hydrateAcct)) {
+      emitStatus(guestStatus(localIso));
+      return { ok: true, winner: 'local', updatedAt: localIso, error: null };
+    }
 
     if (!isOnline()) {
       const errMsg = 'Device is offline — displaying saved local data.';

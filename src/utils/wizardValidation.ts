@@ -875,10 +875,6 @@ export function resolveDisplayUsername(profile: {
     return rawName.split(/\s+/)[0];
   }
 
-  if (rawEmail.includes('francois')) {
-    return 'François';
-  }
-
   if (rawEmail && rawEmail.includes('@')) {
     const localPart = rawEmail.split('@')[0] || '';
     const tokens = localPart

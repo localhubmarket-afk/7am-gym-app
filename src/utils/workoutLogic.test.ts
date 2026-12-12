@@ -3493,7 +3493,7 @@ test('Subtest 50: Real Username Display, Single-Day Reset Isolation, Biking Rena
   // 1. Real username in header (never show "Google" or "Apple")
   assert.equal(
     resolveDisplayUsername({ name: 'Google', email: 'francois@gmail.com', authProvider: 'google_oauth' }),
-    'François'
+    'Francois' // derived from the email local-part; no hardcoded owner-name mapping
   );
   assert.equal(
     resolveDisplayUsername({ name: 'Google Athlete', email: 'alex.martin@gmail.com', authProvider: 'google_oauth' }),
