@@ -345,13 +345,13 @@ test('2. Confirming logout flushes queued updates, signs out Supabase, clears ac
   assert.equal(elements['profile-gear-section-wrap'].classList.contains('hidden'), true);
   assert.equal(elements['active-account-status-box'].classList.contains('hidden'), true);
   assert.equal(elements['new-account-form-wrap'].classList.contains('hidden'), false);
-  assert.equal(elements['smart-login-modal-title'].textContent, 'Log In or Sign Up');
+  assert.equal(elements['smart-login-modal-title'].textContent, 'Please Log In');
   assert.equal(elements['active-account-name-disp'].textContent, '');
   assert.equal(elements['active-account-email-disp'].textContent, '');
   assert.equal(elements['saved-accounts-switcher-list'].innerHTML, '');
 });
 
-test('3. Clicking top-right "✕" or "Continue as Guest" after logging out keeps app in clean Guest Mode ("Log In" header + "Local Guest Mode" sync bar)', () => {
+test('3. After logging out, full-screen "Please Log In" gate hides top-right "✕", and explicitly clicking "Continue as Guest" unlocks clean Guest Mode', () => {
   const { elements, doc } = createMockAuthModalDom();
   const loggedOutGuestState: Record<string, any> = {
     isGuestMode: true,
@@ -367,7 +367,6 @@ test('3. Clicking top-right "✕" or "Continue as Guest" after logging out keeps
     }
   };
 
-  // Top-right "✕" button must remain visible when logged out so user can dismiss modal into Guest Mode
   const headerAuth = resolveHeaderAuthState({
     session: null,
     localProfile: loggedOutGuestState.userProfile,
@@ -380,24 +379,27 @@ test('3. Clicking top-right "✕" or "Continue as Guest" after logging out keeps
   syncDomHeaderAuthButton(headerAuth, doc);
   assert.equal(
     elements['close-smart-login-btn'].classList.contains('hidden'),
-    false,
-    'Top-right "✕" button must be visible on login modal so user can dismiss into Guest Mode'
+    true,
+    'Top-right "✕" button must stay hidden on the "Please Log In" gate'
   );
 
-  // Simulate clicking top-right "✕" to dismiss `#smart-login-modal` without logging in
-  elements['smart-login-modal'].classList.add('hidden');
+  // Explicitly clicking "Continue as Guest" unlocks Guest Mode and closes the login gate
   syncLoggedOutGuestModalAndHeaderDom({
     doc,
-    isAuthenticated: isWorkspaceAuthenticated(loggedOutGuestState, null)
+    isAuthenticated: isWorkspaceAuthenticated(loggedOutGuestState, null),
+    isGuestAccepted: true
   });
 
-  // Verify modal is closed and app stays in clean logged-out Guest Mode (never restores François!)
+  // Verify modal is closed and app stays in explicit Guest Mode ("Log In" header + "Guest Mode (Local Only — Not Synced)")
   assert.equal(elements['smart-login-modal'].classList.contains('hidden'), true);
   assert.equal(elements['header-login-label'].textContent, 'Log In');
   assert.equal(elements['header-user-avatar'].classList.contains('hidden'), true);
   assert.equal(elements['header-user-icon-svg'].classList.contains('hidden'), false);
   assert.equal(elements['cloud-sync-status-text'].textContent, LOGGED_OUT_SYNC_STATUS_LABEL);
-  assert.equal(elements['cloud-sync-status-text'].textContent, 'Local Guest Mode');
+  assert.equal(
+    elements['cloud-sync-status-text'].textContent,
+    'Guest Mode (Local Only — Not Synced)'
+  );
   assert.equal(elements['cloud-sync-account-pill'].textContent, LOGGED_OUT_SYNC_ACCOUNT_PILL);
   assert.doesNotMatch(elements['cloud-sync-account-pill'].textContent, /francois/i);
 

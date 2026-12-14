@@ -3490,17 +3490,17 @@ test('Subtest 50: Real Username Display, Single-Day Reset Isolation, Biking Rena
     resolveDisplayUsername
   } = await import('./wizardValidation');
 
-  // 1. Real username in header (never show "Google" or "Apple")
+  // 1. Real username in header (never show "Google"/"Apple" and never extract raw email prefixes)
   assert.equal(
     resolveDisplayUsername({ name: 'Google', email: 'francois@gmail.com', authProvider: 'google_oauth' }),
-    'Francois' // derived from the email local-part; no hardcoded owner-name mapping
+    'Account'
   );
   assert.equal(
-    resolveDisplayUsername({ name: 'Google Athlete', email: 'alex.martin@gmail.com', authProvider: 'google_oauth' }),
-    'Alex'
+    resolveDisplayUsername({ name: 'Google Athlete', email: 'bergeretforestier.francois@gmail.com', authProvider: 'google_oauth' }),
+    'Account'
   );
   assert.equal(
-    resolveDisplayUsername({ name: 'Apple', email: 'maya@icloud.com', authProvider: 'apple_oauth' }),
+    resolveDisplayUsername({ displayName: 'Maya', name: 'Apple', email: 'maya@icloud.com', authProvider: 'apple_oauth' }),
     'Maya'
   );
   assert.equal(

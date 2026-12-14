@@ -279,7 +279,7 @@ export async function verifySupabaseMagicLinkOtp(options: {
       : (getSupabaseClient() as SupabasePasswordlessClientLike | null);
 
   const fallbackName =
-    String(options.displayName || '').trim() || emailCheck.email.split('@')[0] || 'Athlete';
+    String(options.displayName || '').trim() || 'Account';
 
   if (client && client.auth && typeof client.auth.verifyOtp === 'function') {
     try {
@@ -487,7 +487,7 @@ export async function registerBiometricPasskey(options: {
   }
 
   const cleanName =
-    String(options.displayName || '').trim() || emailCheck.email.split('@')[0] || 'Athlete';
+    String(options.displayName || '').trim() || 'Account';
   const creds =
     options.credentialsApi ??
     (typeof navigator !== 'undefined' && navigator.credentials ? navigator.credentials : null);
@@ -693,8 +693,7 @@ export async function authenticateWithBiometricPasskey(options: {
       saved.find((rec) => rec.credentialId === assertionId) || matching[0] || null;
     const resolvedEmail = matchedRecord?.email || cleanEmail;
     const resolvedName =
-      matchedRecord?.displayName ||
-      (resolvedEmail ? resolvedEmail.split('@')[0] : 'Athlete');
+      matchedRecord?.displayName || 'Account';
 
     return {
       ok: true,

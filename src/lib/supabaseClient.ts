@@ -85,6 +85,49 @@ export function isSupabaseRealtimeConfigured(): boolean {
   return Boolean(readPublicSupabaseConfig());
 }
 
+let inflightPublicConfigFetch: Promise<SupabaseClient | null> | null = null;
+
+/**
+ * Resolves the singleton Supabase Auth client synchronously when build-time `VITE_SUPABASE_*`
+ * env vars exist, or fetches the public anon config from `/api/auth-lead?public_config=1`
+ * on demand during explicit user login actions (e.g. "Continue with Google").
+ */
+export async function ensureSupabaseClientAsync(): Promise<SupabaseClient | null> {
+  const existing = getSupabaseClient();
+  if (existing) return existing;
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  if (inflightPublicConfigFetch) return inflightPublicConfigFetch;
+
+  inflightPublicConfigFetch = (async () => {
+    try {
+      const resp = await fetch('/api/auth-lead?public_config=1', {
+        method: 'GET',
+        cache: 'no-store'
+      });
+      if (!resp.ok) return null;
+      const json = (await resp.json()) as {
+        configured?: boolean;
+        url?: string;
+        anonKey?: string;
+      } | null;
+      if (json?.configured && json.url && json.anonKey) {
+        window.__SUPABASE_PUBLIC_CONFIG__ = {
+          url: String(json.url).trim(),
+          anonKey: String(json.anonKey).trim()
+        };
+        return getSupabaseClient();
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inflightPublicConfigFetch = null;
+    }
+  })();
+
+  return inflightPublicConfigFetch;
+}
+
 /**
  * Matches the exact row `id` convention used by `/api/state.js` in the `gym_state` table:
  * - Signed-in email: `user_<lowercase_email>`

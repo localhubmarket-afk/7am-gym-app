@@ -86,7 +86,7 @@ test('(a) source has no hardcoded owner/demo identity (francois@7amgym.app / Fra
   // Static HTML defaults directly to "Log In" and "Local Guest Mode" with zero placeholder emails
   assert.match(html, /<span id="header-login-label"[^>]*>Log In<\/span>/);
   assert.match(html, /id="cloud-sync-status-indicator"[\s\S]{0,260}?data-sync-phase="guest"/);
-  assert.match(html, /<span id="cloud-sync-status-text"[^>]*>Local Guest Mode<\/span>/);
+  assert.match(html, /<span id="cloud-sync-status-text"[^>]*>Guest Mode \(Local Only — Not Synced\)<\/span>/);
   assert.match(html, /<span id="cloud-sync-account-pill"[^>]*>Guest<\/span>/);
 });
 
@@ -128,7 +128,7 @@ test('(a) a clean boot renders header "Log In" and sync bar "Local Guest Mode" w
     onApplyRemoteState: () => {}
   });
   assert.equal(client.getStatus().phase, 'guest');
-  assert.equal(client.getStatus().label, 'Local Guest Mode');
+  assert.equal(client.getStatus().label, 'Guest Mode (Local Only — Not Synced)');
   assert.equal(client.getStatus().label, LOGGED_OUT_SYNC_STATUS_LABEL);
   assert.doesNotMatch(JSON.stringify(client.getStatus()), /@/);
 });
@@ -355,7 +355,7 @@ test('(b) guest sync client never issues a fetch (push, debounced mutation push,
 
   assert.equal(fetchCalls.length, 0, 'guest mode must never call /api/state');
   assert.equal(client.getStatus().phase, 'guest');
-  assert.equal(client.getStatus().label, 'Local Guest Mode');
+  assert.equal(client.getStatus().label, 'Guest Mode (Local Only — Not Synced)');
   assert.equal(statuses.includes('syncing'), false);
   assert.ok(persisted.length >= 1, 'guest changes still persist locally');
   assert.equal(persisted[persisted.length - 1].workoutLogs.w1_0_mon_bench_1.weight, '95');

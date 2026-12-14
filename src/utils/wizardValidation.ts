@@ -861,40 +861,60 @@ const PROVIDER_ONLY_LABELS = new Set([
   'oauth',
   'user',
   'member',
-  'athlete'
+  'athlete',
+  'guest',
+  'anonymous',
+  'sign in',
+  'log in',
+  'profile',
+  'account',
+  'checking...'
 ]);
 
 export function resolveDisplayUsername(profile: {
+  displayName?: string | null;
+  given_name?: string | null;
+  full_name?: string | null;
   name?: string | null;
   email?: string | null;
   authProvider?: string | null;
+  isGuest?: boolean | null;
 } | null | undefined): string {
   if (!profile || typeof profile !== 'object') return 'Sign In';
-  const rawName = String(profile.name || '').trim();
   const candidateEmail = String(profile.email || '').trim().toLowerCase();
-  const rawEmail = isPlaceholderIdentityEmail(candidateEmail) ? '' : candidateEmail;
   if (isPlaceholderIdentityEmail(candidateEmail)) {
     return 'Sign In';
   }
+  const rawEmail = candidateEmail;
 
-  if (rawName && !PROVIDER_ONLY_LABELS.has(rawName.toLowerCase())) {
-    return rawName.split(/\s+/)[0];
+  const customDisplayName = String(profile.displayName || '').trim().replace(/\s+/g, ' ');
+  if (
+    customDisplayName &&
+    !customDisplayName.includes('@') &&
+    !PROVIDER_ONLY_LABELS.has(customDisplayName.toLowerCase())
+  ) {
+    return customDisplayName;
   }
 
-  if (rawEmail && rawEmail.includes('@')) {
-    const localPart = rawEmail.split('@')[0] || '';
-    const tokens = localPart
-      .replace(/[._+-]+/g, ' ')
-      .trim()
-      .split(/\s+/)
-      .filter((t) => t && !PROVIDER_ONLY_LABELS.has(t.toLowerCase()));
-    if (tokens.length > 0) {
-      const candidate = tokens[0];
-      return candidate.charAt(0).toUpperCase() + candidate.slice(1);
+  for (const candidate of [profile.given_name, profile.full_name, profile.name]) {
+    const cleaned = String(candidate || '').trim().replace(/\s+/g, ' ');
+    if (
+      cleaned &&
+      !cleaned.includes('@') &&
+      !PROVIDER_ONLY_LABELS.has(cleaned.toLowerCase())
+    ) {
+      const firstWord = cleaned.split(/\s+/)[0] || '';
+      if (
+        firstWord &&
+        !firstWord.includes('@') &&
+        !PROVIDER_ONLY_LABELS.has(firstWord.toLowerCase())
+      ) {
+        return firstWord;
+      }
     }
   }
 
-  return rawEmail ? 'Member' : 'Sign In';
+  return rawEmail ? 'Account' : 'Sign In';
 }
 
 export function isBikingExercise(ex: { name?: string; id?: string } | null | undefined): boolean {

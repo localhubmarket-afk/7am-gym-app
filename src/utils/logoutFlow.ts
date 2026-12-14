@@ -2,10 +2,16 @@ import { clearAllWebSessionCookies } from './deletionValidation';
 import { clearAllGymIndexedDbStores, getPendingIndexedDbSyncItems } from './gymIndexedDb';
 import { purgeSupabaseAuthStorageKeys, type SupabaseAuthDeleteClientLike } from './hardDeleteAccount';
 import { isPlaceholderIdentityEmail, isValidSyncUrl } from './cloudDatabaseSync';
+import {
+  GUEST_ACCEPTED_STORAGE_KEY,
+  GUEST_MODE_BANNER_LABEL,
+  PLEASE_LOG_IN_HEADING,
+  PLEASE_LOG_IN_SUBTITLE
+} from './loginGateAndAuthFlow';
 
 export const DEFAULT_APP_STATE_STORAGE_KEY = 'bws_vegan_7am_app_v1';
 export const LOGGED_OUT_HEADER_BUTTON_LABEL = 'Log In';
-export const LOGGED_OUT_SYNC_STATUS_LABEL = 'Local Guest Mode';
+export const LOGGED_OUT_SYNC_STATUS_LABEL = GUEST_MODE_BANNER_LABEL;
 export const LOGGED_OUT_SYNC_ACCOUNT_PILL = 'Guest';
 export const SYNCED_LOGOUT_CONFIRM_BODY =
   'Your data is safely synced to the cloud. You can sign back in anytime.';
@@ -57,6 +63,11 @@ export function isWorkspaceAuthenticated(
   ) {
     return true;
   }
+  // When liveSession is explicitly passed as null (live runtime with no active session),
+  // never treat a cached local userProfile as authenticated.
+  if (liveSession === null) {
+    return false;
+  }
   if (!stateObj || typeof stateObj !== 'object') return false;
   if (stateObj.isExplicitLoggedOutGuest === true) return false;
   const prof = stateObj.userProfile;
@@ -98,10 +109,12 @@ export function evaluatePreLogoutSyncState(
   )
     .trim()
     .toLowerCase();
-  const rawName = String(options.liveSessionName || prof.name || '').trim();
-  const fallbackNameFromEmail = activeUserEmail ? activeUserEmail.split('@')[0] : 'your account';
+  const rawName = String(
+    prof.displayName || options.liveSessionName || prof.name || ''
+  ).trim();
+  const fallbackTarget = activeUserEmail || 'your account';
   const activeUserName =
-    rawName && !/^(guest|sign in|log in)$/i.test(rawName) ? rawName : fallbackNameFromEmail;
+    rawName && !/^(guest|sign in|log in)$/i.test(rawName) ? rawName : fallbackTarget;
 
   const outboxLen = readJsonArrayLength(store, 'sync_outbox');
   const offlineQueueLen = readJsonArrayLength(store, 'budget_gym_offline_sync_queue_v1');
@@ -465,9 +478,13 @@ export async function executeLogoutSessionTermination(
     // Ignore cookie clearing restrictions
   }
 
-  // Clear local offline queues & IndexedDB mirrors so previous user's workout payloads never linger locally
+  // Clear local offline queues, Guest Mode opt-in flag, & IndexedDB mirrors so user returns directly to "Please Log In" gate
   if (ls) {
-    for (const qKey of ['sync_outbox', 'budget_gym_offline_sync_queue_v1']) {
+    for (const qKey of [
+      'sync_outbox',
+      'budget_gym_offline_sync_queue_v1',
+      GUEST_ACCEPTED_STORAGE_KEY
+    ]) {
       try {
         ls.removeItem(qKey);
       } catch {
@@ -522,6 +539,7 @@ export async function executeLogoutSessionTermination(
 export function syncLoggedOutGuestModalAndHeaderDom(options: {
   doc?: Document | null;
   isAuthenticated: boolean;
+  isGuestAccepted?: boolean;
   showLoginFormOverride?: boolean;
 }): {
   tabsHidden: boolean;
@@ -530,6 +548,7 @@ export function syncLoggedOutGuestModalAndHeaderDom(options: {
 } {
   const doc = options.doc !== undefined ? options.doc : typeof document !== 'undefined' ? document : null;
   const isAuthed = Boolean(options.isAuthenticated);
+  const isGuestAccepted = Boolean(options.isGuestAccepted);
   const showForm = Boolean(!isAuthed || options.showLoginFormOverride);
 
   if (!doc) {
@@ -540,6 +559,8 @@ export function syncLoggedOutGuestModalAndHeaderDom(options: {
     };
   }
 
+  const loginModal = doc.getElementById('smart-login-modal');
+  const mainContainer = doc.getElementById('main-content-container');
   const tabsBar = doc.getElementById('athlete-hub-tabs-bar');
   const dashWrap = doc.getElementById('profile-dashboard-section-wrap');
   const bodyWrap = doc.getElementById('profile-body-photos-section-wrap');
@@ -558,12 +579,33 @@ export function syncLoggedOutGuestModalAndHeaderDom(options: {
   const savedAcctsList = doc.getElementById('saved-accounts-switcher-list');
   const googleSavedList = doc.getElementById('google-chooser-saved-list');
 
-  // Always keep top-right "✕" button accessible so user can dismiss into Guest Mode
-  if (closeLoginBtn) {
-    closeLoginBtn.classList.remove('hidden');
-  }
-
   if (!isAuthed) {
+    // No top-right "✕" button on the "Please Log In" screen — prevents silent dismissal into an ambiguous state
+    if (closeLoginBtn) {
+      closeLoginBtn.classList.add('hidden');
+    }
+    if (!isGuestAccepted) {
+      if (loginModal) {
+        loginModal.classList.remove('hidden');
+        loginModal.setAttribute?.('data-login-gate', 'blocking');
+      }
+      if (mainContainer) {
+        mainContainer.classList.add('hidden');
+        mainContainer.setAttribute?.('aria-hidden', 'true');
+      }
+    } else {
+      if (loginModal) {
+        loginModal.removeAttribute?.('data-login-gate');
+        if (!options.showLoginFormOverride) {
+          loginModal.classList.add('hidden');
+        }
+      }
+      if (mainContainer) {
+        mainContainer.classList.remove('hidden');
+        mainContainer.removeAttribute?.('aria-hidden');
+      }
+    }
+
     if (tabsBar) tabsBar.classList.add('hidden');
     if (dashWrap) dashWrap.classList.add('hidden');
     if (bodyWrap) bodyWrap.classList.add('hidden');
@@ -579,10 +621,13 @@ export function syncLoggedOutGuestModalAndHeaderDom(options: {
     if (savedAcctsList) savedAcctsList.innerHTML = '';
     if (googleSavedList) googleSavedList.innerHTML = '';
 
-    if (modalBadge) modalBadge.textContent = 'Account Access';
-    if (modalTitle) modalTitle.textContent = 'Log In or Sign Up';
+    if (modalBadge) {
+      modalBadge.textContent = 'Account Access';
+      modalBadge.classList?.add('hidden');
+    }
+    if (modalTitle) modalTitle.textContent = PLEASE_LOG_IN_HEADING;
     if (modalSub) {
-      modalSub.textContent = 'Sign in to sync your workouts across devices, or continue in Local Guest Mode.';
+      modalSub.textContent = PLEASE_LOG_IN_SUBTITLE;
     }
 
     // Header profile button -> "Log In"
@@ -611,25 +656,30 @@ export function syncLoggedOutGuestModalAndHeaderDom(options: {
       headerIcon.classList.remove('hidden');
     }
 
-    // Cloud sync status bar -> "Local Guest Mode" (clear previous user's email)
+    // Cloud sync status bar -> "Guest Mode (Local Only — Not Synced)" + "Log In to Sync" action
     const syncInd = doc.getElementById('cloud-sync-status-indicator');
     const syncDot = doc.getElementById('cloud-sync-status-dot');
     const syncTxt = doc.getElementById('cloud-sync-status-text');
     const syncPill = doc.getElementById('cloud-sync-account-pill');
+    const guestSyncCta = doc.getElementById('guest-sync-login-cta-btn');
     if (syncInd) {
       syncInd.setAttribute('data-sync-phase', 'guest');
       syncInd.setAttribute('title', LOGGED_OUT_SYNC_STATUS_LABEL);
       syncInd.className =
-        'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-slate-600 bg-slate-900/85 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-200';
+        'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/55 bg-slate-900/95 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-100';
     }
     if (syncDot) {
-      syncDot.className = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
+      syncDot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
     }
     if (syncTxt) {
       syncTxt.textContent = LOGGED_OUT_SYNC_STATUS_LABEL;
     }
     if (syncPill) {
       syncPill.textContent = LOGGED_OUT_SYNC_ACCOUNT_PILL;
+      syncPill.classList?.add('hidden');
+    }
+    if (guestSyncCta) {
+      guestSyncCta.classList?.remove('hidden');
     }
 
     return {
@@ -639,8 +689,19 @@ export function syncLoggedOutGuestModalAndHeaderDom(options: {
     };
   }
 
-  // Authenticated user: keep 4-tab Athlete Hub bar visible
-  if (tabsBar) tabsBar.classList.remove('hidden');
+  // Authenticated user: keep 4-tab Athlete Hub bar & close button visible
+  if (closeLoginBtn) closeLoginBtn.classList?.remove('hidden');
+  if (loginModal) loginModal.removeAttribute?.('data-login-gate');
+  if (mainContainer) {
+    mainContainer.classList?.remove('hidden');
+    mainContainer.removeAttribute?.('aria-hidden');
+  }
+  if (modalBadge) modalBadge.classList?.remove('hidden');
+  if (tabsBar) tabsBar.classList?.remove('hidden');
+  const guestSyncCta = doc.getElementById('guest-sync-login-cta-btn');
+  const syncPill = doc.getElementById('cloud-sync-account-pill');
+  if (guestSyncCta) guestSyncCta.classList?.add('hidden');
+  if (syncPill) syncPill.classList?.remove('hidden');
   if (guestContinueBtn) {
     guestContinueBtn.classList.toggle('hidden', !showForm);
   }

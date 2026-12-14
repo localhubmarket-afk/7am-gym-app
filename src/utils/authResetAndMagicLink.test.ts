@@ -360,13 +360,14 @@ test('Task 3 & Task 4: Auth modal fixed-header inner scroll + WCAG 2.2 AA green 
   assert.equal(indexHtml.includes('id="toggle-auto-sync-devices-btn"'), false);
   assert.equal(autoSyncTsx.includes('data-testid="toggle-auto-sync-devices-btn"'), false);
 
-  // Zero-deletion check: all existing login methods & manual sync backup buttons preserved
+  // Simplified Hevy/Fitbod login & authenticated Account controls + manual sync backup buttons preserved
   for (const id of [
-    'apple-oauth-btn',
     'google-oauth-btn',
     'send-magic-link-btn',
-    'signin-passkey-btn',
     'setup-passkey-btn',
+    'account-display-name-input',
+    'save-display-name-btn',
+    'continue-as-guest-login-btn',
     'submit-smart-login-btn',
     'delete-account-data-btn',
     'settings-save-account-btn',

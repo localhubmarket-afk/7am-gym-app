@@ -275,22 +275,24 @@ test('Zero Deletion Policy: Existing auth buttons and settings controls remain i
   const loginModalSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'AccountLoginModal.tsx'), 'utf8');
   const indexSrc = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 
-  // AccountLoginModal preserves Apple, Google, Email & Password, Show/Hide + adds Magic Link & Passkey
+  // AccountLoginModal includes Google OAuth, single Email & Password, Show/Hide, Magic Link, Guest button, & authenticated Display Name + Passkey setup
   for (const token of [
-    'Continue with Apple',
-    'Continue with Google',
+    'google-oauth-btn',
+    'react-login-email',
     'react-login-password',
     'send-magic-link-btn',
-    'signin-passkey-btn',
+    'continue-as-guest-login-btn',
+    'account-display-name-input',
+    'save-display-name-btn',
     'setup-passkey-btn'
   ]) {
     assert.ok(loginModalSrc.includes(token), `Missing preserved/new token in AccountLoginModal.tsx: ${token}`);
   }
 
-  // index.html preserves all existing controls + adds Passwordless & Accessible Video Guide
+  // index.html preserves all core workout/sync controls + simplified Google/Email/MagicLink login + authenticated Passkey & Display Name
   for (const token of [
-    'apple-oauth-btn',
     'google-oauth-btn',
+    'lead-email-input',
     'lead-password-input',
     'submit-smart-login-btn',
     'force-sync-now-btn',
@@ -299,7 +301,9 @@ test('Zero Deletion Policy: Existing auth buttons and settings controls remain i
     'import-gym-json-btn',
     'micro-start-slot',
     'send-magic-link-btn',
-    'signin-passkey-btn',
+    'continue-as-guest-login-btn',
+    'account-display-name-input',
+    'save-display-name-btn',
     'setup-passkey-btn',
     'toggle-accessible-video-guide-btn'
   ]) {

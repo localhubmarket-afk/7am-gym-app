@@ -497,7 +497,7 @@ export function sanitizeStoredCustomSyncUrl(
 export type CloudSyncIndicatorPhase = 'synced' | 'syncing' | 'error' | 'guest';
 
 export const GUEST_LOCAL_ACCOUNT_KEY = 'guest_local';
-export const GUEST_LOCAL_SYNC_LABEL = 'Local Guest Mode';
+export const GUEST_LOCAL_SYNC_LABEL = 'Guest Mode (Local Only — Not Synced)';
 
 /**
  * Legacy placeholder / demo identities are NEVER a real authenticated account

@@ -294,14 +294,10 @@
         } catch (_e) {}
 
         try {
-          if (window.location && typeof window.location.hash === 'string' && window.location.hash.indexOf('#state=') === 0 && typeof atob === 'function' && typeof btoa === 'function') {
-            var decodedHash = decodeURIComponent(escape(atob(window.location.hash.slice(7))));
-            if (/@7amgym\.app/i.test(decodedHash)) {
-              var hashParsed = JSON.parse(decodedHash);
-              if (isPlainObject(hashParsed) && scrubPlaceholderFromStateObject(hashParsed) && window.history && typeof window.history.replaceState === 'function') {
-                var cleanB64 = btoa(unescape(encodeURIComponent(JSON.stringify(hashParsed))));
-                window.history.replaceState(null, '', '#state=' + cleanB64);
-              }
+          if (window.location && typeof window.location.hash === 'string' && /^#state=/i.test(window.location.hash)) {
+            if (window.history && typeof window.history.replaceState === 'function') {
+              var cleanBootPath = (window.location.pathname || '/') + (window.location.search || '');
+              window.history.replaceState(null, '', cleanBootPath);
             }
           }
         } catch (_e) {}
@@ -1618,22 +1614,30 @@
         </nav>
       </div>
 
-      <!-- Visible Non-Intrusive Cloud Sync Status Indicator (`Synced`, `Syncing`, or Concise Error Reason — Max 120 Chars) -->
+      <!-- Visible Non-Intrusive Cloud Sync Status Indicator (`Synced | <email>`, `Syncing`, Error Reason, or Explicit Guest Mode Banner) -->
       <div
         id="cloud-sync-status-indicator"
         data-testid="cloud-sync-status-indicator"
         data-sync-phase="guest"
-        title="Local Guest Mode"
+        title="Guest Mode (Local Only — Not Synced)"
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        class="w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-slate-600 bg-slate-900/85 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-200"
+        class="w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/55 bg-slate-900/95 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-100"
       >
         <span class="inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-          <span id="cloud-sync-status-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
-          <span id="cloud-sync-status-text" class="min-w-0 flex-1 break-words line-clamp-2 leading-snug">Local Guest Mode</span>
+          <span id="cloud-sync-status-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+          <span id="cloud-sync-status-text" class="min-w-0 flex-1 break-words line-clamp-2 leading-snug">Guest Mode (Local Only — Not Synced)</span>
         </span>
-        <span id="cloud-sync-account-pill" class="text-[0.625rem] font-mono text-slate-200 shrink-0">Guest</span>
+        <button
+          id="guest-sync-login-cta-btn"
+          data-testid="guest-sync-login-cta-btn"
+          type="button"
+          class="min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[0.6875rem] font-extrabold whitespace-nowrap shrink-0 transition"
+        >
+          Log In to Sync
+        </button>
+        <span id="cloud-sync-account-pill" class="hidden text-[0.625rem] font-mono text-slate-200 shrink-0">Guest</span>
       </div>
 
       <!-- Contextual Interactive Rest Timer Bar (Idle-collapsed before Set 1; auto-expands on active set/timer) -->
@@ -3316,7 +3320,73 @@
       return target;
     }
 
+    function stripStaleStateUrlHashInline() {
+      if (typeof window !== 'undefined' && typeof window.stripStaleStateUrlHash === 'function') {
+        return window.stripStaleStateUrlHash(window);
+      }
+      try {
+        if (window.location && typeof window.location.hash === 'string' && /^#state=/i.test(window.location.hash)) {
+          const cleanPath = (window.location.pathname || '/') + (window.location.search || '');
+          if (window.history && typeof window.history.replaceState === 'function') {
+            window.history.replaceState(null, '', cleanPath);
+          }
+          return { stripped: true, nextUrl: cleanPath };
+        }
+      } catch (_e) {}
+      return { stripped: false, nextUrl: null };
+    }
+
+    function hasAcceptedGuestModeInline() {
+      if (typeof window !== 'undefined' && typeof window.hasAcceptedGuestMode === 'function') {
+        return window.hasAcceptedGuestMode();
+      }
+      try {
+        return localStorage.getItem('budget_gym_guest_accepted') === '1';
+      } catch (_e) {
+        return false;
+      }
+    }
+
+    function acceptGuestModeInline() {
+      if (typeof window !== 'undefined' && typeof window.acceptGuestMode === 'function') {
+        return window.acceptGuestMode();
+      }
+      try {
+        localStorage.setItem('budget_gym_guest_accepted', '1');
+        return true;
+      } catch (_e) {
+        return false;
+      }
+    }
+
+    function clearGuestModeAcceptanceInline() {
+      if (typeof window !== 'undefined' && typeof window.clearGuestModeAcceptance === 'function') {
+        return window.clearGuestModeAcceptance();
+      }
+      try {
+        localStorage.removeItem('budget_gym_guest_accepted');
+        return true;
+      } catch (_e) {
+        return false;
+      }
+    }
+
+    function isOAuthCallbackPendingInline() {
+      if (typeof window !== 'undefined' && typeof window.isOAuthRedirectCallbackUrl === 'function') {
+        return window.isOAuthRedirectCallbackUrl(window.location);
+      }
+      try {
+        const h = String((window.location && window.location.hash) || '');
+        const s = String((window.location && window.location.search) || '');
+        return /(?:^|[#&])(access_token|refresh_token|provider_token|id_token)=/i.test(h) || /(?:^|[?&])code=[^&\s]+/i.test(s);
+      } catch (_e) {
+        return false;
+      }
+    }
+
     function loadState() {
+      // Always strip stale #state=... URL hashes on boot so desktop never replays old Week 1-2 snapshots
+      stripStaleStateUrlHashInline();
       const base = JSON.parse(JSON.stringify(DEFAULT_STATE));
       let loaded = null;
       // Layer 1: Try localStorage first (most up-to-date, no URL length cap)
@@ -3326,20 +3396,11 @@
           loaded = JSON.parse(raw);
         }
       } catch (e) {}
-      // Layer 2: Try window.name (survives iframe reloads within the same tab)
-      if (!loaded) {
+      // Layer 2: Try window.name (survives iframe reloads within the same tab when no OAuth redirect is pending)
+      if (!loaded && !isOAuthCallbackPendingInline()) {
         try {
           if (window.name && window.name.startsWith('BWS_STATE:')) {
             loaded = JSON.parse(window.name.slice(10));
-          }
-        } catch (e) {}
-      }
-      // Layer 3: Try URL hash state fallback
-      if (!loaded) {
-        try {
-          if (window.location.hash && window.location.hash.startsWith('#state=')) {
-            const decoded = decodeURIComponent(escape(atob(window.location.hash.slice(7))));
-            loaded = JSON.parse(decoded);
           }
         } catch (e) {}
       }
@@ -4008,22 +4069,27 @@
       const dotEl = document.getElementById('cloud-sync-status-dot');
       const textEl = document.getElementById('cloud-sync-status-text');
       const acctPillEl = document.getElementById('cloud-sync-account-pill');
+      const guestLoginCtaEl = document.getElementById('guest-sync-login-cta-btn');
 
       if (isExplicitGuest) {
-        const guestLabel = 'Local Guest Mode';
+        const guestLabel = 'Guest Mode (Local Only — Not Synced)';
         if (indicatorEl) {
           indicatorEl.setAttribute('data-sync-phase', 'guest');
           indicatorEl.setAttribute('title', guestLabel);
-          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-slate-600 bg-slate-900/85 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-200';
+          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/55 bg-slate-900/95 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-100';
         }
         if (dotEl) {
-          dotEl.className = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
+          dotEl.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
         }
         if (textEl) {
           textEl.textContent = guestLabel;
         }
+        if (guestLoginCtaEl) {
+          guestLoginCtaEl.classList.remove('hidden');
+        }
         if (acctPillEl) {
           acctPillEl.textContent = 'Guest';
+          acctPillEl.classList.add('hidden');
         }
         const badgeGuest = document.getElementById('cloud-sync-badge');
         if (badgeGuest) {
@@ -4031,6 +4097,13 @@
           badgeGuest.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300';
         }
         return;
+      }
+
+      if (guestLoginCtaEl) {
+        guestLoginCtaEl.classList.add('hidden');
+      }
+      if (acctPillEl) {
+        acctPillEl.classList.remove('hidden');
       }
 
       const normalizedPhase =
@@ -4331,7 +4404,7 @@
       const guestSyncMeta = resolveActiveSyncAccountMetaLocal();
       if (!guestSyncMeta.endpoint || guestSyncMeta.accountKey === 'guest_local') {
         try { localStorage.setItem(STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state)); } catch (_guestSaveErr) {}
-        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         return Promise.resolve({ synced: false, guestLocalOnly: true, queuedToOutbox: false, blockedByUndoGuard: false, blockedByEmptyStateGuard: false, reason: syncReason });
       }
       const isDestructiveReset =
@@ -4500,7 +4573,7 @@
       const phaseAttr = indicatorEl ? indicatorEl.getAttribute('data-sync-phase') : '';
       if (phaseAttr === 'syncing') {
         if (state && (state.isExplicitLoggedOutGuest || (state.userProfile && state.userProfile.explicitLoggedOut))) {
-          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+          updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         } else {
           const msg = fallbackMessage || 'Working offline with saved local data';
           updateCloudSyncBadgeUI('error', msg, msg);
@@ -4512,7 +4585,7 @@
       sanitizeStoredCustomSyncUrlInline(state);
       const acctMeta = resolveActiveSyncAccountMetaLocal();
       if (!acctMeta.endpoint || acctMeta.accountKey === 'guest_local') {
-        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         return Promise.resolve({ saved: false, guestLocalOnly: true });
       }
       const url = sanitizeSyncUrlInline(acctMeta.endpoint);
@@ -4704,7 +4777,7 @@
     async function flushSyncOutboxAndNotifyLocal(options) {
       const acctMeta = resolveActiveSyncAccountMetaLocal();
       if (!acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default') {
-        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         return 0;
       }
       const silent = Boolean(options && options.silent);
@@ -4984,7 +5057,7 @@
       sanitizeStoredCustomSyncUrlInline(state);
       const acctMeta = resolveActiveSyncAccountMetaLocal();
       if (!acctMeta.endpoint || acctMeta.accountKey === 'guest_local') {
-        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         return Promise.resolve(false);
       }
       const url = sanitizeSyncUrlInline(acctMeta.endpoint);
@@ -5144,14 +5217,23 @@
         nextState.maxUnlockedWeek = Math.max(parseInt(nextState.maxUnlockedWeek, 10) || 1, remoteWeekNum);
       }
 
-      // Keep authenticated email/name clean (never display "Google" or "Apple" as username)
+      // Keep authenticated email & custom displayName intact (never extract email prefixes)
+      const remoteDisplayName = (authoritativeRemote && authoritativeRemote.userProfile && typeof authoritativeRemote.userProfile.displayName === 'string')
+        ? authoritativeRemote.userProfile.displayName.trim()
+        : '';
       if (localProfile && (!nextState.userProfile || !nextState.userProfile.email)) {
         nextState.userProfile = localProfile;
       }
-      if (nextState.userProfile && nextState.userProfile.email && String(nextState.userProfile.email).trim() && nextState.userProfile.authProvider !== 'guest_local') {
-        const cleanedRemoteName = resolveHeaderDisplayNameInline(nextState.userProfile);
-        if (cleanedRemoteName && cleanedRemoteName !== 'Sign In' && cleanedRemoteName.toLowerCase() !== 'guest') {
-          nextState.userProfile.name = cleanedRemoteName;
+      if (nextState.userProfile && typeof nextState.userProfile === 'object') {
+        if (remoteDisplayName) {
+          nextState.userProfile.displayName = remoteDisplayName;
+        }
+        if (nextState.userProfile.email && String(nextState.userProfile.email).trim() && nextState.userProfile.authProvider !== 'guest_local') {
+          const liveUser = (window.__liveSupabaseSession && window.__liveSupabaseSession.user) || null;
+          const cleanedRemoteName = resolveHeaderDisplayNameInline(nextState.userProfile, liveUser);
+          nextState.userProfile.name = (cleanedRemoteName && cleanedRemoteName !== 'Sign In' && cleanedRemoteName !== 'Log In')
+            ? cleanedRemoteName
+            : 'Account';
           nextState.userProfile.isGuest = false;
           nextState.isGuestMode = false;
         }
@@ -5253,13 +5335,8 @@
       try {
         window.name = 'BWS_STATE:' + jsonStr;
       } catch (err) {}
-      // Save compact backup to URL hash
-      try {
-        const b64 = btoa(unescape(encodeURIComponent(jsonStr)));
-        if (b64.length < 16000) {
-          history.replaceState(null, '', '#state=' + b64);
-        }
-      } catch (err) {}
+      // Never write #state= hashes into window.location; strip any stale #state= hash if present
+      stripStaleStateUrlHashInline();
       // Offline-First Local Storage (IndexedDB immediate write + localStorage mirror):
       // Write gym_state to IndexedDB immediately; push to Supabase in the background when online or on reconnect.
       // Guest mode (no authenticated session email): persist strictly in localStorage; never touch `/api/state`, IndexedDB outbox, or shared `default` row.
@@ -5269,7 +5346,7 @@
         clearTimeout(cloudSyncTimeout);
         cloudSyncTimeout = null;
         if (!effectiveSkipCloud) {
-          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+          updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         }
         return;
       }
@@ -7168,19 +7245,33 @@
       return t || 'Biking';
     }
 
-    function resolveHeaderDisplayNameInline(prof) {
-      if (typeof window.resolveDisplayUsername === 'function') return window.resolveDisplayUsername(prof);
-      const blocked = new Set(['google', 'apple', 'google athlete', 'apple athlete', 'google user', 'apple user', 'google_oauth', 'apple_oauth', 'oauth', 'user', 'member', 'athlete']);
-      const rawName = String((prof && prof.name) || '').trim();
-      const rawEmail = String((prof && prof.email) || '').trim().toLowerCase();
-      if (rawName && !blocked.has(rawName.toLowerCase())) {
-        return rawName.split(/\s+/)[0];
+    function resolveHeaderDisplayNameInline(prof, sessionUserOverride) {
+      const liveUser = sessionUserOverride !== undefined
+        ? sessionUserOverride
+        : ((window.__liveSupabaseSession && window.__liveSupabaseSession.user) || null);
+      if (typeof window.resolveAuthenticatedDisplayName === 'function' && (liveUser || (prof && prof.email && !/@7amgym\.app$/i.test(String(prof.email).trim())))) {
+        return window.resolveAuthenticatedDisplayName({ profile: prof || null, user: liveUser });
       }
-      if (rawEmail && rawEmail.includes('@')) {
-        const parts = rawEmail.split('@')[0].replace(/[._+-]+/g, ' ').trim().split(/\s+/).filter(p => p && !blocked.has(p.toLowerCase()));
-        if (parts.length > 0) return parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
+      const blocked = new Set(['', 'account', 'google', 'apple', 'google athlete', 'apple athlete', 'google user', 'apple user', 'google_oauth', 'apple_oauth', 'oauth', 'user', 'member', 'athlete', 'guest', 'anonymous', 'sign in', 'log in', 'profile', 'checking...']);
+      const customDisplay = String((prof && prof.displayName) || '').trim().replace(/\s+/g, ' ');
+      if (customDisplay && !customDisplay.includes('@') && !blocked.has(customDisplay.toLowerCase())) {
+        return customDisplay;
       }
-      return rawEmail ? 'Member' : 'Sign In';
+      const meta = (liveUser && liveUser.user_metadata) || {};
+      for (const candidate of [meta.given_name, meta.full_name, meta.name]) {
+        const cleaned = String(candidate || '').trim().replace(/\s+/g, ' ');
+        if (cleaned && !cleaned.includes('@') && !blocked.has(cleaned.toLowerCase())) {
+          const firstWord = cleaned.split(/\s+/)[0] || '';
+          if (firstWord && !firstWord.includes('@') && !blocked.has(firstWord.toLowerCase())) {
+            return firstWord;
+          }
+        }
+      }
+      const rawEmail = String((liveUser && liveUser.email) || (prof && prof.email) || '').trim().toLowerCase();
+      if (rawEmail && !/@7amgym\.app$/i.test(rawEmail)) {
+        return 'Account';
+      }
+      return 'Log In';
     }
 
     function formatCardioDurationClockInline(totalSeconds) {
@@ -33491,7 +33582,8 @@
           if (validLeads.length > 0) {
             const latest = validLeads[validLeads.length - 1];
             state.userProfile = {
-              name: latest.name || latest.email.split('@')[0],
+              displayName: latest.displayName || '',
+              name: latest.displayName || latest.name || 'Account',
               email: latest.email,
               phone: latest.phone || '',
               goal: latest.goal || '6-Pack Recomp',
@@ -36393,7 +36485,8 @@
               if (leadEmailInp) leadEmailInp.value = leadObj.email || '';
               if (leadPhoneInp) leadPhoneInp.value = leadObj.phone || '';
               saveUserLeadProfile({
-                name: leadObj.name || targetEmail.split('@')[0],
+                displayName: leadObj.displayName || '',
+                name: leadObj.displayName || leadObj.name || 'Account',
                 email: leadObj.email,
                 phone: leadObj.phone || '',
                 goal: leadObj.goal || '6-Pack Recomp',
@@ -36415,11 +36508,16 @@
       const activeAccountAvatar = document.getElementById('active-account-avatar');
       const authTabLoginBtn = document.getElementById('auth-tab-login-btn');
       const authTabSignupBtn = document.getElementById('auth-tab-signup-btn');
+      const authModeToggleBtn = document.getElementById('auth-mode-toggle-btn');
       const leadNameFieldWrap = document.getElementById('lead-name-field-wrap');
-      const appleOauthBtn = document.getElementById('apple-oauth-btn');
       const googleOauthBtn = document.getElementById('google-oauth-btn');
       const deleteAccountDataBtn = document.getElementById('delete-account-data-btn');
       const submitSmartLoginBtnRef = document.getElementById('submit-smart-login-btn');
+      const accountDisplayNameInp = document.getElementById('account-display-name-input');
+      const saveDisplayNameBtn = document.getElementById('save-display-name-btn');
+      const displayNameSaveStatusEl = document.getElementById('display-name-save-status');
+      const accountPasskeyStatusEl = document.getElementById('account-passkey-status-msg');
+      const guestSyncLoginCtaBtn = document.getElementById('guest-sync-login-cta-btn');
       let currentAuthTabMode = 'login'; // 'login' | 'signup'
 
       function setAuthTabMode(mode) {
@@ -36433,17 +36531,28 @@
             authTabLoginBtn.className = 'py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
           }
         }
-        if (leadNameFieldWrap) {
-          if (currentAuthTabMode === 'signup') leadNameFieldWrap.classList.remove('hidden');
-          else leadNameFieldWrap.classList.add('hidden');
+        const pwdEl = document.getElementById('lead-password-input');
+        if (pwdEl) {
+          pwdEl.setAttribute('autocomplete', currentAuthTabMode === 'signup' ? 'new-password' : 'current-password');
         }
         if (submitSmartLoginBtnRef) {
-          submitSmartLoginBtnRef.textContent = currentAuthTabMode === 'signup' ? 'Create Free Account →' : 'Log In →';
+          submitSmartLoginBtnRef.textContent = currentAuthTabMode === 'signup' ? 'Sign Up' : 'Log In';
+        }
+        if (authModeToggleBtn) {
+          authModeToggleBtn.textContent = currentAuthTabMode === 'signup'
+            ? 'Already have an account? Log In'
+            : "Don't have an account? Sign Up";
         }
       }
 
       if (authTabLoginBtn) authTabLoginBtn.addEventListener('click', () => setAuthTabMode('login'));
       if (authTabSignupBtn) authTabSignupBtn.addEventListener('click', () => setAuthTabMode('signup'));
+      if (authModeToggleBtn) {
+        authModeToggleBtn.addEventListener('click', () => {
+          showLeadAuthError('');
+          setAuthTabMode(currentAuthTabMode === 'login' ? 'signup' : 'login');
+        });
+      }
 
       function hashPasswordLocal(emailStr, plainPwd) {
         const raw = `${String(emailStr || '').trim().toLowerCase()}::${String(plainPwd || '')}::bws_v1`;
@@ -36556,91 +36665,64 @@
         });
       }
 
+      async function resolveLiveSupabaseAuthClientLocal() {
+        if (typeof window.ensureSupabaseClientAsync === 'function') {
+          const client = await window.ensureSupabaseClientAsync();
+          if (client) return client;
+        }
+        if (typeof window.getSupabaseClient === 'function') {
+          const client = window.getSupabaseClient();
+          if (client) return client;
+        }
+        return window.supabaseClient || null;
+      }
+
       async function handleSocialProviderClick(providerLabel) {
         showLeadAuthError('');
-        const providerKey = providerLabel.toLowerCase() === 'apple' ? 'apple' : 'google';
-        const typedEmail = leadEmailInp ? leadEmailInp.value.trim().toLowerCase() : '';
-
-        // Resolve real user profile name (never display "Google" or "Apple" as the username)
-        const isExplicitLoggedOut = Boolean(state.isExplicitLoggedOutGuest || (state.userProfile && state.userProfile.explicitLoggedOut));
-        if (isExplicitLoggedOut && (!typedEmail || !typedEmail.includes('@')) && !(window.supabaseClient && window.supabaseClient.auth && typeof window.supabaseClient.auth.signInWithOAuth === 'function')) {
-          showLeadAuthError(`Enter your ${providerLabel} email address below to sign in.`);
-          if (leadEmailInp) leadEmailInp.focus();
+        setPasswordlessFeedback('', '');
+        if (String(providerLabel || '').toLowerCase() !== 'google') {
           return;
         }
-        const existingProfiles = Object.values(state.accountsByEmail || {});
-        const matchedOAuthAcct = existingProfiles.find(
-          (acct) => acct && acct.profile && (
-            (typedEmail && acct.profile.email && acct.profile.email.toLowerCase() === typedEmail) ||
-            (acct.profile.authProvider === `${providerKey}_oauth`)
-          )
-        );
-        const currentValidProfile = (state.userProfile && state.userProfile.email) ? state.userProfile : null;
-        const oauthEmail = (typedEmail && typedEmail.includes('@'))
-          ? typedEmail
-          : ((matchedOAuthAcct && matchedOAuthAcct.profile && matchedOAuthAcct.profile.email)
-              || (currentValidProfile && currentValidProfile.email)
-              || '');
-        const derivedName = resolveHeaderDisplayNameInline({
-          name: (matchedOAuthAcct && matchedOAuthAcct.profile && matchedOAuthAcct.profile.name)
-            || (currentValidProfile && currentValidProfile.name)
-            || '',
-          email: oauthEmail,
-          authProvider: `${providerKey}_oauth`
-        });
+        if (googleOauthBtn) googleOauthBtn.disabled = true;
+        try {
+          const sbClient = await resolveLiveSupabaseAuthClientLocal();
+          const redirectTo = (window.location && window.location.origin)
+            ? window.location.origin
+            : PROD_CLOUD_API_ORIGIN;
 
-        openAccountVerificationModal(
-          { name: derivedName, email: oauthEmail, authProvider: `${providerKey}_oauth` },
-          async (verifiedName) => {
-            if (window.supabaseClient && window.supabaseClient.auth && typeof window.supabaseClient.auth.signInWithOAuth === 'function') {
-              try {
-                await window.supabaseClient.auth.signInWithOAuth({
-                  provider: providerKey,
-                  options: { redirectTo: window.location.origin }
-                });
-                return;
-              } catch (err) {
-                // Fall through to local + Supabase profile sync
-              }
-            }
-            if (!oauthEmail) {
-              showToast('Sign-in with ' + providerLabel + ' is unavailable right now. Please try again or continue in Local Guest Mode.');
-              return;
-            }
-            state.onboardingComplete = true;
-            state.userHasCompletedOnboarding = true;
-            state.hasCompletedFirstSetup = true;
-            if (programWizardModal) programWizardModal.classList.add('hidden');
-            saveUserLeadProfile({
-              name: verifiedName,
-              email: oauthEmail,
-              phone: leadPhoneInp ? leadPhoneInp.value.trim() : '',
-              authProvider: `${providerKey}_oauth`,
-              oauthVerified: true,
-              isGuest: false,
-              startFreshNewAccount: false,
-              skipInitialPush: true
+          if (typeof window.triggerRealGoogleOAuth === 'function') {
+            const oauthRes = await window.triggerRealGoogleOAuth({
+              supabaseClient: sbClient,
+              redirectTo
             });
-            if (typeof runPreLoginMergeGuard === 'function') {
-              runPreLoginMergeGuard({
-                name: verifiedName,
-                email: oauthEmail,
-                authProvider: `${providerKey}_oauth`
-              });
+            if (!oauthRes.ok) {
+              showLeadAuthError(oauthRes.error || 'Unable to start Google Sign-In. Please try again.');
             }
-            if (smartLoginModal) smartLoginModal.classList.add('hidden');
-            openedLoginFromWizardBypass = false;
-            showToast(`Signed in as ${verifiedName} via ${providerLabel}!`);
+            return;
           }
-        );
-      }
-      if (appleOauthBtn) appleOauthBtn.addEventListener('click', () => handleSocialProviderClick('Apple'));
-      if (googleOauthBtn) googleOauthBtn.addEventListener('click', () => handleSocialProviderClick('Google'));
 
-      // Phase 1 Blueprint Task 1: Passwordless Login (Supabase Magic Link OTP + WebAuthn Biometric Passkeys)
-      const pwlessEmailInp = document.getElementById('passwordless-email-input');
+          if (!sbClient || !sbClient.auth || typeof sbClient.auth.signInWithOAuth !== 'function') {
+            showLeadAuthError('Google Sign-In is unavailable because Supabase Auth is not configured in this environment.');
+            return;
+          }
+
+          const { error } = await sbClient.auth.signInWithOAuth({
+            provider: 'google',
+            options: { redirectTo }
+          });
+          if (error) {
+            showLeadAuthError(error.message || 'Unable to start Google Sign-In. Please try again.');
+          }
+        } catch (err) {
+          showLeadAuthError((err && err.message) ? err.message : 'Unable to start Google Sign-In. Please try again.');
+        } finally {
+          if (googleOauthBtn) googleOauthBtn.disabled = false;
+        }
+      }
+      if (googleOauthBtn) googleOauthBtn.addEventListener('click', () => { void handleSocialProviderClick('Google'); });
+
+      // Simplified Single-Input Magic Link + Authenticated Account Tab Passkey Setup
       const pwlessSendMagicBtn = document.getElementById('send-magic-link-btn');
-      const pwlessPasskeySignInBtn = document.getElementById('signin-passkey-btn');
       const pwlessPasskeySetupBtn = document.getElementById('setup-passkey-btn');
       const pwlessOtpWrap = document.getElementById('magic-link-otp-wrap');
       const pwlessOtpInp = document.getElementById('magic-link-otp-input');
@@ -36671,62 +36753,250 @@
       }
 
       function resolvePasswordlessEmailValue() {
-        const direct = pwlessEmailInp ? String(pwlessEmailInp.value || '').trim() : '';
-        if (direct) return direct;
         return leadEmailInp ? String(leadEmailInp.value || '').trim() : '';
       }
 
-      if (pwlessEmailInp && leadEmailInp) {
-        pwlessEmailInp.addEventListener('input', () => {
-          leadEmailInp.value = pwlessEmailInp.value;
-        });
-        leadEmailInp.addEventListener('input', () => {
-          pwlessEmailInp.value = leadEmailInp.value;
-        });
+      function stripOAuthUrlTokensAfterSessionHydratedLocal() {
+        try {
+          if (!window.location || !window.history || typeof window.history.replaceState !== 'function') return;
+          const h = String(window.location.hash || '');
+          const s = String(window.location.search || '');
+          const hasHashOAuth = /(?:^|[#&])(access_token|refresh_token|provider_token|id_token|state)=/i.test(h);
+          const hasQueryCode = /(?:^|[?&])code=[^&\s]+/i.test(s);
+          if (hasHashOAuth || hasQueryCode) {
+            window.history.replaceState(null, '', window.location.pathname || '/');
+          }
+        } catch (_e) {}
+      }
+
+      function syncFullScreenLoginGateLocal(options) {
+        const opts = options || {};
+        const isAuthed = isUserCurrentlyAuthenticatedLocal();
+        const isGuestAccepted = hasAcceptedGuestModeInline();
+        const isOAuthPending = Boolean(!isAuthed && isOAuthCallbackPendingInline() && window.__isAuthLoading);
+        if (typeof window.syncFullScreenLoginGateDom === 'function') {
+          return window.syncFullScreenLoginGateDom({
+            doc: document,
+            isAuthenticated: isAuthed,
+            isGuestAccepted,
+            isOAuthCallbackPending: isOAuthPending,
+            isAuthLoading: Boolean(window.__isAuthLoading),
+            keepModalOpenForVoluntaryLogin: Boolean(opts.keepModalOpenForVoluntaryLogin)
+          });
+        }
+        const mainEl = document.getElementById('main-content-container');
+        const headerEl = document.querySelector('header');
+        const tabsBar = document.getElementById('athlete-hub-tabs-bar');
+        const shouldBlock = !isAuthed && !isGuestAccepted && !isOAuthPending;
+        if (shouldBlock) {
+          if (programWizardModal) programWizardModal.classList.add('hidden');
+          if (mainEl) {
+            mainEl.classList.add('hidden');
+            mainEl.setAttribute('aria-hidden', 'true');
+          }
+          if (headerEl) {
+            headerEl.classList.add('hidden');
+            headerEl.setAttribute('aria-hidden', 'true');
+          }
+          if (smartLoginModal) {
+            smartLoginModal.classList.remove('hidden');
+            smartLoginModal.setAttribute('data-login-gate', 'blocking');
+          }
+          if (closeSmartLoginBtn) closeSmartLoginBtn.classList.add('hidden');
+          if (tabsBar) tabsBar.classList.add('hidden');
+          if (smartLoginBadge) smartLoginBadge.classList.add('hidden');
+          if (smartLoginTitle) smartLoginTitle.textContent = 'Please Log In';
+          if (smartLoginSub) smartLoginSub.textContent = 'Sign in to sync your workouts and nutrition across devices.';
+          return { gateBlocking: true, workspaceHidden: true, closeButtonHidden: true };
+        }
+        if (mainEl) {
+          mainEl.classList.remove('hidden');
+          mainEl.removeAttribute('aria-hidden');
+        }
+        if (headerEl) {
+          headerEl.classList.remove('hidden');
+          headerEl.removeAttribute('aria-hidden');
+        }
+        if (smartLoginModal) {
+          smartLoginModal.removeAttribute('data-login-gate');
+          if (!opts.keepModalOpenForVoluntaryLogin) {
+            smartLoginModal.classList.add('hidden');
+          }
+        }
+        if (closeSmartLoginBtn) {
+          closeSmartLoginBtn.classList.toggle('hidden', !isAuthed);
+        }
+        return { gateBlocking: false, workspaceHidden: false, closeButtonHidden: !isAuthed };
+      }
+      window.syncFullScreenLoginGateLocal = syncFullScreenLoginGateLocal;
+
+      let activeSignInReconciliationPromise = null;
+      let lastReconciledSessionKey = '';
+
+      async function completeAuthenticatedSignInAndSyncLocal(session, opts) {
+        const options = opts || {};
+        if (!session || !session.user || !session.user.email) return null;
+        const cleanEmail = String(session.user.email || '').trim().toLowerCase();
+        if (!cleanEmail || /@7amgym\.app$/i.test(cleanEmail)) return null;
+
+        const wasGuestBefore = options.wasGuestSession !== undefined
+          ? Boolean(options.wasGuestSession)
+          : Boolean(
+              hasAcceptedGuestModeInline() ||
+              !state ||
+              state.isGuestMode ||
+              !state.userProfile ||
+              state.userProfile.isGuest ||
+              !state.userProfile.email
+            );
+
+        // 1. Strip stale #state= / OAuth callback hashes, clear Guest opt-in, and lift login gate immediately
+        stripStaleStateUrlHashInline();
+        stripOAuthUrlTokensAfterSessionHydratedLocal();
+        clearGuestModeAcceptanceInline();
+        window.__liveSupabaseSession = session;
+        window.__isAuthLoading = false;
+
+        if (!state.userProfile || typeof state.userProfile !== 'object') {
+          state.userProfile = {};
+        }
+        state.userProfile.email = cleanEmail;
+        if (session.user.id) state.userProfile.supabaseUserId = session.user.id;
+        state.userProfile.isGuest = false;
+        state.userProfile.explicitLoggedOut = false;
+        state.isGuestMode = false;
+        state.isExplicitLoggedOutGuest = false;
+        state.onboardingComplete = true;
+        state.userHasCompletedOnboarding = true;
+        state.hasCompletedFirstSetup = true;
+        const initialResolvedName = resolveHeaderDisplayNameInline(state.userProfile, session.user);
+        state.userProfile.name = initialResolvedName;
+
+        if (programWizardModal) programWizardModal.classList.add('hidden');
+        syncFullScreenLoginGateLocal({ keepModalOpen: false });
+        syncHeaderAuthButtonUI(session, false);
+        syncSmartLoginFormUI(false);
+
+        // 2. Fetch authoritative user_<email> row from /api/state and reconcile by newest updated_at timestamp
+        clearTimeout(cloudSyncTimeout);
+        cloudSyncTimeout = null;
+        isLoginMergeInProgress = true;
+        isPullingCloudTruth = true;
+        updateCloudSyncBadgeUI('syncing', 'Syncing', 'Syncing your cloud workouts...');
+
+        try {
+          const acctMeta = resolveActiveSyncAccountMetaLocal();
+          const rawEndpoint = acctMeta.endpoint;
+          const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+          let cloudEnvelope = null;
+
+          if (rawEndpoint && isOnlineNow) {
+            const url = sanitizeSyncUrlInline(rawEndpoint);
+            const sep = url.includes('?') ? '&' : '?';
+            const headers = {
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'Pragma': 'no-cache'
+            };
+            if (url.includes('/api/state') && acctMeta.accountKey) {
+              headers['X-Account-Key'] = acctMeta.accountKey;
+            }
+            const resp = await fetchWithHardTimeoutInline(
+              url + sep + 't=' + Date.now(),
+              { method: 'GET', cache: 'no-store', headers },
+              STARTUP_NETWORK_TIMEOUT_MS_LOCAL
+            ).catch(() => null);
+            if (resp && resp.ok) {
+              cloudEnvelope = await resp.json().catch(() => null);
+            }
+          }
+
+          if (typeof window.reconcileGuestAndCloudStateByUpdatedAt === 'function') {
+            const reconciled = window.reconcileGuestAndCloudStateByUpdatedAt({
+              localState: state,
+              cloudPayload: cloudEnvelope,
+              sessionUser: session.user,
+              wasGuestSession: wasGuestBefore
+            });
+
+            if (reconciled.winner === 'cloud' && cloudEnvelope && cloudEnvelope.data) {
+              applyAuthoritativeRemoteStateLocal(
+                reconciled.reconciledState,
+                reconciled.authoritativeUpdatedAt,
+                'oauth_signin_reconcile'
+              );
+              await clearAllSyncOutboxesLocal();
+            } else {
+              state = normalizeLoadedStateShape(
+                Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_STATE)), reconciled.reconciledState),
+                { runSeedCheck: false }
+              );
+              syncProgressiveWeekState(state);
+              saveState(true);
+              if (reconciled.shouldPushToCloud && isOnlineNow) {
+                isPullingCloudTruth = false;
+                isLoginMergeInProgress = false;
+                await pushStateToCloud('guest_signin_timestamp_merge');
+                await clearAllSyncOutboxesLocal();
+              } else {
+                updateCloudSyncBadgeUI('synced', 'Synced', 'Synced with Supabase');
+              }
+            }
+          } else if (cloudEnvelope && cloudEnvelope.data) {
+            applyAuthoritativeRemoteStateLocal(
+              cloudEnvelope.data,
+              cloudEnvelope.updatedAt || cloudEnvelope.last_updated || null,
+              'oauth_signin_reconcile'
+            );
+          } else {
+            saveState(true);
+            updateCloudSyncBadgeUI('synced', 'Synced', 'Synced with Supabase');
+          }
+        } catch (_reconcileErr) {
+          updateCloudSyncBadgeUI('error', 'Sync Error: Unable to reach /api/state', 'Sync Error: Unable to reach /api/state');
+        } finally {
+          isPullingCloudTruth = false;
+          isLoginMergeInProgress = false;
+        }
+
+        // 3. Re-render header name, sync bar (`Synced | <user.email>`), Week/Day bar, and active workout
+        syncHeaderAuthButtonUI(window.__liveSupabaseSession, false);
+        syncSmartLoginFormUI(false);
+        renderWorkoutView();
+        renderPullupView();
+        renderVeganView();
+        renderShoppingView();
+        if (window.__gymRealtimeSyncManager && typeof window.__gymRealtimeSyncManager.subscribe === 'function') {
+          try { window.__gymRealtimeSyncManager.subscribe(); } catch (_rtErr) {}
+        }
+        return state;
       }
 
       function completePasswordlessSessionLocal(emailAddr, displayNameVal, providerKey) {
         const cleanEmail = String(emailAddr || '').trim().toLowerCase();
-        const finalName = resolveHeaderDisplayNameInline({
-          name: displayNameVal || (leadNameInp ? leadNameInp.value.trim() : ''),
-          email: cleanEmail,
-          authProvider: providerKey
-        });
-        state.onboardingComplete = true;
-        state.userHasCompletedOnboarding = true;
-        state.hasCompletedFirstSetup = true;
-        if (programWizardModal) programWizardModal.classList.add('hidden');
-        saveUserLeadProfile({
-          name: finalName,
-          email: cleanEmail,
-          phone: leadPhoneInp ? leadPhoneInp.value.trim() : '',
-          authProvider: providerKey,
-          oauthVerified: true,
-          isGuest: false,
-          startFreshNewAccount: false,
-          skipInitialPush: true
-        });
-        if (typeof runPreLoginMergeGuard === 'function') {
-          runPreLoginMergeGuard({
-            name: finalName,
-            email: cleanEmail,
-            authProvider: providerKey
-          });
-        }
-        if (smartLoginModal) smartLoginModal.classList.add('hidden');
+        const syntheticSession = (window.__liveSupabaseSession && window.__liveSupabaseSession.user && String(window.__liveSupabaseSession.user.email || '').trim().toLowerCase() === cleanEmail)
+          ? window.__liveSupabaseSession
+          : {
+              user: {
+                id: 'local_' + cleanEmail,
+                email: cleanEmail,
+                user_metadata: displayNameVal ? { given_name: displayNameVal } : {},
+                app_metadata: { provider: providerKey }
+              }
+            };
         openedLoginFromWizardBypass = false;
-        showToast(`Signed in as ${finalName} without a password.`);
+        void completeAuthenticatedSignInAndSyncLocal(syntheticSession, {});
       }
 
       if (pwlessSendMagicBtn) {
         pwlessSendMagicBtn.addEventListener('click', async () => {
+          showLeadAuthError('');
           setPasswordlessFeedback('', '');
           const targetEmail = resolvePasswordlessEmailValue();
-          if (pwlessEmailInp && targetEmail) pwlessEmailInp.value = targetEmail;
           const origLabel = pwlessSendMagicBtn.textContent;
           pwlessSendMagicBtn.disabled = true;
-          pwlessSendMagicBtn.textContent = 'Sending Magic Link...';
+          pwlessSendMagicBtn.textContent = 'Sending sign-in link...';
           try {
+            const sbClient = await resolveLiveSupabaseAuthClientLocal();
             if (typeof window.sendSupabaseMagicLink === 'function') {
               const dynamicRedirectTo = typeof window.resolveDynamicAuthRedirectUrl === 'function'
                 ? window.resolveDynamicAuthRedirectUrl()
@@ -36735,9 +37005,10 @@
                     : undefined);
               const res = await window.sendSupabaseMagicLink({
                 email: targetEmail,
-                displayName: leadNameInp ? leadNameInp.value.trim() : '',
+                displayName: '',
                 redirectTo: dynamicRedirectTo,
-                shouldCreateUser: true
+                shouldCreateUser: true,
+                supabaseClient: sbClient
               });
               if (!res.ok) {
                 setPasswordlessFeedback('', res.message);
@@ -36746,14 +37017,15 @@
               lastMagicLinkTargetEmail = res.email;
               setPasswordlessFeedback(res.message, '');
               if (pwlessOtpWrap) pwlessOtpWrap.classList.remove('hidden');
-              if (typeof showToast === 'function') showToast(`Magic Link ready for ${res.email}.`);
+              if (typeof showToast === 'function') showToast(`Sign-in link sent to ${res.email}.`);
             } else {
               if (!targetEmail || !targetEmail.includes('@')) {
-                setPasswordlessFeedback('', 'Please type a valid email address first.');
+                setPasswordlessFeedback('', 'Please enter your email address above first.');
+                if (leadEmailInp) leadEmailInp.focus();
                 return;
               }
               lastMagicLinkTargetEmail = targetEmail.toLowerCase();
-              setPasswordlessFeedback(`Magic Link sent to ${lastMagicLinkTargetEmail}. Check your email or enter your 6-digit code.`, '');
+              setPasswordlessFeedback(`Sign-in link sent to ${lastMagicLinkTargetEmail}. Check your inbox.`, '');
               if (pwlessOtpWrap) pwlessOtpWrap.classList.remove('hidden');
             }
           } finally {
@@ -36772,11 +37044,13 @@
           const origLabel = pwlessVerifyOtpBtn.textContent;
           pwlessVerifyOtpBtn.textContent = 'Checking...';
           try {
+            const sbClient = await resolveLiveSupabaseAuthClientLocal();
             if (typeof window.verifySupabaseMagicLinkOtp === 'function') {
               const res = await window.verifySupabaseMagicLinkOtp({
                 email: targetEmail,
                 token: code,
-                displayName: leadNameInp ? leadNameInp.value.trim() : ''
+                displayName: '',
+                supabaseClient: sbClient
               });
               if (!res.ok) {
                 setPasswordlessFeedback('', res.message);
@@ -36792,25 +37066,33 @@
         });
       }
 
+      // Passkey setup strictly inside authenticated Account tab
       if (pwlessPasskeySetupBtn) {
         pwlessPasskeySetupBtn.addEventListener('click', async () => {
-          setPasswordlessFeedback('', '');
-          const targetEmail = resolvePasswordlessEmailValue();
+          if (accountPasskeyStatusEl) {
+            accountPasskeyStatusEl.textContent = '';
+            accountPasskeyStatusEl.classList.add('hidden');
+          }
+          const liveUser = window.__liveSupabaseSession && window.__liveSupabaseSession.user;
+          const activeEmail = String((liveUser && liveUser.email) || (state && state.userProfile && state.userProfile.email) || '').trim().toLowerCase();
+          if (!activeEmail) return;
           const origLabel = pwlessPasskeySetupBtn.textContent;
           pwlessPasskeySetupBtn.disabled = true;
           pwlessPasskeySetupBtn.textContent = 'Opening FaceID / Fingerprint...';
           try {
+            const sbClient = await resolveLiveSupabaseAuthClientLocal();
             if (typeof window.registerBiometricPasskey === 'function') {
               const res = await window.registerBiometricPasskey({
-                email: targetEmail,
-                displayName: leadNameInp ? leadNameInp.value.trim() : ''
+                email: activeEmail,
+                displayName: resolveHeaderDisplayNameInline(state.userProfile, liveUser),
+                supabaseClient: sbClient
               });
-              if (!res.ok) {
-                setPasswordlessFeedback('', res.message);
-                return;
+              if (accountPasskeyStatusEl) {
+                accountPasskeyStatusEl.textContent = res.message || (res.ok ? 'FaceID / Fingerprint saved for this account.' : 'Unable to set up passkey.');
+                accountPasskeyStatusEl.className = res.ok
+                  ? 'text-xs font-semibold text-emerald-300 leading-snug'
+                  : 'text-xs font-semibold text-rose-300 leading-snug';
               }
-              setPasswordlessFeedback(res.message, '');
-              completePasswordlessSessionLocal(res.email, res.displayName, 'webauthn_passkey');
             }
           } finally {
             pwlessPasskeySetupBtn.disabled = false;
@@ -36819,28 +37101,56 @@
         });
       }
 
-      if (pwlessPasskeySignInBtn) {
-        pwlessPasskeySignInBtn.addEventListener('click', async () => {
-          setPasswordlessFeedback('', '');
-          const targetEmail = resolvePasswordlessEmailValue();
-          const origLabel = pwlessPasskeySignInBtn.textContent;
-          pwlessPasskeySignInBtn.disabled = true;
-          pwlessPasskeySignInBtn.textContent = 'Checking FaceID / Fingerprint...';
-          try {
-            if (typeof window.authenticateWithBiometricPasskey === 'function') {
-              const res = await window.authenticateWithBiometricPasskey({
-                email: targetEmail
-              });
-              if (!res.ok) {
-                setPasswordlessFeedback('', res.message);
-                return;
-              }
-              setPasswordlessFeedback(res.message, '');
-              completePasswordlessSessionLocal(res.email || targetEmail, res.displayName, 'webauthn_passkey');
+      // Editable Display Name Save button inside authenticated Account tab (syncs across devices via /api/state)
+      if (saveDisplayNameBtn && accountDisplayNameInp) {
+        saveDisplayNameBtn.addEventListener('click', async () => {
+          if (!isUserCurrentlyAuthenticatedLocal()) return;
+          const liveUser = (window.__liveSupabaseSession && window.__liveSupabaseSession.user) || null;
+          const rawInput = String(accountDisplayNameInp.value || '');
+          let updateRes;
+          if (typeof window.applyCustomDisplayNameUpdate === 'function') {
+            updateRes = window.applyCustomDisplayNameUpdate(state, rawInput, liveUser);
+          } else {
+            const cleaned = rawInput.trim().replace(/\s+/g, ' ');
+            if (cleaned.includes('@')) {
+              updateRes = { valid: false, error: 'Please enter a display name rather than an email address.' };
+            } else {
+              if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = {};
+              state.userProfile.displayName = cleaned;
+              const resolved = resolveHeaderDisplayNameInline(state.userProfile, liveUser);
+              state.userProfile.name = resolved;
+              stampStateTimestampLocal();
+              updateRes = { valid: true, error: null, savedDisplayName: cleaned, resolvedDisplayName: resolved };
             }
+          }
+
+          if (!updateRes.valid) {
+            if (displayNameSaveStatusEl) {
+              displayNameSaveStatusEl.textContent = updateRes.error || 'Invalid display name.';
+              displayNameSaveStatusEl.className = 'text-xs font-semibold text-rose-300 leading-snug';
+            }
+            return;
+          }
+
+          saveDisplayNameBtn.disabled = true;
+          const origText = saveDisplayNameBtn.textContent;
+          saveDisplayNameBtn.textContent = 'Saving...';
+          try {
+            saveState(true);
+            syncHeaderAuthButtonUI(window.__liveSupabaseSession, false);
+            syncSmartLoginFormUI(false);
+            const pushRes = await pushStateToCloud('display_name_saved');
+            if (displayNameSaveStatusEl) {
+              const syncedOk = !pushRes || pushRes.saved !== false;
+              displayNameSaveStatusEl.textContent = syncedOk
+                ? `Display name saved as "${updateRes.resolvedDisplayName}" and synced.`
+                : `Saved "${updateRes.resolvedDisplayName}" locally (will sync when online).`;
+              displayNameSaveStatusEl.className = 'text-xs font-semibold text-emerald-300 leading-snug';
+            }
+            showToast(`Display name updated to ${updateRes.resolvedDisplayName}.`);
           } finally {
-            pwlessPasskeySignInBtn.disabled = false;
-            pwlessPasskeySignInBtn.textContent = origLabel;
+            saveDisplayNameBtn.disabled = false;
+            saveDisplayNameBtn.textContent = origText;
           }
         });
       }
@@ -36870,41 +37180,14 @@
           const rawSessEmail = String((rawSessUser && rawSessUser.email) || '').trim().toLowerCase();
           const sUser = rawSessUser && !/@7amgym\.app$/i.test(rawSessEmail) ? rawSessUser : null;
           const sMeta = (sUser && sUser.user_metadata) || {};
-          const rawLocalName = String((localProf && localProf.name) || '').trim();
-          const candidateLocalEmail = String((localProf && localProf.email) || '').trim();
-          const isPlaceholderLocal = /@7amgym\.app$/i.test(candidateLocalEmail);
-          const rawLocalEmail = isPlaceholderLocal ? '' : candidateLocalEmail;
-          const isRealNamedLocalProf = Boolean(
-            localProf &&
-            !isPlaceholderLocal &&
-            rawLocalEmail &&
-            rawLocalName &&
-            !/^(guest|sign in|log in|profile|anonymous)$/i.test(rawLocalName) &&
-            localProf.authProvider !== 'guest_local'
-          );
-          const isExplicitLoggedOut = Boolean(
-            isPlaceholderLocal ||
-            (state && state.isExplicitLoggedOutGuest === true) ||
-            (localProf && localProf.explicitLoggedOut === true)
-          );
-          const effectiveIsLocalGuest = Boolean(isExplicitLoggedOut || (localProf && localProf.isGuest && !isRealNamedLocalProf));
-          const mergedProf = {
-            name: sMeta.given_name || sMeta.name || sMeta.full_name || (!effectiveIsLocalGuest ? rawLocalName : '') || '',
-            email: (sUser && sUser.email) || (!effectiveIsLocalGuest ? rawLocalEmail : '') || '',
-            authProvider: (sUser && sUser.app_metadata && sUser.app_metadata.provider) || (localProf && localProf.authProvider) || ''
-          };
-          const resolvedFull = resolveHeaderDisplayNameInline(mergedProf);
-          const resolved = resolvedFull && resolvedFull !== 'Sign In'
-            ? (String(resolvedFull).trim().split(/\s+/)[0] || resolvedFull)
-            : resolvedFull;
-          const isAuthed = Boolean(
-            (sUser && (sUser.id || sUser.email)) ||
-            (localProf && !effectiveIsLocalGuest && (rawLocalEmail || localProf.supabaseUserId || (resolved && resolved !== 'Sign In' && resolved !== 'Log In')))
-          );
+          const isAuthed = Boolean(sUser && (sUser.id || sUser.email));
+          const resolved = isAuthed
+            ? resolveHeaderDisplayNameInline(localProf, sUser)
+            : 'Log In';
           const status = isAuthed ? 'authenticated' : (isLoading ? 'loading' : 'signed-out');
           const signedOutText = 'Log In';
           const displayName = isAuthed
-            ? (resolved && resolved !== 'Sign In' ? resolved : 'Account')
+            ? (resolved && resolved !== 'Sign In' && resolved !== 'Log In' ? resolved : 'Account')
             : (isLoading ? 'Checking...' : signedOutText);
           authState = {
             status,
@@ -36912,11 +37195,11 @@
             isAuthLoading: status === 'loading',
             displayName,
             buttonDisplayLabel: isAuthed ? `👤 ${displayName}` : displayName,
-            avatarInitial: (displayName.charAt(0) || 'U').toUpperCase(),
-            avatarUrl: sMeta.avatar_url || sMeta.picture || (!effectiveIsLocalGuest && localProf && localProf.avatarUrl) || null,
-            email: mergedProf.email || null,
-            userId: (sUser && sUser.id) || (!effectiveIsLocalGuest && localProf && localProf.supabaseUserId) || null,
-            authSource: sUser ? 'supabase_session' : (isAuthed ? 'local_profile' : 'signed_out'),
+            avatarInitial: (displayName.charAt(0) || 'A').toUpperCase(),
+            avatarUrl: isAuthed ? (sMeta.avatar_url || sMeta.picture || (localProf && !localProf.isGuest && localProf.avatarUrl) || null) : null,
+            email: isAuthed ? (sUser.email || null) : null,
+            userId: isAuthed ? (sUser.id || null) : null,
+            authSource: isAuthed ? 'supabase_session' : 'signed_out',
             ariaLabel: isAuthed
               ? `Logged in as ${displayName}. Open account profile`
               : (isLoading ? 'Checking your account sign-in status' : 'Log in to your account')
@@ -36959,7 +37242,7 @@
             iconEl.classList.toggle('hidden', Boolean((isAuthedStatus && avatarEl) || (isLoadingStatus && spinnerEl)));
           }
           if (closeEl) {
-            closeEl.classList.remove('hidden');
+            closeEl.classList.toggle('hidden', !isAuthedStatus);
           }
         }
         return authState;
@@ -37003,100 +37286,44 @@
 
           let lastInterceptedAuthEmail = '';
           const handleAuthTransition = (authState, event, session) => {
-            const hadLiveEmailBefore = Boolean(window.__liveSupabaseSession && window.__liveSupabaseSession.user && window.__liveSupabaseSession.user.email);
-            let mergeGuardScheduledForTransition = false;
             window.__isAuthLoading = Boolean(authState && authState.isAuthLoading);
             window.__liveSupabaseSession = event === 'SIGNED_OUT' ? null : (session || null);
             if (event === 'SIGNED_OUT') {
               lastInterceptedAuthEmail = '';
+              lastReconciledSessionKey = '';
+              syncHeaderAuthButtonUI(null, false);
+              if (!window.__isAuthLoading) {
+                syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+              }
+              return;
             }
-            if (session && session.user) {
+            if (session && session.user && session.user.email) {
               const signedEmail = String(session.user.email || '').trim().toLowerCase();
               const currentEmail = String((state && state.userProfile && state.userProfile.email) || '').trim().toLowerCase();
               const wasGuestBeforeLogin = Boolean(
+                hasAcceptedGuestModeInline() ||
                 !currentEmail ||
                 (state && state.isGuestMode) ||
                 (state && state.userProfile && state.userProfile.isGuest)
               );
-              const meta = session.user.user_metadata || {};
-              const metaName = String(meta.name || meta.full_name || meta.given_name || '').trim();
-              const metaAvatar = String(meta.avatar_url || meta.picture || '').trim();
-              const isSignInTransitionEvent =
-                event === 'SIGNED_IN' ||
-                event === 'INITIAL_SESSION' ||
-                event === 'SESSION_HYDRATED';
-
-              // Step 1: Intercept onAuthStateChange — pause automatic cloud pull & run Pre-Login Merge Guard
-              if (signedEmail && (signedEmail !== currentEmail || (wasGuestBeforeLogin && isSignInTransitionEvent && lastInterceptedAuthEmail !== signedEmail))) {
+              const sessionKey = `${signedEmail}::${session.user.id || ''}`;
+              if (signedEmail && lastReconciledSessionKey !== sessionKey) {
+                lastReconciledSessionKey = sessionKey;
                 lastInterceptedAuthEmail = signedEmail;
-                isLoginMergeInProgress = true;
-                if (state && typeof state === 'object') {
-                  if (!state.userProfile || typeof state.userProfile !== 'object') {
-                    state.userProfile = {};
-                  }
-                  state.userProfile.email = signedEmail;
-                  if (session.user.id) state.userProfile.supabaseUserId = session.user.id;
-                  if (metaAvatar) state.userProfile.avatarUrl = metaAvatar;
-                  if (metaName && (!state.userProfile.name || /^(google|apple|sign in|profile)$/i.test(String(state.userProfile.name).trim()))) {
-                    state.userProfile.name = metaName;
-                  }
-                  state.userProfile.authProvider = (session.user.app_metadata && session.user.app_metadata.provider) || 'magic_link';
-                  state.userProfile.oauthVerified = true;
-                  state.userProfile.isGuest = false;
-                  state.userProfile.explicitLoggedOut = false;
-                  state.isGuestMode = false;
-                  state.isExplicitLoggedOutGuest = false;
-                  state.onboardingComplete = true;
-                  state.userHasCompletedOnboarding = true;
-                  state.hasCompletedFirstSetup = true;
-                  if (programWizardModal) programWizardModal.classList.add('hidden');
-                  if (smartLoginModal) smartLoginModal.classList.add('hidden');
-                }
-                if (typeof runPreLoginMergeGuard === 'function') {
-                  mergeGuardScheduledForTransition = true;
-                  const deferredAuthPayload = {
-                    email: signedEmail,
-                    name: metaName || (state && state.userProfile && state.userProfile.name) || '',
-                    supabaseUserId: session.user.id || null,
-                    avatarUrl: metaAvatar || null,
-                    authProvider: (session.user.app_metadata && session.user.app_metadata.provider) || 'magic_link'
-                  };
-                  // Never await or run async network/Supabase work synchronously inside onAuthStateChange
-                  setTimeout(() => {
-                    try {
-                      Promise.resolve(runPreLoginMergeGuard(deferredAuthPayload)).catch(() => {});
-                    } catch (_e) {}
-                  }, 0);
-                }
-              } else if (state && typeof state === 'object') {
-                if (!state.userProfile || typeof state.userProfile !== 'object') {
-                  state.userProfile = {};
-                }
-                if (signedEmail && !state.userProfile.email) state.userProfile.email = signedEmail;
-                if (session.user.id && !state.userProfile.supabaseUserId) state.userProfile.supabaseUserId = session.user.id;
-                if (metaAvatar && !state.userProfile.avatarUrl) state.userProfile.avatarUrl = metaAvatar;
-                if (metaName && (!state.userProfile.name || /^(google|apple|sign in|profile)$/i.test(String(state.userProfile.name).trim()))) {
-                  state.userProfile.name = metaName;
-                }
-                state.userProfile.isGuest = false;
-                state.isGuestMode = false;
+                // Never await or run async network/Supabase work synchronously inside onAuthStateChange
+                setTimeout(() => {
+                  activeSignInReconciliationPromise = completeAuthenticatedSignInAndSyncLocal(session, {
+                    wasGuestSession: wasGuestBeforeLogin
+                  }).finally(() => {
+                    activeSignInReconciliationPromise = null;
+                  });
+                }, 0);
+                return;
               }
             }
             syncHeaderAuthButtonUI(window.__liveSupabaseSession, window.__isAuthLoading);
-            // Returning authenticated user: cloud sync only starts once the session email is known (never before).
-            if (!hadLiveEmailBefore && session && session.user && session.user.email && event !== 'SIGNED_OUT') {
-              setTimeout(() => {
-                try {
-                  if (window.__gymRealtimeSyncManager && typeof window.__gymRealtimeSyncManager.subscribe === 'function') {
-                    window.__gymRealtimeSyncManager.subscribe();
-                  }
-                } catch (_rtErr) {}
-              }, 0);
-            }
-            if (!hadLiveEmailBefore && !mergeGuardScheduledForTransition && session && session.user && session.user.email && event !== 'SIGNED_OUT') {
-              setTimeout(() => {
-                try { pullStateFromCloud({ forceRemoteTruth: false }); } catch (_pullErr) {}
-              }, 0);
+            if (!window.__isAuthLoading) {
+              syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
             }
           };
 
@@ -37788,61 +38015,39 @@
       }
 
       const postDeleteGoogleBtn = document.getElementById('post-delete-google-oauth-btn');
-      const postDeleteAppleBtn = document.getElementById('post-delete-apple-oauth-btn');
       const postDeleteGuestBtn = document.getElementById('post-delete-guest-btn');
       if (postDeleteGoogleBtn) {
         postDeleteGoogleBtn.addEventListener('click', () => {
           if (postDeleteSwitchModalEl) postDeleteSwitchModalEl.classList.add('hidden');
-          handleSocialProviderClick('Google');
-        });
-      }
-      if (postDeleteAppleBtn) {
-        postDeleteAppleBtn.addEventListener('click', () => {
-          if (postDeleteSwitchModalEl) postDeleteSwitchModalEl.classList.add('hidden');
-          handleSocialProviderClick('Apple');
+          void handleSocialProviderClick('Google');
         });
       }
       if (postDeleteGuestBtn) {
         postDeleteGuestBtn.addEventListener('click', () => {
           if (postDeleteSwitchModalEl) postDeleteSwitchModalEl.classList.add('hidden');
-          state.isGuestMode = true;
-          state.userProfile = { name: 'Guest', email: '', isGuest: true, authProvider: 'guest_local' };
-          saveState(true);
-          if (typeof updateHeaderProfileUI === 'function') updateHeaderProfileUI();
-          renderWorkoutView();
-          showToast('Continuing in Free Guest Mode.');
+          activateExplicitGuestModeLocal();
+          showToast('Continuing in Guest Mode (local only — not synced).');
         });
       }
 
       function isUserCurrentlyAuthenticatedLocal() {
-        if (typeof window.isWorkspaceAuthenticated === 'function') {
-          return window.isWorkspaceAuthenticated(state, window.__liveSupabaseSession || null);
-        }
         const sessUser = window.__liveSupabaseSession && window.__liveSupabaseSession.user;
         const sessEm = String((sessUser && sessUser.email) || '').trim().toLowerCase();
-        if (sessUser && !/@7amgym\.app$/i.test(sessEm) && (sessUser.id || sessEm)) return true;
-        if (!state || state.isExplicitLoggedOutGuest === true) return false;
-        const p = state.userProfile || {};
-        if (p.explicitLoggedOut === true) return false;
-        const em = String(p.email || '').trim().toLowerCase();
-        if (/@7amgym\.app$/i.test(em)) return false;
-        const nm = String(p.name || '').trim();
-        if ((p.isGuest || state.isGuestMode) && (p.authProvider === 'guest_local' || !em || /^(|guest|sign in|log in)$/i.test(nm))) {
-          return false;
-        }
-        return Boolean(em);
+        return Boolean(sessUser && !/@7amgym\.app$/i.test(sessEm) && (sessUser.id || sessEm));
       }
 
       function syncSmartLoginFormUI(showNewAccountForm) {
         const prof = state.userProfile || {};
+        const liveUser = (window.__liveSupabaseSession && window.__liveSupabaseSession.user) || null;
         const hasRealProfile = isUserCurrentlyAuthenticatedLocal();
         const shouldShowForm = Boolean(showNewAccountForm || !hasRealProfile);
         const athleteHubTabsBar = document.getElementById('athlete-hub-tabs-bar');
         const guestContinueLoginBtn = document.getElementById('continue-as-guest-login-btn');
         const feedbackBannerEl = document.getElementById('logged-out-feedback-banner');
 
+        // Top-right close button is ONLY shown when authenticated (never on the "Please Log In" screen)
         if (closeSmartLoginBtn) {
-          closeSmartLoginBtn.classList.remove('hidden');
+          closeSmartLoginBtn.classList.toggle('hidden', !hasRealProfile);
         }
 
         // Hide authenticated 4-tab Athlete Hub bar (`Dashboard | Body & Photos | Gear | Account`) whenever logged out
@@ -37856,13 +38061,24 @@
           if (profAccountWrap) profAccountWrap.classList.remove('hidden');
         }
 
+        const resolvedDisplayName = hasRealProfile
+          ? resolveHeaderDisplayNameInline(prof, liveUser)
+          : 'Log In';
+        const resolvedEmail = hasRealProfile
+          ? String((liveUser && liveUser.email) || prof.email || '').trim().toLowerCase()
+          : '';
+
         if (activeAcctBox) {
           if (hasRealProfile && !shouldShowForm) {
             activeAcctBox.classList.remove('hidden');
-            if (activeAcctNameDisp) activeAcctNameDisp.textContent = prof.name;
-            if (activeAcctEmailDisp) activeAcctEmailDisp.textContent = prof.email;
-            if (activeAccountAvatar) activeAccountAvatar.textContent = (prof.name || 'A').trim().charAt(0).toUpperCase();
-            if (continueActiveAcctBtn) continueActiveAcctBtn.textContent = `✓ Continue as ${prof.name}`;
+            if (activeAcctNameDisp) activeAcctNameDisp.textContent = resolvedDisplayName;
+            if (activeAcctEmailDisp) activeAcctEmailDisp.textContent = resolvedEmail;
+            if (activeAccountAvatar) activeAccountAvatar.textContent = (resolvedDisplayName || 'A').trim().charAt(0).toUpperCase();
+            if (continueActiveAcctBtn) continueActiveAcctBtn.textContent = `✓ Continue as ${resolvedDisplayName}`;
+            if (accountDisplayNameInp) {
+              accountDisplayNameInp.value = String(prof.displayName || '');
+              accountDisplayNameInp.placeholder = resolvedDisplayName || 'Account';
+            }
             if (feedbackBannerEl) {
               feedbackBannerEl.textContent = '';
               feedbackBannerEl.classList.add('hidden');
@@ -37890,52 +38106,39 @@
           guestContinueLoginBtn.classList.toggle('hidden', Boolean(hasRealProfile));
         }
         if (smartLoginBadge) {
-          smartLoginBadge.textContent = (hasRealProfile && !shouldShowForm) ? '● Account Active' : 'Account Access';
+          smartLoginBadge.textContent = '● Account Active';
+          smartLoginBadge.classList.toggle('hidden', !(hasRealProfile && !shouldShowForm));
         }
         if (smartLoginTitle) {
-          smartLoginTitle.textContent = (hasRealProfile && !shouldShowForm) ? 'Account & Cloud Sync' : 'Log In or Sign Up';
+          smartLoginTitle.textContent = (hasRealProfile && !shouldShowForm) ? 'Account & Cloud Sync' : 'Please Log In';
         }
         if (smartLoginSub) {
           smartLoginSub.textContent = (hasRealProfile && !shouldShowForm)
             ? 'Your workouts, PRs & Coach AI settings stay synced across sessions.'
-            : 'Sign in to sync your workouts across devices, or continue in Local Guest Mode.';
+            : 'Sign in to sync your workouts and nutrition across devices.';
         }
 
         if (!shouldShowForm && hasRealProfile) {
-          if (leadNameInp) leadNameInp.value = prof.name || '';
-          if (leadEmailInp) leadEmailInp.value = prof.email || '';
+          if (leadEmailInp) leadEmailInp.value = resolvedEmail;
         }
         const savedHtml = hasRealProfile ? renderSavedAccountButtonsHtml() : '';
         if (savedAcctsListEl) savedAcctsListEl.innerHTML = savedHtml;
         if (googleChooserSavedList) googleChooserSavedList.innerHTML = savedHtml;
         if (hasRealProfile) {
           attachSwitchAccountListeners();
-        }
-        if (hasRealProfile && prof.authProvider !== 'guest_local' && !/^(guest|sign in|log in)$/i.test(String(prof.name || '').trim())) {
           state.isGuestMode = false;
           state.isExplicitLoggedOutGuest = false;
-          state.userProfile.isGuest = false;
-          state.userProfile.explicitLoggedOut = false;
+          if (state.userProfile) {
+            state.userProfile.isGuest = false;
+            state.userProfile.explicitLoggedOut = false;
+          }
         }
         if (typeof syncHeaderAuthButtonUI === 'function') syncHeaderAuthButtonUI();
         if (!hasRealProfile) {
-          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+          updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         }
       }
       syncSmartLoginFormUI();
-
-      // Auto-suggest Name when typing a Gmail/Email address if Name is still empty
-      if (leadEmailInp && leadNameInp) {
-        leadEmailInp.addEventListener('input', () => {
-          const em = leadEmailInp.value.trim();
-          if (em.includes('@') && !leadNameInp.value.trim()) {
-            const handle = em.split('@')[0].replace(/[._0-9-]+/g, ' ').trim();
-            if (handle) {
-              leadNameInp.placeholder = 'e.g., ' + handle.replace(/\b\w/g, c => c.toUpperCase());
-            }
-          }
-        });
-      }
 
       const claimPrevDataBtn = null;
       if (claimPrevDataBtn) {
@@ -38065,7 +38268,6 @@
           if (leadEmailInp) leadEmailInp.value = '';
           const pwdInp = document.getElementById('lead-password-input');
           if (pwdInp) pwdInp.value = '';
-          if (pwlessEmailInp) pwlessEmailInp.value = '';
           setAuthTabMode('login');
           syncSmartLoginFormUI(true);
           if (leadEmailInp) leadEmailInp.focus();
@@ -38127,9 +38329,10 @@
       }
 
       function applyPostLogoutUiResetLocal(feedbackMessage) {
+        clearGuestModeAcceptanceInline();
+        lastReconciledSessionKey = '';
         if (leadNameInp) leadNameInp.value = '';
         if (leadEmailInp) leadEmailInp.value = '';
-        if (pwlessEmailInp) pwlessEmailInp.value = '';
         if (pwlessOtpInp) pwlessOtpInp.value = '';
         const pwdInp = document.getElementById('lead-password-input');
         if (pwdInp) pwdInp.value = '';
@@ -38142,10 +38345,12 @@
           window.syncLoggedOutGuestModalAndHeaderDom({
             doc: document,
             isAuthenticated: false,
+            isGuestAccepted: false,
             showLoginFormOverride: true
           });
         }
-        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: true });
+        updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
 
         const feedbackBannerEl = document.getElementById('logged-out-feedback-banner');
         if (feedbackBannerEl && feedbackMessage) {
@@ -38178,7 +38383,7 @@
         } else {
           const prof = (state && state.userProfile) || {};
           const uEmail = String((liveUser && liveUser.email) || prof.email || '').trim().toLowerCase();
-          const uName = String(liveMeta.given_name || liveMeta.name || prof.name || (uEmail ? uEmail.split('@')[0] : 'your account')).trim();
+          const uName = String(prof.displayName || liveMeta.given_name || liveMeta.name || prof.name || uEmail || 'your account').trim();
           const queuedCount = getPendingSyncOutboxCountLocal() + (hasPendingTimer ? 1 : 0);
           latestLogoutPreCheck = {
             activeUserName: uName,
@@ -38282,6 +38487,7 @@
           try {
             localStorage.removeItem('sync_outbox');
             localStorage.removeItem('budget_gym_offline_sync_queue_v1');
+            localStorage.removeItem('budget_gym_guest_accepted');
           } catch (_e) {}
           state = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_STATE)), {
             isGuestMode: true,
@@ -38356,38 +38562,48 @@
         });
       }
 
-      function dismissLoginModalIntoCleanGuestIfLoggedOut() {
-        if (smartLoginModal) smartLoginModal.classList.add('hidden');
-        if (!isUserCurrentlyAuthenticatedLocal()) {
-          state.isGuestMode = true;
-          state.isExplicitLoggedOutGuest = true;
-          if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = {};
-          state.userProfile.name = '';
-          state.userProfile.email = '';
-          state.userProfile.isGuest = true;
-          state.userProfile.authProvider = 'guest_local';
-          state.userProfile.explicitLoggedOut = true;
-          saveState(true);
-          if (typeof window.syncLoggedOutGuestModalAndHeaderDom === 'function') {
-            window.syncLoggedOutGuestModalAndHeaderDom({
-              doc: document,
-              isAuthenticated: false
-            });
-          } else {
-            syncHeaderAuthButtonUI(null, false);
-            updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
-          }
-          renderWorkoutView();
-          renderPullupView();
-          renderVeganView();
-          renderShoppingView();
+      function activateExplicitGuestModeLocal() {
+        acceptGuestModeInline();
+        state.isGuestMode = true;
+        state.isExplicitLoggedOutGuest = true;
+        if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = {};
+        state.userProfile.displayName = '';
+        state.userProfile.name = '';
+        state.userProfile.email = '';
+        state.userProfile.isGuest = true;
+        state.userProfile.authProvider = 'guest_local';
+        state.userProfile.explicitLoggedOut = true;
+        saveState(true);
+        if (typeof window.syncLoggedOutGuestModalAndHeaderDom === 'function') {
+          window.syncLoggedOutGuestModalAndHeaderDom({
+            doc: document,
+            isAuthenticated: false,
+            isGuestAccepted: true
+          });
         }
+        syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+        syncHeaderAuthButtonUI(null, false);
+        updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
+        renderWorkoutView();
+        renderPullupView();
+        renderVeganView();
+        renderShoppingView();
       }
 
       if (continueAsGuestLoginBtn) {
         continueAsGuestLoginBtn.addEventListener('click', () => {
-          dismissLoginModalIntoCleanGuestIfLoggedOut();
-          showToast('Continuing in Local Guest Mode.');
+          activateExplicitGuestModeLocal();
+          showToast('Guest Mode active (local only — not synced).');
+        });
+      }
+
+      if (guestSyncLoginCtaBtn) {
+        guestSyncLoginCtaBtn.addEventListener('click', () => {
+          setAuthTabMode('login');
+          syncSmartLoginFormUI(true);
+          syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: true });
+          if (smartLoginModal) smartLoginModal.classList.remove('hidden');
+          if (leadEmailInp) leadEmailInp.focus();
         });
       }
 
@@ -39661,7 +39877,10 @@
       if (openSmartLoginBtn && smartLoginModal) {
         openSmartLoginBtn.addEventListener('click', () => {
           if (!isUserCurrentlyAuthenticatedLocal()) {
-            window.openProfileModalTab('account');
+            setAuthTabMode('login');
+            syncSmartLoginFormUI(true);
+            syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: true });
+            smartLoginModal.classList.remove('hidden');
           } else {
             window.openProfileModalTab('dashboard');
           }
@@ -39669,7 +39888,9 @@
       }
       if (closeSmartLoginBtn && smartLoginModal) {
         closeSmartLoginBtn.addEventListener('click', () => {
-          dismissLoginModalIntoCleanGuestIfLoggedOut();
+          if (isUserCurrentlyAuthenticatedLocal()) {
+            smartLoginModal.classList.add('hidden');
+          }
         });
       }
 
@@ -39721,100 +39942,104 @@
 
       const submitSmartLoginBtn = document.getElementById('submit-smart-login-btn');
       if (submitSmartLoginBtn) {
-        submitSmartLoginBtn.addEventListener('click', () => {
+        submitSmartLoginBtn.addEventListener('click', async () => {
           showLeadAuthError('');
-          const rawName = leadNameInp ? leadNameInp.value.trim() : '';
+          setPasswordlessFeedback('', '');
           const emailVal = leadEmailInp ? leadEmailInp.value.trim().toLowerCase() : '';
           const passwordInp = document.getElementById('lead-password-input');
           const passwordVal = passwordInp ? String(passwordInp.value || '') : '';
           const phoneVal = leadPhoneInp ? leadPhoneInp.value.trim() : '';
 
-          if (typeof window.validateAccountProfileInput === 'function') {
-            const profileCheck = window.validateAccountProfileInput({
-              name: rawName,
-              email: emailVal,
-              password: passwordVal,
-              phone: phoneVal,
-              requireName: currentAuthTabMode === 'signup',
-              requirePassword: true
-            });
-            if (!profileCheck.valid) {
-              const firstErr = profileCheck.errors[0] || 'Please check your account details.';
-              showLeadAuthError(firstErr);
-              showToast(firstErr);
-              if (profileCheck.fieldErrors.name && leadNameInp) leadNameInp.focus();
-              else if (profileCheck.fieldErrors.email && leadEmailInp) leadEmailInp.focus();
-              else if (profileCheck.fieldErrors.password && passwordInp) passwordInp.focus();
-              else if (profileCheck.fieldErrors.phone && leadPhoneInp) leadPhoneInp.focus();
-              return;
-            }
-          } else {
-            if (!emailVal || !emailVal.includes('@')) {
-              showLeadAuthError('Please type a valid email address (example: name@email.com).');
-              showToast('Please type a valid email address.');
-              if (leadEmailInp) leadEmailInp.focus();
-              return;
-            }
-            if (passwordVal.length < 6) {
-              showLeadAuthError('Password must be at least 6 characters long.');
-              showToast('Password must be at least 6 characters long.');
-              if (passwordInp) passwordInp.focus();
-              return;
-            }
+          if (!emailVal || !emailVal.includes('@') || /@7amgym\.app$/i.test(emailVal)) {
+            showLeadAuthError('Please enter a valid email address.');
+            if (leadEmailInp) leadEmailInp.focus();
+            return;
           }
-
-          const existingSavedRecord = (state.accountsByEmail && state.accountsByEmail[emailVal]) ? state.accountsByEmail[emailVal] : null;
-          const existingSavedAcct = existingSavedRecord ? existingSavedRecord.profile : null;
-          const enteredHash = hashPasswordLocal(emailVal, passwordVal);
-
-          if (currentAuthTabMode === 'login' && existingSavedAcct && existingSavedAcct.passwordHash && existingSavedAcct.passwordHash !== enteredHash) {
-            showLeadAuthError('Incorrect password for this email. Try again or use Google / Apple.');
-            showToast('Incorrect password. Please try again.');
+          if (passwordVal.length < 6) {
+            showLeadAuthError('Password must be at least 6 characters long.');
             if (passwordInp) passwordInp.focus();
             return;
           }
 
-          const finalName = resolveHeaderDisplayNameInline({
-            name: rawName || (existingSavedAcct && existingSavedAcct.name),
-            email: emailVal,
-            authProvider: 'email_password'
-          });
+          submitSmartLoginBtn.disabled = true;
+          const origBtnText = submitSmartLoginBtn.textContent;
+          submitSmartLoginBtn.textContent = currentAuthTabMode === 'signup' ? 'Creating Account...' : 'Signing In...';
 
-          openAccountVerificationModal(
-            { name: finalName, email: emailVal, authProvider: 'email_password' },
-            (verifiedName) => {
-              if (leadNameInp) leadNameInp.value = verifiedName;
-              if (leadEmailInp) leadEmailInp.value = emailVal;
-              if (passwordInp) passwordInp.value = '';
-              state.onboardingComplete = true;
-              state.userHasCompletedOnboarding = true;
-              state.hasCompletedFirstSetup = true;
-              if (programWizardModal) programWizardModal.classList.add('hidden');
-
-              const isReturningUserLogin = currentAuthTabMode !== 'signup' || openedLoginFromWizardBypass;
-              saveUserLeadProfile({
-                name: verifiedName,
-                email: emailVal,
-                phone: phoneVal,
-                passwordHash: enteredHash,
-                authProvider: 'email_password',
-                isGuest: false,
-                startFreshNewAccount: currentAuthTabMode === 'signup' && !existingSavedAcct,
-                skipInitialPush: true
-              });
-              if (typeof runPreLoginMergeGuard === 'function') {
-                runPreLoginMergeGuard({
-                  name: verifiedName,
+          try {
+            const sbClient = await resolveLiveSupabaseAuthClientLocal();
+            if (sbClient && sbClient.auth) {
+              if (currentAuthTabMode === 'signup' && typeof sbClient.auth.signUp === 'function') {
+                const { data, error } = await sbClient.auth.signUp({
                   email: emailVal,
-                  phone: phoneVal,
-                  authProvider: 'email_password'
+                  password: passwordVal
                 });
+                if (error) {
+                  showLeadAuthError(error.message || 'Unable to create account.');
+                  return;
+                }
+                if (passwordInp) passwordInp.value = '';
+                if (data && data.session) {
+                  await completeAuthenticatedSignInAndSyncLocal(data.session, {});
+                  showToast('Account created and synced.');
+                  return;
+                }
+                setPasswordlessFeedback(`Confirmation email sent to ${emailVal}. Check your inbox to finish signing in.`, '');
+                return;
               }
-              if (smartLoginModal) smartLoginModal.classList.add('hidden');
-              openedLoginFromWizardBypass = false;
-              showToast(`Welcome, ${verifiedName}! Checking your workouts for safe sync...`);
+              if (typeof sbClient.auth.signInWithPassword === 'function') {
+                const { data, error } = await sbClient.auth.signInWithPassword({
+                  email: emailVal,
+                  password: passwordVal
+                });
+                if (error) {
+                  showLeadAuthError(error.message || 'Incorrect email or password.');
+                  return;
+                }
+                if (passwordInp) passwordInp.value = '';
+                if (data && data.session) {
+                  await completeAuthenticatedSignInAndSyncLocal(data.session, {});
+                  showToast('Signed in and synced.');
+                  return;
+                }
+              }
             }
-          );
+
+            // Local fallback only when no Supabase client is configured in offline dev
+            const existingSavedRecord = (state.accountsByEmail && state.accountsByEmail[emailVal]) ? state.accountsByEmail[emailVal] : null;
+            const existingSavedAcct = existingSavedRecord ? existingSavedRecord.profile : null;
+            const enteredHash = hashPasswordLocal(emailVal, passwordVal);
+
+            if (currentAuthTabMode === 'login' && existingSavedAcct && existingSavedAcct.passwordHash && existingSavedAcct.passwordHash !== enteredHash) {
+              showLeadAuthError('Incorrect password for this email.');
+              if (passwordInp) passwordInp.focus();
+              return;
+            }
+            if (passwordInp) passwordInp.value = '';
+            const syntheticSession = {
+              user: {
+                id: (existingSavedAcct && existingSavedAcct.supabaseUserId) || ('local_' + emailVal),
+                email: emailVal,
+                user_metadata: {},
+                app_metadata: { provider: 'email' }
+              }
+            };
+            saveUserLeadProfile({
+              name: resolveHeaderDisplayNameInline(existingSavedAcct || {}, syntheticSession.user),
+              displayName: (existingSavedAcct && existingSavedAcct.displayName) || '',
+              email: emailVal,
+              phone: phoneVal,
+              passwordHash: enteredHash,
+              authProvider: 'email_password',
+              isGuest: false,
+              startFreshNewAccount: currentAuthTabMode === 'signup' && !existingSavedAcct,
+              skipInitialPush: true
+            });
+            openedLoginFromWizardBypass = false;
+            await completeAuthenticatedSignInAndSyncLocal(syntheticSession, {});
+          } finally {
+            submitSmartLoginBtn.disabled = false;
+            submitSmartLoginBtn.textContent = origBtnText;
+          }
         });
       }
 
@@ -40386,76 +40611,59 @@
       try { renderVeganView(); } catch (_e) {}
       try { renderShoppingView(); } catch (_e) {}
 
-      // Module 1: Frictionless Onboarding & Guest Sandbox (Zero Mandatory Login Wall)
+      // Enforce Full-Screen "Please Log In" Gate on Boot Unless Authenticated or Explicitly Accepted Guest Mode
+      stripStaleStateUrlHashInline();
       const isAutostart = /(?:^|[?&])autostart=1(?:&|$)/i.test(window.location.search || '');
       const hasCompletedOnboarding = Boolean(state.onboardingComplete || state.userHasCompletedOnboarding || state.hasCompletedFirstSetup);
-      const closeLoginBtnInit = document.getElementById('close-smart-login-btn');
-      if (closeLoginBtnInit) closeLoginBtnInit.classList.remove('hidden');
+      const isLiveAuthenticatedOnBoot = isUserCurrentlyAuthenticatedLocal();
+      const hasExplicitGuestOptIn = hasAcceptedGuestModeInline();
+      const hasPendingOAuthRedirect = isOAuthCallbackPendingInline();
 
-      const hasRealEmailProfile = Boolean(
-        state.userProfile &&
-        state.userProfile.email &&
-        String(state.userProfile.email).trim() &&
-        !/@7amgym\.app$/i.test(String(state.userProfile.email).trim()) &&
-        state.userProfile.authProvider !== 'guest_local' &&
-        !(state.userProfile.isGuest && /^(|guest)$/i.test(String(state.userProfile.name || '').trim()))
-      );
-      const hasSavedCloudAccount = Boolean(hasRealEmailProfile && hasCompletedOnboarding);
-
-      if (hasRealEmailProfile) {
+      if (isLiveAuthenticatedOnBoot) {
         state.isGuestMode = false;
-        state.userProfile.isGuest = false;
-      }
-
-      if (!hasCompletedOnboarding && !isAutostart) {
-        // Fresh user -> enter Guest Sandbox silently and open onboarding quiz immediately
-        if (!hasRealEmailProfile) {
-          state.isGuestMode = true;
-          state.userProfile = {
-            name: 'Guest',
-            email: '',
-            isGuest: true,
-            authProvider: 'guest_local'
-          };
-        }
-        window.openProgramSetupWizardModal(false, 1);
-      } else if (!hasSavedCloudAccount && !hasRealEmailProfile) {
-        state.isGuestMode = true;
-        state.userProfile = {
-          name: state.isExplicitLoggedOutGuest ? '' : 'Guest',
-          email: '',
-          isGuest: true,
-          explicitLoggedOut: Boolean(state.isExplicitLoggedOutGuest),
-          authProvider: 'guest_local'
-        };
-      }
-      if (!state.isGuestMode) {
+        if (state.userProfile) state.userProfile.isGuest = false;
         claimAllPreviousLocalAndCloudDataIntoProfile({ isStartupInit: true });
       } else {
-        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+        // Never treat a cached local email/name as signed in when no active authenticated session exists
+        state.isGuestMode = true;
+        state.userProfile = {
+          displayName: '',
+          name: '',
+          email: '',
+          isGuest: true,
+          explicitLoggedOut: !hasExplicitGuestOptIn,
+          authProvider: 'guest_local'
+        };
+        updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
+        if (hasExplicitGuestOptIn && !hasCompletedOnboarding && !isAutostart) {
+          window.openProgramSetupWizardModal(false, 1);
+        }
       }
-      window.__isAuthLoading = false;
+
+      if (!hasPendingOAuthRedirect) {
+        window.__isAuthLoading = false;
+      }
       if (typeof updateHeaderProfileUI === 'function') {
         updateHeaderProfileUI();
       } else if (typeof syncHeaderAuthButtonUI === 'function') {
-        syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
+        syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, Boolean(window.__isAuthLoading));
       }
+      syncSmartLoginFormUI(!isLiveAuthenticatedOnBoot);
+      syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+
       // Initial passive bootstrap is complete; active user inputs may now stamp `last_updated` and background-sync
       isBootstrappingApp = false;
       if (typeof initStrategicUpgradesRuntime === 'function') {
         try { initStrategicUpgradesRuntime(); } catch (_stratErr) {}
       }
       const startupEndpoint = getActiveCloudEndpoint();
-      if (startupEndpoint) {
-        // Task 1: "Most Advanced" Truth Engine — fetch Supabase gym_state asynchronously with 4.5s hard timeout
+      if (startupEndpoint && !activeSignInReconciliationPromise) {
         pullStateFromCloud({ forceRemoteTruth: false });
-      } else {
-        updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+      } else if (!isLiveAuthenticatedOnBoot) {
+        updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
       }
 
       // Hard 4.5-Second Startup Watchdog (`finally` safety net):
-      // Guarantees `#header-login-label` NEVER remains on "Checking..." and `#cloud-sync-status-indicator`
-      // NEVER remains on "Syncing" even if an external script or cellular network stalls on mobile PWA.
       if (window.__startupBootWatchdogTimer) clearTimeout(window.__startupBootWatchdogTimer);
       window.__startupBootWatchdogTimer = setTimeout(() => {
         try {
@@ -40464,6 +40672,7 @@
           if (headerLblEl && /checking/i.test(String(headerLblEl.textContent || ''))) {
             syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
           }
+          syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
           ensureSyncBadgeNotStuckOnSyncingInline('Sync timeout — displaying saved local data');
         } catch (_watchdogErr) {}
       }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL + 200);
@@ -40488,7 +40697,7 @@
         }
         const onlineAcct = resolveActiveSyncAccountMetaLocal();
         if (!onlineAcct.endpoint || !onlineAcct.email || onlineAcct.accountKey === 'guest_local') {
-          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+          updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
           return;
         }
         // Step 3: Push all queued changes in sync_outbox to Supabase in the background FIRST, then inspect cloud non-destructively
@@ -40503,7 +40712,7 @@
       window.addEventListener('offline', () => {
         const offlineAcct = resolveActiveSyncAccountMetaLocal();
         if (!offlineAcct.endpoint || !offlineAcct.email || offlineAcct.accountKey === 'guest_local') {
-          updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+          updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         } else {
           const offMsg = 'Offline: Saved locally (will sync when online)';
           updateCloudSyncBadgeUI('error', offMsg, offMsg);
@@ -41342,17 +41551,14 @@
 
       <div class="space-y-2">
         <div class="text-xs font-bold text-slate-200">Other login options:</div>
-        <button type="button" id="post-delete-google-oauth-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-extrabold transition flex items-center justify-center gap-2">
+        <button type="button" id="post-delete-google-oauth-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 text-xs font-extrabold transition flex items-center justify-center gap-2">
           <span>Continue with Google</span>
-        </button>
-        <button type="button" id="post-delete-apple-oauth-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-extrabold transition flex items-center justify-center gap-2">
-          <span>Continue with Apple</span>
         </button>
         <button type="button" id="post-delete-use-another-btn" class="w-full min-h-[48px] py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition">
           Log In with Email &amp; Password
         </button>
-        <button type="button" id="post-delete-guest-btn" class="w-full min-h-[48px] py-1.5 px-3 rounded-xl bg-transparent hover:bg-slate-800 text-slate-300 text-xs font-semibold transition">
-          Continue in Free Guest Mode
+        <button type="button" id="post-delete-guest-btn" class="w-full min-h-[48px] py-1.5 px-3 rounded-xl bg-transparent hover:bg-slate-800 text-slate-200 text-xs font-semibold transition">
+          Continue as Guest (This device only — not synced)
         </button>
       </div>
     </div>
@@ -41823,21 +42029,21 @@
     })();
   </script>
 
-  <!-- App Store-Grade 4-Tab Athlete Hub Modal (Dashboard • Body & Photos • Gear & Shoes • Account & Sync) -->
-  <div id="smart-login-modal" role="dialog" aria-modal="true" aria-labelledby="smart-login-modal-title" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-    <div id="smart-login-modal-card" class="auth-modal-shell bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full shadow-2xl flex flex-col overflow-hidden">
-      <!-- Fixed Modal Header (Always Visible Above Inner Scroll Area) -->
-      <div class="shrink-0 flex items-start justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
-        <div class="min-w-0">
-          <span id="smart-login-badge" class="inline-block text-[0.625rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-green-100 text-gray-900 border border-green-300">● 4-Tab Athlete Hub</span>
-          <h3 class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate" id="smart-login-modal-title">Progress, Body &amp; Gear Hub</h3>
-          <p class="text-[0.6875rem] text-slate-300 mt-0.5 truncate" id="smart-login-modal-sub">Analytics Dashboard, 7-Day Trend Weight, Progress Photos &amp; Gear.</p>
+  <!-- Full-Screen "Please Log In" Gate & Authenticated 4-Tab Athlete Hub Modal -->
+  <div id="smart-login-modal" role="dialog" aria-modal="true" aria-labelledby="smart-login-modal-title" class="hidden fixed inset-0 z-50 bg-slate-950 flex items-center justify-center p-3 sm:p-4">
+    <div id="smart-login-modal-card" class="auth-modal-shell bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full shadow-2xl flex flex-col overflow-hidden">
+      <!-- Fixed Modal Header -->
+      <div class="shrink-0 flex items-start justify-between gap-2 border-b border-slate-800 px-5 py-3.5">
+        <div class="min-w-0 flex-1">
+          <span id="smart-login-badge" class="hidden inline-block text-[0.625rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-green-100 text-gray-900 border border-green-300">● Account Active</span>
+          <h3 class="text-base sm:text-lg font-extrabold text-white mt-0.5" id="smart-login-modal-title">Please Log In</h3>
+          <p class="text-xs text-slate-200 mt-0.5 leading-snug" id="smart-login-modal-sub">Sign in to sync your workouts and nutrition across devices.</p>
         </div>
-        <button type="button" id="close-smart-login-btn" aria-label="Close Account Modal" class="min-h-[48px] min-w-[48px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold shrink-0">✕</button>
+        <button type="button" id="close-smart-login-btn" aria-label="Close Account Modal" class="hidden min-h-[48px] min-w-[48px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold shrink-0">✕</button>
       </div>
 
-      <!-- Fixed 4-Tab Athlete Hub Navigation: [1. Dashboard] | [2. Body & Photos] | [3. Gear & Shoes] | [4. Account & Sync] -->
-      <div id="athlete-hub-tabs-bar" class="shrink-0 px-4 pt-2 pb-1.5 border-b border-slate-800/70">
+      <!-- Fixed 4-Tab Athlete Hub Navigation (Shown ONLY when authenticated) -->
+      <div id="athlete-hub-tabs-bar" class="hidden shrink-0 px-4 pt-2 pb-1.5 border-b border-slate-800/70">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800">
           <button type="button" id="profile-section-dashboard-btn" class="min-h-[44px] py-2 px-2 rounded-lg text-xs font-extrabold bg-sky-400 text-slate-950 flex items-center justify-center gap-1 transition">
              1. Dashboard
@@ -41855,30 +42061,73 @@
         </div>
       </div>
 
-      <!-- Inner Scrollable Flex Container (ONLY this inner body scrolls; max-h-[80vh] keeps header & close fixed on desktop) -->
-      <div id="smart-login-scroll-body" data-testid="auth-modal-scroll-body" class="auth-modal-scroll-body flex flex-col max-h-[80vh] overflow-y-auto px-4 py-2.5">
+      <!-- Inner Body Container (Zero-scroll on login gate; scrollable on authenticated tabs) -->
+      <div id="smart-login-scroll-body" data-testid="auth-modal-scroll-body" class="auth-modal-scroll-body flex flex-col max-h-[80vh] overflow-y-auto px-5 py-3.5">
         <!-- TAB 1: COMPETITOR-GRADE ANALYTICS & PROGRESS DASHBOARD -->
-        <div id="profile-dashboard-section-wrap" class="space-y-3"></div>
+        <div id="profile-dashboard-section-wrap" class="hidden space-y-3"></div>
 
         <!-- TAB 2: BIOMETRIC PROFILE, 7-DAY TREND WEIGHT & DATED PROGRESS PHOTOS -->
         <div id="profile-body-photos-section-wrap" class="hidden space-y-3"></div>
 
         <!-- TAB 4: ACCOUNT, LOGIN & SIGN-UP -->
-        <div id="profile-account-section-wrap" class="hidden space-y-2.5">
-          <!-- VIEW 1: Active Signed-In Account Card -->
-          <div id="active-account-status-box" class="space-y-2.5">
+        <div id="profile-account-section-wrap" class="space-y-2.5">
+          <!-- VIEW 1: Active Signed-In Account Card (Authenticated Account Tab Only) -->
+          <div id="active-account-status-box" class="hidden space-y-2.5">
             <div class="bg-slate-950 border border-emerald-500/35 rounded-xl p-2.5 flex items-center justify-between gap-2.5">
               <div class="flex items-center gap-2.5 min-w-0">
-                <div id="active-account-avatar" class="w-9 h-9 rounded-full bg-green-700 text-white font-extrabold text-sm flex items-center justify-center shrink-0">F</div>
+                <div id="active-account-avatar" class="w-9 h-9 rounded-full bg-green-700 text-white font-extrabold text-sm flex items-center justify-center shrink-0">A</div>
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5">
-                    <span class="text-xs font-extrabold text-white truncate" id="active-account-name-disp">Guest</span>
+                    <span class="text-xs font-extrabold text-white truncate" id="active-account-name-disp">Account</span>
                     <span class="inline-block w-2 h-2 rounded-full bg-emerald-400" title="Account Active"></span>
                   </div>
-                  <div class="text-[0.625rem] text-slate-300 truncate" id="active-account-email-disp">Local Guest Mode</div>
+                  <div class="text-[0.6875rem] text-slate-300 truncate" id="active-account-email-disp"></div>
                 </div>
               </div>
-              <span class="shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-green-100 text-gray-900 border border-green-300">Active</span>
+              <span class="shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-green-100 text-gray-900 border border-green-300">Synced</span>
+            </div>
+
+            <!-- Editable Display Name Field + Save Button (Persists to Supabase /api/state) -->
+            <div class="bg-slate-950 border border-slate-700 rounded-xl p-3 space-y-2">
+              <label for="account-display-name-input" class="block text-xs font-extrabold text-slate-100">Display Name</label>
+              <div class="flex items-center gap-2">
+                <input
+                  id="account-display-name-input"
+                  data-testid="account-display-name-input"
+                  type="text"
+                  maxlength="40"
+                  autocomplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  data-non-auth-input="true"
+                  placeholder="Account"
+                  class="min-h-[44px] flex-1 bg-slate-900 border border-slate-600 rounded-xl px-3 py-2 text-xs font-bold text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"
+                />
+                <button
+                  type="button"
+                  id="save-display-name-btn"
+                  data-testid="save-display-name-btn"
+                  class="min-h-[44px] min-w-[76px] px-4 py-2 rounded-xl border border-green-500 bg-green-700 hover:bg-green-800 text-white text-xs font-extrabold shadow transition"
+                >
+                  Save
+                </button>
+              </div>
+              <p id="display-name-save-status" role="status" aria-live="polite" class="hidden text-xs font-semibold text-emerald-300 leading-snug"></p>
+            </div>
+
+            <!-- Biometric Passkey Setup (Moved Strictly Inside Authenticated Account Tab) -->
+            <div class="bg-slate-950 border border-slate-700 rounded-xl p-2.5 space-y-1.5">
+              <button
+                type="button"
+                id="setup-passkey-btn"
+                data-testid="setup-passkey-btn"
+                class="min-h-[44px] min-w-[44px] w-full rounded-xl border border-indigo-400/70 bg-indigo-950/70 hover:bg-indigo-900/80 px-3 py-2 text-xs font-extrabold text-indigo-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+              >
+                Set Up FaceID / Fingerprint
+              </button>
+              <p id="account-passkey-status-msg" role="status" aria-live="polite" class="hidden text-xs font-semibold text-emerald-300 leading-snug"></p>
             </div>
 
             <button type="button" id="continue-active-account-btn" class="w-full min-h-[44px] py-2 px-4 rounded-xl bg-green-700 hover:bg-green-800 text-white font-extrabold text-xs shadow transition">
@@ -41914,7 +42163,7 @@
               </div>
             </div>
 
-            <!-- Confirmation Prompt for Destructive Fresh Start Reset (Error Prevention Heuristic) -->
+            <!-- Confirmation Prompt for Destructive Fresh Start Reset -->
             <div id="fresh-start-confirm-box" class="hidden bg-rose-950/35 border border-rose-500/40 rounded-xl p-2.5 space-y-2 text-[0.6875rem]">
               <div class="font-extrabold text-rose-200"> Confirm Fresh Start (Reset Device Logs)</div>
               <p class="text-slate-300 leading-snug">Are you sure you want to clear all logged workout sets, meals, and completed weeks on this device and return to Week 1 • Day 1?</p>
@@ -41929,109 +42178,78 @@
             </div>
           </div>
 
-          <!-- VIEW 2: Compact General App Store Log In / Sign Up Screen -->
-          <div id="new-account-form-wrap" data-auth-form="true" class="hidden space-y-2">
-            <p id="logged-out-feedback-banner" role="status" aria-live="polite" class="hidden rounded-lg border border-sky-400/50 bg-sky-950/85 px-2.5 py-2 text-xs font-bold text-sky-100 leading-snug"></p>
-            <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800">
-              <button type="button" id="auth-tab-login-btn" class="min-h-[44px] py-1.5 rounded-lg text-xs font-extrabold bg-green-700 text-white transition">
-                Log In
-              </button>
-              <button type="button" id="auth-tab-signup-btn" class="min-h-[44px] py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition">
-                Sign Up
-              </button>
-            </div>
+          <!-- VIEW 2: Simplified Hevy/Fitbod "Please Log In" Screen (WCAG 2.2 AA & COGA) -->
+          <div id="new-account-form-wrap" data-auth-form="true" class="space-y-3">
+            <p id="logged-out-feedback-banner" role="status" aria-live="polite" class="hidden rounded-xl border border-sky-400/50 bg-sky-950/85 px-3 py-2 text-xs font-bold text-sky-100 leading-snug"></p>
 
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" id="apple-oauth-btn" class="min-h-[44px] py-1.5 px-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow transition">
-                <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 170 170"><path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.19-10.72-19.74-14.38-31.67-3.66-11.92-5.49-22.95-5.49-33.08 0-12.82 3.19-23.22 9.56-31.21 6.38-7.99 14.39-12.11 24.04-12.37 4.92 0 10.31 1.48 16.16 4.44 5.85 2.96 9.63 4.49 11.34 4.61 1.34 0 5.47-1.78 12.4-5.34 6.93-3.56 12.79-5.08 17.59-4.56 13.08 1.05 22.93 6.18 29.55 15.39-11.73 7.12-17.46 16.96-17.19 29.52.27 9.85 3.94 18.06 11.02 24.64 4.92 4.65 10.77 7.45 17.56 8.4-.99 3.09-2.09 6.08-3.31 8.98zM119.22 31.01c0 7.72-2.82 14.94-8.46 21.66-6.81 7.96-15.05 12.55-23.97 11.83-.19-.94-.29-1.95-.29-3.04 0-7.41 3.1-15.32 9.3-22.34 2.97-3.41 6.74-6.24 11.31-8.5 4.57-2.25 8.9-3.5 12.99-3.74.08 1.42.12 2.8.12 4.13z"/></svg>
-                <span>Apple</span>
-              </button>
-              <button type="button" id="google-oauth-btn" class="min-h-[44px] py-1.5 px-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/></svg>
-                <span>Google</span>
-              </button>
-            </div>
+            <!-- Primary Button: Real Supabase Google OAuth -->
+            <button type="button" id="google-oauth-btn" data-testid="google-oauth-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2.5 shadow transition">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/></svg>
+              <span>Continue with Google</span>
+            </button>
 
             <div id="google-account-chooser-drawer" class="hidden">
               <div id="google-chooser-saved-list"></div>
             </div>
 
-            <!-- Phase 1 Blueprint Task 1: Compact Passwordless Sign-In (Supabase Magic Link + WebAuthn Biometric Passkeys) -->
-            <section id="passwordless-auth-card" data-testid="passwordless-auth-section" aria-label="Passwordless Sign-In Options" class="rounded-xl border border-green-500/45 bg-slate-950/95 p-2.5 space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-1.5">
-                <h4 class="text-xs font-extrabold text-white">Fast Sign-In: Magic Link or Passkey</h4>
-                <span class="inline-block rounded-md border border-green-300 bg-green-100 px-2 py-0.5 text-[0.6875rem] font-extrabold text-gray-900">No Password Needed</span>
-              </div>
-              <p class="text-[0.6875rem] leading-snug text-slate-300">Get a one-tap email link or unlock with FaceID / Fingerprint.</p>
-              <div>
-                <label for="passwordless-email-input" class="block text-[0.6875rem] font-bold text-slate-200 mb-0.5">Your Email Address (for Magic Link or Passkey)</label>
-                <input id="passwordless-email-input" data-testid="passwordless-email-input" type="email" inputmode="email" autocomplete="email webauthn" placeholder="you@example.com" class="min-h-[44px] w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-1.5 text-xs font-bold text-white placeholder-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:border-sky-300" />
-              </div>
-              <div class="grid grid-cols-1 gap-1.5">
-                <button type="button" id="send-magic-link-btn" data-testid="send-magic-link-btn" class="min-h-[44px] min-w-[44px] w-full rounded-xl border border-green-500 bg-green-700 hover:bg-green-800 px-3 py-2 text-xs font-extrabold text-white shadow transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
-                  ✉️ Email Me a One-Tap Magic Link
-                </button>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button type="button" id="signin-passkey-btn" data-testid="signin-passkey-btn" class="min-h-[44px] min-w-[44px] w-full rounded-xl border border-sky-400/70 bg-sky-950/60 hover:bg-sky-900/70 px-2.5 py-1.5 text-xs font-extrabold text-sky-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
-                    🔐 Sign In with FaceID / Fingerprint
-                  </button>
-                  <button type="button" id="setup-passkey-btn" data-testid="setup-passkey-btn" class="min-h-[44px] min-w-[44px] w-full rounded-xl border border-indigo-400/70 bg-indigo-950/60 hover:bg-indigo-900/70 px-2.5 py-1.5 text-xs font-extrabold text-indigo-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
-                    ➕ Set Up FaceID / Fingerprint
-                  </button>
-                </div>
-              </div>
-              <div id="magic-link-otp-wrap" class="hidden space-y-1.5 rounded-xl border border-green-500/40 bg-slate-900 p-2">
-                <label for="magic-link-otp-input" class="block text-xs font-extrabold text-emerald-200">Optional: Type 6-Digit Email Code</label>
-                <div class="flex flex-wrap gap-2">
-                  <input id="magic-link-otp-input" data-testid="magic-link-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" class="min-h-[44px] flex-1 rounded-xl border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs font-extrabold tracking-widest text-white placeholder-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300" />
-                  <button type="button" id="verify-magic-link-otp-btn" data-testid="verify-magic-link-otp-btn" class="min-h-[44px] min-w-[44px] rounded-xl bg-sky-400 hover:bg-sky-300 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-200">
-                    Verify Code
-                  </button>
-                </div>
-              </div>
-              <p id="passwordless-status-msg" data-testid="passwordless-status-msg" role="status" aria-live="polite" class="hidden rounded-lg border border-green-300 bg-green-100 px-2.5 py-1.5 text-xs font-semibold leading-snug text-gray-900"></p>
-              <p id="passwordless-error-msg" data-testid="passwordless-error-msg" role="alert" aria-live="polite" class="hidden rounded-lg border border-rose-500/40 bg-rose-950/60 px-2.5 py-1.5 text-xs font-semibold leading-snug text-rose-200"></p>
-            </section>
-
-            <div class="flex items-center gap-2 text-[0.625rem] text-slate-300 uppercase font-bold py-0.5">
+            <!-- Divider -->
+            <div class="flex items-center gap-3 text-xs text-slate-300 font-semibold py-0.5">
               <div class="flex-1 h-px bg-slate-800"></div>
-              <span id="auth-divider-label">Or Continue with Email &amp; Password</span>
+              <span id="auth-divider-label">or with email</span>
               <div class="flex-1 h-px bg-slate-800"></div>
             </div>
 
-            <div class="space-y-1.5 text-xs">
-              <div id="lead-name-field-wrap" class="hidden">
-                <label for="lead-name-input" class="block text-[0.625rem] font-bold uppercase tracking-wider text-slate-300 mb-0.5">First Name</label>
-                <input id="lead-name-input" type="text" autocomplete="given-name" placeholder="Enter your first name" class="min-h-[44px] w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-white placeholder-slate-300 focus:outline-none focus:border-emerald-400" />
+            <!-- Single Email + Password Form -->
+            <div class="space-y-2.5 text-xs">
+              <div>
+                <label for="lead-email-input" class="block text-xs font-bold text-slate-100 mb-1">Email</label>
+                <input id="lead-email-input" type="email" inputmode="email" autocomplete="email webauthn" placeholder="you@example.com" class="min-h-[44px] w-full bg-slate-950 border border-slate-600 rounded-xl px-3 py-2 text-sm font-semibold text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
               </div>
               <div>
-                <label for="lead-email-input" class="block text-[0.625rem] font-bold uppercase tracking-wider text-slate-300 mb-0.5">Email Address</label>
-                <input id="lead-email-input" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" class="min-h-[44px] w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-white placeholder-slate-300 focus:outline-none focus:border-emerald-400" />
-              </div>
-              <div>
-                <label for="lead-password-input" class="block text-[0.625rem] font-bold uppercase tracking-wider text-slate-300 mb-0.5">Password</label>
+                <label for="lead-password-input" class="block text-xs font-bold text-slate-100 mb-1">Password</label>
                 <div class="flex items-center gap-2">
-                  <input id="lead-password-input" type="password" autocomplete="current-password" minlength="6" placeholder="Enter your password" class="min-h-[44px] flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-white placeholder-slate-300 focus:outline-none focus:border-emerald-400" />
-                  <button type="button" id="toggle-lead-password-btn" aria-pressed="false" aria-label="Show or hide password" class="min-h-[44px] min-w-[56px] px-3 py-1.5 rounded-xl text-xs font-extrabold text-sky-300 hover:text-white bg-slate-900 border border-slate-700 shrink-0 transition">
+                  <input id="lead-password-input" type="password" autocomplete="current-password" minlength="6" placeholder="Enter your password" class="min-h-[44px] flex-1 bg-slate-950 border border-slate-600 rounded-xl px-3 py-2 text-sm font-semibold text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
+                  <button type="button" id="toggle-lead-password-btn" aria-pressed="false" aria-label="Show or hide password" class="min-h-[44px] min-w-[60px] px-3 py-2 rounded-xl text-xs font-extrabold text-sky-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-600 shrink-0 transition">
                     Show
                   </button>
                 </div>
               </div>
-              <p id="lead-auth-error-msg" role="alert" class="hidden rounded-lg border border-rose-500/40 bg-rose-950/50 px-2.5 py-1.5 text-[0.6875rem] font-bold text-rose-200"></p>
+              <p id="lead-auth-error-msg" role="alert" class="hidden rounded-xl border border-rose-400/50 bg-rose-950/70 px-3 py-2 text-xs font-bold text-rose-100"></p>
               <input id="lead-phone-input" type="hidden" value="" />
             </div>
 
-            <button type="button" id="submit-smart-login-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl border border-green-500 bg-green-700 hover:bg-green-800 text-white font-extrabold text-xs shadow transition">
-              Log In →
+            <button type="button" id="submit-smart-login-btn" class="w-full min-h-[48px] py-2.5 px-4 rounded-xl border border-green-500 bg-green-700 hover:bg-green-800 text-white font-extrabold text-sm shadow transition">
+              Log In
             </button>
 
-            <button type="button" id="continue-as-guest-login-btn" data-testid="continue-as-guest-login-btn" class="hidden w-full min-h-[44px] py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-bold transition">
-              Continue as Guest
-            </button>
+            <!-- Compact Optional OTP Verification (Shown only after clicking "Email me a sign-in link instead") -->
+            <div id="magic-link-otp-wrap" class="hidden space-y-1.5 rounded-xl border border-green-500/40 bg-slate-950 p-2.5">
+              <label for="magic-link-otp-input" class="block text-xs font-bold text-emerald-200">Optional: Enter 6-Digit Email Code</label>
+              <div class="flex items-center gap-2">
+                <input id="magic-link-otp-input" data-testid="magic-link-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" class="min-h-[44px] flex-1 rounded-xl border border-slate-600 bg-slate-900 px-3 py-1.5 text-sm font-extrabold tracking-widest text-white placeholder-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300" />
+                <button type="button" id="verify-magic-link-otp-btn" data-testid="verify-magic-link-otp-btn" class="min-h-[44px] min-w-[44px] rounded-xl bg-sky-400 hover:bg-sky-300 px-3.5 py-2 text-xs font-extrabold text-slate-950 transition">
+                  Verify
+                </button>
+              </div>
+            </div>
+            <p id="passwordless-status-msg" data-testid="passwordless-status-msg" role="status" aria-live="polite" class="hidden rounded-xl border border-green-300 bg-green-100 px-3 py-2 text-xs font-bold leading-snug text-gray-900"></p>
+            <p id="passwordless-error-msg" data-testid="passwordless-error-msg" role="alert" aria-live="polite" class="hidden rounded-xl border border-rose-500/40 bg-rose-950/70 px-3 py-2 text-xs font-bold leading-snug text-rose-100"></p>
 
-            <button type="button" id="cancel-new-account-btn" class="min-h-[44px] w-full py-2 text-xs font-bold text-slate-200 hover:text-white transition">
-              ← Back to Active Account
-            </button>
+            <!-- Secondary Links Below the Form -->
+            <div class="flex flex-col gap-1 pt-1 border-t border-slate-800/90">
+              <button type="button" id="send-magic-link-btn" data-testid="send-magic-link-btn" class="min-h-[44px] min-w-[44px] w-full rounded-xl px-3 py-2 text-xs font-bold text-sky-300 hover:text-sky-200 hover:bg-slate-800/80 transition">
+                Email me a sign-in link instead
+              </button>
+              <button type="button" id="auth-mode-toggle-btn" data-testid="auth-mode-toggle-btn" class="min-h-[44px] min-w-[44px] w-full rounded-xl px-3 py-2 text-xs font-bold text-slate-200 hover:text-white hover:bg-slate-800/80 transition">
+                Don't have an account? Sign Up
+              </button>
+              <button type="button" id="continue-as-guest-login-btn" data-testid="continue-as-guest-login-btn" class="w-full min-h-[44px] py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold transition">
+                Continue as Guest (This device only — not synced)
+              </button>
+              <button type="button" id="cancel-new-account-btn" class="hidden min-h-[44px] w-full py-2 text-xs font-bold text-slate-200 hover:text-white transition">
+                ← Back to Active Account
+              </button>
+            </div>
           </div>
         </div>
 
@@ -42945,9 +43163,9 @@
         forceSyncNowBtn.addEventListener('click', async () => {
           const syncAcct = resolveActiveSyncAccountMetaLocal();
           if (!syncAcct.endpoint || !syncAcct.email || syncAcct.accountKey === 'guest_local') {
-            const guestMsg = 'Local Guest Mode: sign in to sync across devices. Your progress is saved on this device.';
+            const guestMsg = 'Guest Mode (Local Only — Not Synced): log in to sync across devices.';
             updateAutoSyncStatusReadoutUI('local_only', guestMsg);
-            updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+            updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
             if (typeof showToast === 'function') showToast(guestMsg);
             return;
           }
@@ -42992,9 +43210,9 @@
         forcePullCloudBtn.addEventListener('click', async () => {
           const pullAcct = resolveActiveSyncAccountMetaLocal();
           if (!pullAcct.endpoint || !pullAcct.email || pullAcct.accountKey === 'guest_local') {
-            const guestPullMsg = 'Local Guest Mode: sign in to sync across devices.';
+            const guestPullMsg = 'Guest Mode (Local Only — Not Synced): log in to sync across devices.';
             updateAutoSyncStatusReadoutUI('local_only', guestPullMsg);
-            updateCloudSyncBadgeUI('guest', 'Local Guest Mode', 'Local Guest Mode');
+            updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
             if (typeof showToast === 'function') showToast(guestPullMsg);
             return;
           }
@@ -43303,8 +43521,9 @@
           const syncModal = document.getElementById('sync-settings-modal');
           if (syncModal) syncModal.classList.add('hidden');
           const loginModal = document.getElementById('smart-login-modal');
-          const closeBtn = document.getElementById('close-smart-login-btn');
-          if (closeBtn) closeBtn.classList.remove('hidden');
+          if (typeof window.syncFullScreenLoginGateLocal === 'function') {
+            window.syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: true });
+          }
           if (loginModal) loginModal.classList.remove('hidden');
         });
       }

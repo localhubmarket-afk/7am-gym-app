@@ -1,8 +1,63 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+function isSafePublicSupabaseAnonKey(candidate: string, serviceRoleKey: string): boolean {
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.includes('your_supabase_')) return false;
+  if (serviceRoleKey && trimmed === serviceRoleKey.trim()) return false;
+  // Decode JWT payload if 3-part JWT to guarantee service_role is never bundled into client assets
+  const parts = trimmed.split('.');
+  if (parts.length === 3) {
+    try {
+      const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
+      if (/"role"\s*:\s*"service_role"/i.test(payloadJson)) {
+        return false;
+      }
+    } catch {
+      // Non-JWT opaque publishable key (e.g. sb_publishable_*)
+    }
+  }
+  if (/^sb_secret_/i.test(trimmed)) return false;
+  return true;
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const resolvedSupabaseUrl = (
+    env.VITE_SUPABASE_URL ||
+    env.NEXT_PUBLIC_SUPABASE_URL ||
+    env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ''
+  ).trim();
+  const serviceRoleKey = (
+    env.SUPABASE_SERVICE_ROLE_KEY ||
+    env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    ''
+  ).trim();
+  const candidateAnonKey = (
+    env.VITE_SUPABASE_ANON_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+  const safeAnonKey = isSafePublicSupabaseAnonKey(candidateAnonKey, serviceRoleKey)
+    ? candidateAnonKey
+    : '';
+
+  return {
+  define: {
+    'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(resolvedSupabaseUrl),
+    'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(safeAnonKey)
+  },
   plugins: [
     react(),
     VitePWA({
@@ -87,4 +142,5 @@ export default defineConfig({
     host: '0.0.0.0',
     allowedHosts: true
   }
+  };
 });

@@ -48,7 +48,7 @@ test('Task 1 & Task 2: active Supabase session overrides stale/empty local profi
   assert.match(result.ariaLabel, /Logged in as François/);
 });
 
-test('Task 2: resolves name from gym_state.userProfile.name when user_metadata.name is empty', () => {
+test('Task 2: resolves displayName from gym_state.userProfile.displayName when user_metadata.name is empty', () => {
   const result = resolveHeaderAuthState({
     session: {
       user: {
@@ -57,7 +57,7 @@ test('Task 2: resolves name from gym_state.userProfile.name when user_metadata.n
         user_metadata: {}
       }
     },
-    localProfile: { name: 'François', email: 'francois@example.com' }
+    localProfile: { displayName: 'François', email: 'francois@example.com' }
   });
 
   assert.equal(result.status, 'authenticated');
@@ -65,22 +65,22 @@ test('Task 2: resolves name from gym_state.userProfile.name when user_metadata.n
   assert.equal(result.buttonDisplayLabel, '👤 François');
 });
 
-test('Task 2: hydrated local profile stays authenticated when Supabase session is offline/null', () => {
+test('Task 2: stale cached local profile never shows as authenticated when Supabase session is null', () => {
   const result = resolveHeaderAuthState({
     session: null,
     localProfile: {
-      name: 'François',
-      email: 'francois@example.com',
+      name: 'Bergeretforestier',
+      email: 'bergeretforestier.francois@gmail.com',
       isGuest: false
     },
     isAuthLoading: false
   });
 
-  assert.equal(result.status, 'authenticated');
-  assert.equal(result.isAuthenticated, true);
-  assert.equal(result.displayName, 'François');
-  assert.equal(result.buttonDisplayLabel, '👤 François');
-  assert.equal(result.authSource, 'local_profile');
+  assert.equal(result.status, 'signed-out');
+  assert.equal(result.isAuthenticated, false);
+  assert.equal(result.displayName, 'Log In');
+  assert.equal(result.buttonDisplayLabel, 'Log In');
+  assert.equal(result.authSource, 'signed_out');
 });
 
 test('Task 1: renders neutral loading state while isAuthLoading is true and only shows Sign In when confirmed logged out', () => {
@@ -327,36 +327,44 @@ test('Zero Deletion Policy & Task 1-3 wiring in index.html', () => {
   assert.match(css, /#header-brand-title[\s\S]*word-break:\s*normal/);
 });
 
-test('Header first-name rule & stale isGuest recovery on hydrated real account', () => {
-  // Multi-word full name resolves cleanly to first name only
+test('Header display name priority: custom displayName -> Google metadata -> Account (never email prefix)', () => {
+  // Multi-word Google full_name resolves cleanly to first word only
   const multiWord = resolveHeaderAuthState({
-    session: null,
-    localProfile: {
-      name: 'François Bergeret',
-      email: 'bergeretforestier.francois@gmail.com',
-      isGuest: false
+    session: {
+      user: {
+        id: 'u-1',
+        email: 'bergeretforestier.francois@gmail.com',
+        user_metadata: { full_name: 'François Bergeret' }
+      }
     },
+    localProfile: null,
     isAuthLoading: false
   });
   assert.equal(multiWord.status, 'authenticated');
   assert.equal(multiWord.displayName, 'François');
   assert.equal(multiWord.buttonDisplayLabel, '👤 François');
 
-  // Stale isGuest: true on a real named cloud account must still show first name (not "Sign In")
-  const staleGuestFlagOnRealAccount = resolveHeaderAuthState({
-    session: null,
+  // Active session with no metadata and no custom displayName falls back to "Account" (never "Bergeretforestier")
+  const fallbackAccount = resolveHeaderAuthState({
+    session: {
+      user: {
+        id: 'u-1',
+        email: 'bergeretforestier.francois@gmail.com',
+        user_metadata: {}
+      }
+    },
     localProfile: {
-      name: 'François',
+      name: 'Bergeretforestier',
       email: 'bergeretforestier.francois@gmail.com',
-      isGuest: true
+      isGuest: false
     },
     isAuthLoading: false
   });
-  assert.equal(staleGuestFlagOnRealAccount.status, 'authenticated');
-  assert.equal(staleGuestFlagOnRealAccount.displayName, 'François');
-  assert.equal(staleGuestFlagOnRealAccount.buttonDisplayLabel, '👤 François');
+  assert.equal(fallbackAccount.status, 'authenticated');
+  assert.equal(fallbackAccount.displayName, 'Account');
+  assert.equal(fallbackAccount.buttonDisplayLabel, '👤 Account');
 
-  // True guest_local profile remains signed-out -> "Sign In"
+  // True guest_local profile with no session remains signed-out -> "Log In"
   const explicitGuestLocal = resolveHeaderAuthState({
     session: null,
     localProfile: {

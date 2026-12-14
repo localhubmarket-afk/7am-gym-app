@@ -1,5 +1,5 @@
 import { isPlaceholderIdentityEmail } from './cloudDatabaseSync';
-import { resolveDisplayUsername } from './wizardValidation';
+import { resolveAuthenticatedDisplayName } from './loginGateAndAuthFlow';
 import { STARTUP_AUTH_TIMEOUT_MS, resolvePromiseWithHardTimeout } from './startupBootResilience';
 
 export interface SupabaseAuthUserLike {
@@ -26,6 +26,7 @@ export interface SupabaseSessionLike {
 }
 
 export interface LocalUserProfileLike {
+  displayName?: string | null;
   name?: string | null;
   email?: string | null;
   avatarUrl?: string | null;
@@ -157,52 +158,26 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
   const isPlaceholderSession = isPlaceholderIdentityEmail(rawSessionEmail);
   const sessionEmail = isPlaceholderSession ? '' : rawSessionEmail;
   const sessionId = isPlaceholderSession ? '' : String(sessionUser?.id || '').trim();
-  const sessionMetaName = isPlaceholderSession
-    ? ''
-    : String(
-        meta?.given_name || meta?.name || meta?.full_name || meta?.display_name || ''
-      ).trim();
   const sessionAvatarUrl = isPlaceholderSession
     ? null
     : sanitizeAvatarUrl(meta?.avatar_url || meta?.picture);
-  const sessionProvider = isPlaceholderSession
-    ? null
-    : String(sessionUser?.app_metadata?.provider || '').trim() || null;
 
-  const rawLocalName = String(localProfile?.name || '').trim();
   const rawLocalEmail = String(localProfile?.email || '').trim().toLowerCase();
-  const rawLocalProvider = String(localProfile?.authProvider || '').trim();
-  const hasRealRawLocalName = Boolean(
-    rawLocalName && !GENERIC_PLACEHOLDER_NAMES.has(rawLocalName.toLowerCase())
-  );
-  // Treat as guest only when explicitly flagged as guest AND lacking a real named account
-  // (prevents a stale `isGuest: true` flag from hiding a real hydrated account).
-  // Legacy placeholder/demo identities are never a real account.
   const isPlaceholderLocalIdentity = isPlaceholderIdentityEmail(rawLocalEmail);
   const isLocalGuest = Boolean(
     isPlaceholderLocalIdentity ||
-    localProfile?.explicitLoggedOut ||
-      (localProfile?.isGuest &&
-        (!rawLocalEmail || !hasRealRawLocalName || rawLocalProvider === 'guest_local'))
+      localProfile?.explicitLoggedOut ||
+      localProfile?.isGuest ||
+      String(localProfile?.authProvider || '').trim() === 'guest_local'
   );
   const localEmail = isLocalGuest ? '' : rawLocalEmail;
-  const localName = isLocalGuest ? '' : rawLocalName;
-  const localUserId = isLocalGuest ? '' : String(localProfile?.supabaseUserId || '').trim();
   const localAvatarUrl = isLocalGuest ? null : sanitizeAvatarUrl(localProfile?.avatarUrl);
-  const localProvider = isLocalGuest ? null : rawLocalProvider || null;
 
+  // Strict Active Session Requirement:
+  // Only an active authenticated session marks the header as authenticated.
+  // While unauthenticated or in Guest Mode, never display a cached local name or email prefix.
   const hasLiveSupabaseSession = Boolean(sessionUser && (sessionId || sessionEmail));
-  const hasRealSessionMetaName = Boolean(
-    sessionMetaName && !GENERIC_PLACEHOLDER_NAMES.has(sessionMetaName.toLowerCase())
-  );
-  const hasRealLocalName = Boolean(
-    localName && !GENERIC_PLACEHOLDER_NAMES.has(localName.toLowerCase())
-  );
-  const hasHydratedLocalProfile = Boolean(
-    !isLocalGuest && (localEmail || localUserId || hasRealLocalName)
-  );
-
-  const isAuthenticated = hasLiveSupabaseSession || hasHydratedLocalProfile;
+  const isAuthenticated = hasLiveSupabaseSession;
   const isSameAccountAsSession = Boolean(
     !sessionEmail || !localEmail || sessionEmail === localEmail
   );
@@ -224,9 +199,7 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
       };
     }
 
-    const signedOutText =
-      options.signedOutLabel ||
-      'Log In';
+    const signedOutText = options.signedOutLabel || 'Log In';
     const signedOutAria =
       signedOutText === 'Log In' ? 'Log in to your account' : 'Sign in to your account';
 
@@ -245,32 +218,19 @@ export function resolveHeaderAuthState(options: ResolveHeaderAuthOptions = {}): 
     };
   }
 
-  const mergedEmail = sessionEmail || localEmail || null;
-  const mergedUserId = sessionId || localUserId || null;
-  const mergedName =
-    (hasRealSessionMetaName ? sessionMetaName : '') ||
-    (isSameAccountAsSession && hasRealLocalName ? localName : '') ||
-    sessionMetaName ||
-    (isSameAccountAsSession ? localName : '');
-  const mergedAvatarUrl = sessionAvatarUrl || (isSameAccountAsSession ? localAvatarUrl : null) || null;
-  const mergedProvider = sessionProvider || localProvider;
+  const mergedEmail = sessionEmail || null;
+  const mergedUserId = sessionId || null;
+  const mergedAvatarUrl =
+    sessionAvatarUrl || (isSameAccountAsSession ? localAvatarUrl : null) || null;
 
-  let resolvedName = resolveDisplayUsername({
-    name: mergedName,
-    email: mergedEmail,
-    authProvider: mergedProvider
+  const resolvedName = resolveAuthenticatedDisplayName({
+    profile:
+      isSameAccountAsSession && localProfile && !isLocalGuest ? localProfile : null,
+    user: sessionUser
   });
 
-  if (!resolvedName || resolvedName === 'Sign In') {
-    resolvedName = mergedEmail ? 'Member' : 'Account';
-  } else {
-    resolvedName = extractFirstName(resolvedName) || resolvedName;
-  }
-
   const avatarInitial = extractAvatarInitial(resolvedName, mergedEmail);
-  const authSource: HeaderAuthState['authSource'] = hasLiveSupabaseSession
-    ? 'supabase_session'
-    : 'local_profile';
+  const authSource: HeaderAuthState['authSource'] = 'supabase_session';
 
   return {
     status: 'authenticated',
@@ -490,7 +450,11 @@ export function syncDomHeaderAuthButton(
   }
 
   if (closeLoginBtnEl) {
-    closeLoginBtnEl.classList.remove('hidden');
+    if (isAuthed) {
+      closeLoginBtnEl.classList.remove('hidden');
+    } else {
+      closeLoginBtnEl.classList.add('hidden');
+    }
   }
 
   return Boolean(btnEl || labelEl);

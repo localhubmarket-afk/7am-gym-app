@@ -273,6 +273,7 @@ import {
   startOfflineFirstBackgroundSync
 } from './utils/offlineFirstSync';
 import {
+  ensureSupabaseClientAsync,
   getSupabaseClient,
   isSupabaseRealtimeConfigured,
   resolveGymStateRecordId
@@ -635,6 +636,30 @@ import {
   isWorkspaceAuthenticated,
   syncLoggedOutGuestModalAndHeaderDom
 } from './utils/logoutFlow';
+import {
+  AUTHENTICATED_DISPLAY_NAME_FALLBACK,
+  AUTH_EMAIL_DIVIDER_LABEL,
+  CONTINUE_AS_GUEST_BUTTON_LABEL,
+  CONTINUE_WITH_GOOGLE_LABEL,
+  GUEST_ACCEPTED_STORAGE_KEY,
+  GUEST_MODE_BANNER_LABEL,
+  GUEST_MODE_LOGIN_TO_SYNC_LABEL,
+  MAGIC_LINK_SECONDARY_LABEL,
+  PLEASE_LOG_IN_HEADING,
+  PLEASE_LOG_IN_SUBTITLE,
+  UNAUTHENTICATED_HEADER_LABEL,
+  acceptGuestMode,
+  applyCustomDisplayNameUpdate,
+  clearGuestModeAcceptance,
+  evaluateLoginGateState,
+  hasAcceptedGuestMode,
+  isOAuthRedirectCallbackUrl,
+  reconcileGuestAndCloudStateByUpdatedAt,
+  resolveAuthenticatedDisplayName,
+  stripStaleStateUrlHash,
+  syncFullScreenLoginGateDom,
+  triggerRealGoogleOAuth
+} from './utils/loginGateAndAuthFlow';
 import {
   STARTUP_AUTH_TIMEOUT_MS,
   STARTUP_SYNC_TIMEOUT_MS,
@@ -1716,6 +1741,8 @@ declare global {
     shouldMuteSensoryOutput?: typeof shouldMuteSensoryOutput;
     triggerSafeHapticFeedback?: typeof triggerSafeHapticFeedback;
     getSupabaseClient?: typeof getSupabaseClient;
+    ensureSupabaseClientAsync?: typeof ensureSupabaseClientAsync;
+    supabaseClient?: ReturnType<typeof getSupabaseClient>;
     isSupabaseRealtimeConfigured?: typeof isSupabaseRealtimeConfigured;
     resolveGymStateRecordId?: typeof resolveGymStateRecordId;
     isPlaceholderIdentityEmail?: typeof isPlaceholderIdentityEmail;
@@ -2072,6 +2099,28 @@ declare global {
     buildCleanLoggedOutGuestState?: typeof buildCleanLoggedOutGuestState;
     executeLogoutSessionTermination?: typeof executeLogoutSessionTermination;
     syncLoggedOutGuestModalAndHeaderDom?: typeof syncLoggedOutGuestModalAndHeaderDom;
+    GUEST_ACCEPTED_STORAGE_KEY?: typeof GUEST_ACCEPTED_STORAGE_KEY;
+    PLEASE_LOG_IN_HEADING?: typeof PLEASE_LOG_IN_HEADING;
+    PLEASE_LOG_IN_SUBTITLE?: typeof PLEASE_LOG_IN_SUBTITLE;
+    CONTINUE_WITH_GOOGLE_LABEL?: typeof CONTINUE_WITH_GOOGLE_LABEL;
+    AUTH_EMAIL_DIVIDER_LABEL?: typeof AUTH_EMAIL_DIVIDER_LABEL;
+    MAGIC_LINK_SECONDARY_LABEL?: typeof MAGIC_LINK_SECONDARY_LABEL;
+    CONTINUE_AS_GUEST_BUTTON_LABEL?: typeof CONTINUE_AS_GUEST_BUTTON_LABEL;
+    GUEST_MODE_BANNER_LABEL?: typeof GUEST_MODE_BANNER_LABEL;
+    GUEST_MODE_LOGIN_TO_SYNC_LABEL?: typeof GUEST_MODE_LOGIN_TO_SYNC_LABEL;
+    AUTHENTICATED_DISPLAY_NAME_FALLBACK?: typeof AUTHENTICATED_DISPLAY_NAME_FALLBACK;
+    UNAUTHENTICATED_HEADER_LABEL?: typeof UNAUTHENTICATED_HEADER_LABEL;
+    resolveAuthenticatedDisplayName?: typeof resolveAuthenticatedDisplayName;
+    applyCustomDisplayNameUpdate?: typeof applyCustomDisplayNameUpdate;
+    hasAcceptedGuestMode?: typeof hasAcceptedGuestMode;
+    acceptGuestMode?: typeof acceptGuestMode;
+    clearGuestModeAcceptance?: typeof clearGuestModeAcceptance;
+    isOAuthRedirectCallbackUrl?: typeof isOAuthRedirectCallbackUrl;
+    stripStaleStateUrlHash?: typeof stripStaleStateUrlHash;
+    evaluateLoginGateState?: typeof evaluateLoginGateState;
+    syncFullScreenLoginGateDom?: typeof syncFullScreenLoginGateDom;
+    triggerRealGoogleOAuth?: typeof triggerRealGoogleOAuth;
+    reconcileGuestAndCloudStateByUpdatedAt?: typeof reconcileGuestAndCloudStateByUpdatedAt;
     STARTUP_AUTH_TIMEOUT_MS?: typeof STARTUP_AUTH_TIMEOUT_MS;
     STARTUP_SYNC_TIMEOUT_MS?: typeof STARTUP_SYNC_TIMEOUT_MS;
     SUPABASE_LOCK_TIMEOUT_MS?: typeof SUPABASE_LOCK_TIMEOUT_MS;
@@ -2242,6 +2291,13 @@ if (typeof window !== 'undefined') {
   window.shouldMuteSensoryOutput = shouldMuteSensoryOutput;
   window.triggerSafeHapticFeedback = triggerSafeHapticFeedback;
   window.getSupabaseClient = getSupabaseClient;
+  window.ensureSupabaseClientAsync = ensureSupabaseClientAsync;
+  if (!Object.getOwnPropertyDescriptor(window, 'supabaseClient')) {
+    Object.defineProperty(window, 'supabaseClient', {
+      configurable: true,
+      get: () => getSupabaseClient()
+    });
+  }
   window.isSupabaseRealtimeConfigured = isSupabaseRealtimeConfigured;
   window.resolveGymStateRecordId = resolveGymStateRecordId;
   window.isPlaceholderIdentityEmail = isPlaceholderIdentityEmail;
@@ -2672,6 +2728,28 @@ if (typeof window !== 'undefined') {
   window.buildCleanLoggedOutGuestState = buildCleanLoggedOutGuestState;
   window.executeLogoutSessionTermination = executeLogoutSessionTermination;
   window.syncLoggedOutGuestModalAndHeaderDom = syncLoggedOutGuestModalAndHeaderDom;
+  window.GUEST_ACCEPTED_STORAGE_KEY = GUEST_ACCEPTED_STORAGE_KEY;
+  window.PLEASE_LOG_IN_HEADING = PLEASE_LOG_IN_HEADING;
+  window.PLEASE_LOG_IN_SUBTITLE = PLEASE_LOG_IN_SUBTITLE;
+  window.CONTINUE_WITH_GOOGLE_LABEL = CONTINUE_WITH_GOOGLE_LABEL;
+  window.AUTH_EMAIL_DIVIDER_LABEL = AUTH_EMAIL_DIVIDER_LABEL;
+  window.MAGIC_LINK_SECONDARY_LABEL = MAGIC_LINK_SECONDARY_LABEL;
+  window.CONTINUE_AS_GUEST_BUTTON_LABEL = CONTINUE_AS_GUEST_BUTTON_LABEL;
+  window.GUEST_MODE_BANNER_LABEL = GUEST_MODE_BANNER_LABEL;
+  window.GUEST_MODE_LOGIN_TO_SYNC_LABEL = GUEST_MODE_LOGIN_TO_SYNC_LABEL;
+  window.AUTHENTICATED_DISPLAY_NAME_FALLBACK = AUTHENTICATED_DISPLAY_NAME_FALLBACK;
+  window.UNAUTHENTICATED_HEADER_LABEL = UNAUTHENTICATED_HEADER_LABEL;
+  window.resolveAuthenticatedDisplayName = resolveAuthenticatedDisplayName;
+  window.applyCustomDisplayNameUpdate = applyCustomDisplayNameUpdate;
+  window.hasAcceptedGuestMode = hasAcceptedGuestMode;
+  window.acceptGuestMode = acceptGuestMode;
+  window.clearGuestModeAcceptance = clearGuestModeAcceptance;
+  window.isOAuthRedirectCallbackUrl = isOAuthRedirectCallbackUrl;
+  window.stripStaleStateUrlHash = stripStaleStateUrlHash;
+  window.evaluateLoginGateState = evaluateLoginGateState;
+  window.syncFullScreenLoginGateDom = syncFullScreenLoginGateDom;
+  window.triggerRealGoogleOAuth = triggerRealGoogleOAuth;
+  window.reconcileGuestAndCloudStateByUpdatedAt = reconcileGuestAndCloudStateByUpdatedAt;
   window.STARTUP_AUTH_TIMEOUT_MS = STARTUP_AUTH_TIMEOUT_MS;
   window.STARTUP_SYNC_TIMEOUT_MS = STARTUP_SYNC_TIMEOUT_MS;
   window.SUPABASE_LOCK_TIMEOUT_MS = SUPABASE_LOCK_TIMEOUT_MS;

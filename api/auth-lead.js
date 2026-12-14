@@ -1,9 +1,56 @@
 // Vercel Serverless Function: /api/auth-lead
 // 1. POST /api/auth-lead -> Saves user sign-in profile to Supabase `leads_profiles` table
 // 2. GET /api/auth-lead?admin_key=YOUR_ADMIN_SECRET&format=csv -> Backend-only owner export of all leads!
+function extractSafePublicAnonKey(env = process.env) {
+  const serviceKey = String(
+    env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || ''
+  ).trim();
+  const candidate = String(
+    env.VITE_SUPABASE_ANON_KEY ||
+      env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      env.SUPABASE_ANON_KEY ||
+      ''
+  ).trim();
+  if (!candidate || candidate.includes('your_supabase_')) return '';
+  if (serviceKey && candidate === serviceKey) return '';
+  if (/^sb_secret_/i.test(candidate)) return '';
+  const parts = candidate.split('.');
+  if (parts.length === 3) {
+    try {
+      const payload = Buffer.from(parts[1], 'base64url').toString('utf8');
+      if (/"role"\s*:\s*"service_role"/i.test(payload)) return '';
+    } catch (_e) {}
+  }
+  return candidate;
+}
+
 export default async function handler(req, res) {
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+  const supabaseUrl = String(
+    process.env.SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const supabaseKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY;
+
+  if (req.method === 'GET' && req.query && req.query.public_config === '1') {
+    const publicAnonKey = extractSafePublicAnonKey(process.env);
+    const hasPublicCfg = Boolean(
+      supabaseUrl &&
+        !supabaseUrl.includes('your-project-id') &&
+        publicAnonKey
+    );
+    return res.status(200).json({
+      configured: hasPublicCfg,
+      url: hasPublicCfg ? supabaseUrl : '',
+      anonKey: hasPublicCfg ? publicAnonKey : ''
+    });
+  }
 
   if (!supabaseUrl || !supabaseKey) {
     return res.status(200).json({ configured: false, saved: false });
