@@ -36686,9 +36686,10 @@
         if (googleOauthBtn) googleOauthBtn.disabled = true;
         try {
           const sbClient = await resolveLiveSupabaseAuthClientLocal();
-          const redirectTo = (window.location && window.location.origin)
+          const rawOrigin = (window.location && window.location.origin)
             ? window.location.origin
             : PROD_CLOUD_API_ORIGIN;
+          const redirectTo = String(rawOrigin || PROD_CLOUD_API_ORIGIN).split('#')[0];
 
           if (typeof window.triggerRealGoogleOAuth === 'function') {
             const oauthRes = await window.triggerRealGoogleOAuth({
@@ -39968,7 +39969,28 @@
           try {
             const sbClient = await resolveLiveSupabaseAuthClientLocal();
             if (sbClient && sbClient.auth) {
-              if (currentAuthTabMode === 'signup' && typeof sbClient.auth.signUp === 'function') {
+              if (typeof window.triggerSupabaseEmailPasswordAuth === 'function') {
+                const authRes = await window.triggerSupabaseEmailPasswordAuth({
+                  supabaseClient: sbClient,
+                  mode: currentAuthTabMode === 'signup' ? 'signup' : 'login',
+                  email: emailVal,
+                  password: passwordVal
+                });
+                if (!authRes.ok) {
+                  showLeadAuthError(authRes.error || (currentAuthTabMode === 'signup' ? 'Unable to create account.' : 'Incorrect email or password.'));
+                  return;
+                }
+                if (passwordInp) passwordInp.value = '';
+                if (authRes.session) {
+                  await completeAuthenticatedSignInAndSyncLocal(authRes.session, {});
+                  showToast(currentAuthTabMode === 'signup' ? 'Account created and synced.' : 'Signed in and synced.');
+                  return;
+                }
+                if (currentAuthTabMode === 'signup') {
+                  setPasswordlessFeedback(`Confirmation email sent to ${emailVal}. Check your inbox to finish signing in.`, '');
+                  return;
+                }
+              } else if (currentAuthTabMode === 'signup' && typeof sbClient.auth.signUp === 'function') {
                 const { data, error } = await sbClient.auth.signUp({
                   email: emailVal,
                   password: passwordVal

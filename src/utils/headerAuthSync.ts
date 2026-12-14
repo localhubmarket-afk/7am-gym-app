@@ -273,7 +273,7 @@ export function subscribeGlobalHeaderAuthState(
   const { supabaseClient, getLocalProfile, onAuthStateChange } = options;
   let disposed = false;
   let latestSession: SupabaseSessionLike | null = null;
-  let hasResolvedInitialSession = !supabaseClient?.auth?.getSession;
+  let hasResolvedInitialSession = typeof supabaseClient?.auth?.getSession !== 'function';
 
   const readLocalProfile = (): LocalUserProfileLike | null => {
     try {
@@ -308,14 +308,17 @@ export function subscribeGlobalHeaderAuthState(
       const nextSession = event === 'SIGNED_OUT' ? null : (session ?? null);
       emitState(event, nextSession);
     });
-    const unsub = subResult?.data?.subscription?.unsubscribe;
-    if (typeof unsub === 'function') {
-      subscriptionUnsubscribe = () => unsub.call(subResult?.data?.subscription);
+    const subscription = subResult?.data?.subscription;
+    if (subscription && typeof subscription.unsubscribe === 'function') {
+      subscriptionUnsubscribe = () => {
+        subscription.unsubscribe?.();
+      };
     }
   }
 
   const refreshSession = async (): Promise<HeaderAuthState> => {
-    if (!supabaseClient?.auth || typeof supabaseClient.auth.getSession !== 'function') {
+    const auth = supabaseClient?.auth;
+    if (!auth || typeof auth.getSession !== 'function') {
       hasResolvedInitialSession = true;
       return emitState('LOCAL_PROFILE_SYNC', null);
     }
@@ -327,7 +330,7 @@ export function subscribeGlobalHeaderAuthState(
     let resolvedEvent: HeaderAuthChangeEvent = 'LOCAL_PROFILE_SYNC';
     try {
       const outcome = await resolvePromiseWithHardTimeout(
-        () => supabaseClient.auth!.getSession!(),
+        () => auth.getSession!(),
         timeoutMs,
         null,
         'Supabase auth.getSession()'

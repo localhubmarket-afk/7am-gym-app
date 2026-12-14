@@ -163,9 +163,12 @@ export const AccountLoginModal: React.FC<AccountLoginModalProps> = ({
     try {
       const redirectOrigin =
         typeof window !== 'undefined' && window.location?.origin
-          ? window.location.origin
+          ? String(window.location.origin).split('#')[0]
           : undefined;
-      if (effectiveSupabaseClient?.auth?.signInWithOAuth) {
+      if (
+        effectiveSupabaseClient?.auth &&
+        typeof effectiveSupabaseClient.auth.signInWithOAuth === 'function'
+      ) {
         const res = await triggerRealGoogleOAuth({
           supabaseClient: effectiveSupabaseClient,
           redirectTo: redirectOrigin

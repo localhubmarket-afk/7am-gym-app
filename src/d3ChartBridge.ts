@@ -656,9 +656,11 @@ import {
   isOAuthRedirectCallbackUrl,
   reconcileGuestAndCloudStateByUpdatedAt,
   resolveAuthenticatedDisplayName,
+  sanitizeOAuthRedirectUrl,
   stripStaleStateUrlHash,
   syncFullScreenLoginGateDom,
-  triggerRealGoogleOAuth
+  triggerRealGoogleOAuth,
+  triggerSupabaseEmailPasswordAuth
 } from './utils/loginGateAndAuthFlow';
 import {
   STARTUP_AUTH_TIMEOUT_MS,
@@ -2116,10 +2118,12 @@ declare global {
     acceptGuestMode?: typeof acceptGuestMode;
     clearGuestModeAcceptance?: typeof clearGuestModeAcceptance;
     isOAuthRedirectCallbackUrl?: typeof isOAuthRedirectCallbackUrl;
+    sanitizeOAuthRedirectUrl?: typeof sanitizeOAuthRedirectUrl;
     stripStaleStateUrlHash?: typeof stripStaleStateUrlHash;
     evaluateLoginGateState?: typeof evaluateLoginGateState;
     syncFullScreenLoginGateDom?: typeof syncFullScreenLoginGateDom;
     triggerRealGoogleOAuth?: typeof triggerRealGoogleOAuth;
+    triggerSupabaseEmailPasswordAuth?: typeof triggerSupabaseEmailPasswordAuth;
     reconcileGuestAndCloudStateByUpdatedAt?: typeof reconcileGuestAndCloudStateByUpdatedAt;
     STARTUP_AUTH_TIMEOUT_MS?: typeof STARTUP_AUTH_TIMEOUT_MS;
     STARTUP_SYNC_TIMEOUT_MS?: typeof STARTUP_SYNC_TIMEOUT_MS;
@@ -2745,10 +2749,12 @@ if (typeof window !== 'undefined') {
   window.acceptGuestMode = acceptGuestMode;
   window.clearGuestModeAcceptance = clearGuestModeAcceptance;
   window.isOAuthRedirectCallbackUrl = isOAuthRedirectCallbackUrl;
+  window.sanitizeOAuthRedirectUrl = sanitizeOAuthRedirectUrl;
   window.stripStaleStateUrlHash = stripStaleStateUrlHash;
   window.evaluateLoginGateState = evaluateLoginGateState;
   window.syncFullScreenLoginGateDom = syncFullScreenLoginGateDom;
   window.triggerRealGoogleOAuth = triggerRealGoogleOAuth;
+  window.triggerSupabaseEmailPasswordAuth = triggerSupabaseEmailPasswordAuth;
   window.reconcileGuestAndCloudStateByUpdatedAt = reconcileGuestAndCloudStateByUpdatedAt;
   window.STARTUP_AUTH_TIMEOUT_MS = STARTUP_AUTH_TIMEOUT_MS;
   window.STARTUP_SYNC_TIMEOUT_MS = STARTUP_SYNC_TIMEOUT_MS;

@@ -540,6 +540,20 @@ export interface SupabaseGoogleOAuthClientLike {
       data?: { url?: string | null; provider?: string } | null;
       error?: { message?: string } | null;
     }>;
+    signInWithPassword?: (params: {
+      email: string;
+      password: string;
+    }) => Promise<{
+      data?: { session?: any; user?: any } | null;
+      error?: { message?: string } | null;
+    }>;
+    signUp?: (params: {
+      email: string;
+      password: string;
+    }) => Promise<{
+      data?: { session?: any; user?: any } | null;
+      error?: { message?: string } | null;
+    }>;
   } | null;
 }
 
@@ -551,21 +565,30 @@ export interface GoogleOAuthTriggerResult {
 }
 
 /**
- * Triggers real Supabase Google OAuth (`supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })`)
- * with zero fake local email-prompt fallbacks.
+ * Sanitizes an OAuth redirect URL so it never contains a `#state=...` or other hash fragment.
+ */
+export function sanitizeOAuthRedirectUrl(rawRedirectTo?: string | null): string {
+  const fallback =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://7am-gym-app.vercel.app';
+  const candidate = String(rawRedirectTo || fallback).trim();
+  const withoutHash = candidate.split('#')[0]?.trim() || fallback;
+  return withoutHash;
+}
+
+/**
+ * Triggers real Supabase Google OAuth (`await auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })`)
+ * directly on `supabaseClient.auth` so `GoTrueClient` `this` binding (`this._handleProviderSignIn`) is always preserved.
  */
 export async function triggerRealGoogleOAuth(options: {
   supabaseClient?: SupabaseGoogleOAuthClientLike | null;
   redirectTo?: string;
 }): Promise<GoogleOAuthTriggerResult> {
-  const redirectTo =
-    options.redirectTo ||
-    (typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'https://7am-gym-app.vercel.app');
+  const redirectTo = sanitizeOAuthRedirectUrl(options.redirectTo);
 
-  const signInFn = options.supabaseClient?.auth?.signInWithOAuth;
-  if (typeof signInFn !== 'function') {
+  const auth = options.supabaseClient?.auth;
+  if (!auth || typeof auth.signInWithOAuth !== 'function') {
     return {
       ok: false,
       provider: 'google',
@@ -576,7 +599,8 @@ export async function triggerRealGoogleOAuth(options: {
   }
 
   try {
-    const result = await signInFn({
+    // CRITICAL: Invoke directly on `auth` (`auth.signInWithOAuth(...)`) — never detach into a local variable!
+    const result = await auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo }
     });
@@ -607,6 +631,91 @@ export async function triggerRealGoogleOAuth(options: {
           : 'Unable to start Google Sign-In. Please try again.'
     };
   }
+}
+
+export interface EmailPasswordAuthTriggerResult {
+  ok: boolean;
+  mode: 'login' | 'signup';
+  session: any | null;
+  user: any | null;
+  error: string | null;
+}
+
+/**
+ * Invokes `auth.signInWithPassword(...)` or `auth.signUp(...)` directly on `supabaseClient.auth`
+ * so `GoTrueClient` `this` binding is strictly preserved.
+ */
+export async function triggerSupabaseEmailPasswordAuth(options: {
+  supabaseClient?: SupabaseGoogleOAuthClientLike | null;
+  mode: 'login' | 'signup';
+  email: string;
+  password: string;
+}): Promise<EmailPasswordAuthTriggerResult> {
+  const auth = options.supabaseClient?.auth;
+  const cleanEmail = String(options.email || '').trim().toLowerCase();
+  const mode = options.mode === 'signup' ? 'signup' : 'login';
+
+  if (mode === 'signup') {
+    if (!auth || typeof auth.signUp !== 'function') {
+      return {
+        ok: false,
+        mode,
+        session: null,
+        user: null,
+        error: 'Sign Up is unavailable because Supabase Auth is not configured.'
+      };
+    }
+    const res = await auth.signUp({
+      email: cleanEmail,
+      password: options.password
+    });
+    if (res?.error) {
+      return {
+        ok: false,
+        mode,
+        session: null,
+        user: null,
+        error: String(res.error.message || 'Unable to create account.')
+      };
+    }
+    return {
+      ok: true,
+      mode,
+      session: res?.data?.session ?? null,
+      user: res?.data?.user ?? null,
+      error: null
+    };
+  }
+
+  if (!auth || typeof auth.signInWithPassword !== 'function') {
+    return {
+      ok: false,
+      mode,
+      session: null,
+      user: null,
+      error: 'Sign In is unavailable because Supabase Auth is not configured.'
+    };
+  }
+  const res = await auth.signInWithPassword({
+    email: cleanEmail,
+    password: options.password
+  });
+  if (res?.error) {
+    return {
+      ok: false,
+      mode,
+      session: null,
+      user: null,
+      error: String(res.error.message || 'Incorrect email or password.')
+    };
+  }
+  return {
+    ok: true,
+    mode,
+    session: res?.data?.session ?? null,
+    user: res?.data?.user ?? null,
+    error: null
+  };
 }
 
 function hasAnyTrackedUserActivity(stateObj?: Record<string, any> | null): boolean {

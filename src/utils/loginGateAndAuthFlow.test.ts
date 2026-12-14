@@ -21,12 +21,18 @@ import {
   isOAuthRedirectCallbackUrl,
   reconcileGuestAndCloudStateByUpdatedAt,
   resolveAuthenticatedDisplayName,
+  sanitizeOAuthRedirectUrl,
   stripStaleStateUrlHash,
   syncFullScreenLoginGateDom,
-  triggerRealGoogleOAuth
+  triggerRealGoogleOAuth,
+  triggerSupabaseEmailPasswordAuth
 } from './loginGateAndAuthFlow';
-import { resolveHeaderAuthState } from './headerAuthSync';
+import {
+  resolveHeaderAuthState,
+  subscribeGlobalHeaderAuthState
+} from './headerAuthSync';
 import { executeLogoutSessionTermination } from './logoutFlow';
+import { sendSupabaseMagicLink, verifySupabaseMagicLinkOtp } from './passwordlessAuth';
 
 const ROOT_DIR = process.cwd();
 const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
@@ -526,4 +532,218 @@ test('(f) #state= URL hashes are stripped via history.replaceState, preserve OAu
   assert.equal(guestNewer.reconciledState.workoutLogs.w3_0_mon_bench_1.weight, '155');
   assert.equal(guestNewer.reconciledState.workoutLogs.w3_1_tue_squat_1.weight, '205');
   assert.equal(guestNewer.reconciledState.userProfile.displayName, 'François');
+});
+
+test('(g) Strict GoTrueClient ES6 class `this`-binding regression: Google OAuth, email/password, magic link, session check, and logout preserve `this._handleProviderSignIn`', async () => {
+  class StrictGoTrueSubscriptionMock {
+    public unsubscribedCount = 0;
+
+    private _assertSubscriptionThis() {
+      if (!(this instanceof StrictGoTrueSubscriptionMock)) {
+        throw new TypeError('Detached subscription.unsubscribe call lost `this`');
+      }
+    }
+
+    unsubscribe() {
+      this._assertSubscriptionThis();
+      this.unsubscribedCount += 1;
+    }
+  }
+
+  class StrictGoTrueClientMock {
+    public calls: Array<{ method: string; args: any }> = [];
+    public subscription = new StrictGoTrueSubscriptionMock();
+
+    // Mirrors @supabase/auth-js GoTrueClient.prototype._handleProviderSignIn
+    _handleProviderSignIn(provider: string, options?: { redirectTo?: string }) {
+      if (!(this instanceof StrictGoTrueClientMock)) {
+        throw new TypeError("Invalid `this` receiver on '_handleProviderSignIn'");
+      }
+      this.calls.push({ method: 'signInWithOAuth', args: { provider, options } });
+      return {
+        data: {
+          provider,
+          url: `https://example.supabase.co/auth/v1/authorize?provider=${provider}`
+        },
+        error: null
+      };
+    }
+
+    private _assertBoundThis(methodName: string) {
+      if (!this || !(this instanceof StrictGoTrueClientMock)) {
+        throw new TypeError(
+          `Detached GoTrueClient.${methodName} call: \`this\` is undefined`
+        );
+      }
+    }
+
+    async signInWithOAuth(params: { provider: 'google'; options?: { redirectTo?: string } }) {
+      // Exact pattern inside @supabase/auth-js that threw when invoked detached!
+      return this._handleProviderSignIn(params.provider, params.options);
+    }
+
+    async signInWithPassword(params: { email: string; password: string }) {
+      this._assertBoundThis('signInWithPassword');
+      this.calls.push({ method: 'signInWithPassword', args: params });
+      return {
+        data: {
+          session: {
+            access_token: 'jwt-pw',
+            user: { id: 'u-pw', email: params.email, user_metadata: { given_name: 'François' } }
+          },
+          user: { id: 'u-pw', email: params.email }
+        },
+        error: null
+      };
+    }
+
+    async signUp(params: { email: string; password: string }) {
+      this._assertBoundThis('signUp');
+      this.calls.push({ method: 'signUp', args: params });
+      return {
+        data: {
+          session: {
+            access_token: 'jwt-signup',
+            user: { id: 'u-signup', email: params.email, user_metadata: {} }
+          },
+          user: { id: 'u-signup', email: params.email }
+        },
+        error: null
+      };
+    }
+
+    async signInWithOtp(params: { email: string; options?: Record<string, any> }) {
+      this._assertBoundThis('signInWithOtp');
+      this.calls.push({ method: 'signInWithOtp', args: params });
+      return { data: {}, error: null };
+    }
+
+    async verifyOtp(params: { email: string; token: string; type: 'email' | 'magiclink' }) {
+      this._assertBoundThis('verifyOtp');
+      this.calls.push({ method: 'verifyOtp', args: params });
+      return {
+        data: {
+          user: { id: 'u-otp', email: params.email, user_metadata: { display_name: 'François' } }
+        },
+        error: null
+      };
+    }
+
+    async getSession() {
+      this._assertBoundThis('getSession');
+      this.calls.push({ method: 'getSession', args: null });
+      return { data: { session: null }, error: null };
+    }
+
+    onAuthStateChange(_cb: (event: string, session: any) => void) {
+      this._assertBoundThis('onAuthStateChange');
+      this.calls.push({ method: 'onAuthStateChange', args: null });
+      return { data: { subscription: this.subscription } };
+    }
+
+    async signOut(options?: { scope?: 'global' | 'local' | 'others' }) {
+      this._assertBoundThis('signOut');
+      this.calls.push({ method: 'signOut', args: options ?? null });
+      return { error: null };
+    }
+  }
+
+  const strictAuth = new StrictGoTrueClientMock();
+  const strictSupabaseClient = { auth: strictAuth };
+
+  // Sanity check: calling `signInWithOAuth` detached genuinely throws `_handleProviderSignIn` TypeError
+  const detachedSignIn = strictSupabaseClient.auth.signInWithOAuth;
+  await assert.rejects(
+    async () => detachedSignIn({ provider: 'google', options: { redirectTo: 'https://7am-gym-app.vercel.app' } }),
+    (err: unknown) =>
+      err instanceof TypeError && /_handleProviderSignIn/.test(err.message)
+  );
+
+  // 1. Google OAuth preserves `this` AND strips any `#state=...` hash from `redirectTo`
+  assert.equal(
+    sanitizeOAuthRedirectUrl('https://7am-gym-app.vercel.app/#state=eyJ3ZWVrIjoxfQ=='),
+    'https://7am-gym-app.vercel.app/'
+  );
+  const googleRes = await triggerRealGoogleOAuth({
+    supabaseClient: strictSupabaseClient,
+    redirectTo: 'https://7am-gym-app.vercel.app#state=stale_snapshot'
+  });
+  assert.equal(googleRes.ok, true);
+  assert.equal(googleRes.error, null);
+  assert.equal(googleRes.redirectTo, 'https://7am-gym-app.vercel.app');
+  assert.doesNotMatch(googleRes.redirectTo, /#state=/);
+
+  // 2. Email/password Log In and Sign Up preserve `this`
+  const loginRes = await triggerSupabaseEmailPasswordAuth({
+    supabaseClient: strictSupabaseClient,
+    mode: 'login',
+    email: 'bergeretforestier.francois@gmail.com',
+    password: 'securePassword123'
+  });
+  assert.equal(loginRes.ok, true);
+  assert.equal(loginRes.error, null);
+  assert.equal(loginRes.session?.access_token, 'jwt-pw');
+
+  const signupRes = await triggerSupabaseEmailPasswordAuth({
+    supabaseClient: strictSupabaseClient,
+    mode: 'signup',
+    email: 'newathlete@example.com',
+    password: 'securePassword123'
+  });
+  assert.equal(signupRes.ok, true);
+  assert.equal(signupRes.session?.access_token, 'jwt-signup');
+
+  // 3. Magic Link send & OTP verify preserve `this`
+  const magicRes = await sendSupabaseMagicLink({
+    email: 'bergeretforestier.francois@gmail.com',
+    redirectTo: 'https://7am-gym-app.vercel.app',
+    currentOrigin: 'https://7am-gym-app.vercel.app',
+    supabaseClient: strictSupabaseClient
+  });
+  assert.equal(magicRes.ok, true);
+
+  const otpRes = await verifySupabaseMagicLinkOtp({
+    email: 'bergeretforestier.francois@gmail.com',
+    token: '123456',
+    supabaseClient: strictSupabaseClient
+  });
+  assert.equal(otpRes.ok, true);
+
+  // 4. Header auth session subscription (`getSession`, `onAuthStateChange`, `subscription.unsubscribe`) preserves `this`
+  const subHandle = subscribeGlobalHeaderAuthState({
+    supabaseClient: strictSupabaseClient,
+    onAuthStateChange: () => {}
+  });
+  await subHandle.refreshSession();
+  subHandle.unsubscribe();
+  assert.equal(strictAuth.subscription.unsubscribedCount, 1);
+
+  // 5. Logout (`signOut`) preserves `this`
+  const storage = createInMemoryStorage();
+  const logoutRes = await executeLogoutSessionTermination({
+    stateObj: { userProfile: { email: 'bergeretforestier.francois@gmail.com' } },
+    localStorageImpl: storage,
+    attemptPreLogoutSync: false,
+    supabaseClient: strictSupabaseClient
+  });
+  assert.equal(logoutRes.loggedOut, true);
+  assert.equal(logoutRes.supabaseSignedOut, true);
+
+  // Confirm all expected auth methods executed directly against the bound instance
+  const calledMethods = strictAuth.calls.map((c) => c.method);
+  for (const expectedMethod of [
+    'signInWithOAuth',
+    'signInWithPassword',
+    'signUp',
+    'signInWithOtp',
+    'verifyOtp',
+    'getSession',
+    'onAuthStateChange',
+    'signOut'
+  ]) {
+    assert.ok(
+      calledMethods.includes(expectedMethod),
+      `Expected bound GoTrueClient.${expectedMethod} call to succeed`
+    );
+  }
 });
