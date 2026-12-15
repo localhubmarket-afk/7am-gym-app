@@ -2,13 +2,13 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="Offline-first 5-Day Workout, Pull-Up Progression, Barbell Calculator, and High-Protein Meal Planner." />
-  <meta name="theme-color" content="#10b981" />
+  <meta name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="BudgetGym" />
+  <meta name="apple-mobile-web-app-title" content="7am Gym" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link id="pwa-icon-192" rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
@@ -49,14 +49,14 @@
     /*
      * Boot self-heal (runs before auth / sync / app init):
      *  1. Validates JSON + sync-URL localStorage keys; removes ONLY the corrupted key (valid workout data is untouched).
-     *  2. Unregisters any legacy `/sw.js` worker, purges obsolete `budget-gym-*` caches (< v14, plus legacy v8/v9),
+     *  2. Unregisters any legacy `/sw.js` worker, purges obsolete `budget-gym-*` caches (< v16, plus legacy v8/v9),
      *     and performs ONE sessionStorage-guarded reload if a legacy worker was controlling the page.
      * `/service-worker.js` (vite-plugin-pwa) is the single authoritative worker.
      */
     (function () {
       'use strict';
-      var MIN_CACHE_VERSION = 14;
-      var RELOAD_FLAG = 'gym_legacy_sw_reload_v14';
+      var MIN_CACHE_VERSION = 16;
+      var RELOAD_FLAG = 'gym_legacy_sw_reload_v16';
       var OBJECT_KEYS = ['bws_vegan_7am_app_v1', 'bws_5day_gym_state_v1', 'budget_gym_active_session_v1', 'budget_gym_persistent_rest_timer_v1'];
       var ARRAY_KEYS = ['sync_outbox', 'budget_gym_offline_sync_queue_v1'];
       var URL_KEYS = ['cloudDbUrl', 'customSyncUrl', 'budget_gym_cloud_db_url', 'budget_gym_custom_sync_url'];
@@ -1513,7 +1513,7 @@
   <a href="#active-day-workout-container" class="skip-to-workout-link">Skip to Today&apos;s Workout</a>
 
   <!-- Sticky Top App Header & Always-Visible Pinned Rest Timer HUD -->
-  <header id="main-sticky-header" role="banner" aria-label="Budget Gym application header and pinned rest timer" class="fixed top-0 left-0 right-0 z-50 bg-slate-950/95 backdrop-blur-md border-b border-slate-800/90 shadow-xl shadow-slate-950/80" style="position: fixed; top: 0; left: 0; right: 0; z-index: 50;">
+  <header id="main-sticky-header" role="banner" aria-label="7am Gym application header and pinned rest timer" class="fixed top-0 left-0 right-0 z-50 bg-slate-950/95 backdrop-blur-md border-b border-slate-800/90 shadow-xl shadow-slate-950/80" style="position: fixed; top: 0; left: 0; right: 0; z-index: 50; padding-top: env(safe-area-inset-top, 0px);">
     <div class="max-w-xl mx-auto px-2 sm:px-3.5 pt-2 pb-1.5 space-y-2">
       <div id="header-brand-row" class="flex flex-wrap items-center justify-between gap-2">
         <div id="header-brand-group" class="flex items-center gap-2 min-w-[132px] flex-1 overflow-hidden">
@@ -1588,7 +1588,7 @@
               </button>
             </div>
           </div>
-          <button id="header-pwa-install-btn" type="button" aria-label="Install Budget Gym app on your device" class="hidden min-h-[44px] min-w-[44px] items-center justify-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-2.5 py-2 rounded-xl text-[0.75rem] font-extrabold transition" title="Install Budget Gym App">
+          <button id="header-pwa-install-btn" type="button" aria-label="Install 7am Gym app on your device" class="hidden min-h-[44px] min-w-[44px] items-center justify-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-2.5 py-2 rounded-xl text-[0.75rem] font-extrabold transition" title="Install 7am Gym App">
             <span aria-hidden="true">+</span>
             <span>Install</span>
           </button>
@@ -1596,7 +1596,7 @@
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
             <span class="hidden sm:inline">Coach </span><span>AI</span>
           </button>
-          <button id="open-watch-modal-btn" type="button" aria-label="Open Smartwatch and live heart rate settings" class="flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/50 text-rose-200 px-2.5 py-2 rounded-xl text-[0.75rem] font-extrabold transition" title="Smartwatch, Live BLE Heart Rate &amp; Health Sync">
+          <button id="open-watch-modal-btn" data-watch-sync-control="true" aria-hidden="true" type="button" aria-label="Open Smartwatch and live heart rate settings" class="hidden items-center justify-center gap-1 min-h-[44px] min-w-[44px] bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/50 text-rose-200 px-2.5 py-2 rounded-xl text-[0.75rem] font-extrabold transition" title="Smartwatch, Live BLE Heart Rate &amp; Health Sync">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><polyline points="12 10 12 12 13.5 13.5"/><path d="m16.51 17.35-.35 3.83a2 2 0 0 1-2 1.82H9.83a2 2 0 0 1-2-1.82l-.35-3.83m.01-10.7.35-3.83A2 2 0 0 1 9.83 1h4.35a2 2 0 0 1 2 1.82l.35 3.83"/></svg>
             <span id="watch-header-live-dot" aria-hidden="true" class="hidden w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping"></span>
             <span id="watch-header-btn-label" class="hidden sm:inline">Watch</span>
@@ -2269,7 +2269,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-extrabold uppercase tracking-wider text-slate-200">Gym Rest Timer</span>
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="timer-open-watch-btn" class="min-h-[44px] text-xs font-extrabold px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-400/40 transition whitespace-nowrap">
+            <button type="button" id="timer-open-watch-btn" data-watch-sync-control="true" aria-hidden="true" class="hidden min-h-[44px] text-xs font-extrabold px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-400/40 transition whitespace-nowrap">
               Watch &amp; HR
             </button>
             <button type="button" id="timer-sound-toggle" class="min-h-[44px] text-xs font-extrabold px-3 py-1.5 rounded-xl bg-slate-800 text-emerald-300 border border-emerald-500/40 transition whitespace-nowrap">
@@ -2915,8 +2915,38 @@
 
   </main>
 
+  <!-- Compact Dismissible iOS Safari Install Banner (Shown ONLY on iOS/iPadOS Safari, not standalone, after login) -->
+  <aside
+    id="ios-safari-install-banner"
+    data-testid="ios-safari-install-banner"
+    role="region"
+    aria-label="Install 7am Gym on iPhone"
+    class="hidden fixed left-3 right-3 z-40 mx-auto max-w-xl rounded-2xl border border-sky-400/60 bg-slate-900/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-md"
+    style="bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));"
+  >
+    <div class="flex items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span aria-hidden="true" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-400/50 bg-sky-500/15 text-sky-300">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+        </span>
+        <p class="text-xs font-bold leading-snug text-slate-100">
+          Install 7am Gym on iPhone: Tap the Share button, then tap Add to Home Screen.
+        </p>
+      </div>
+      <button
+        type="button"
+        id="ios-safari-install-dismiss-btn"
+        data-testid="ios-safari-install-dismiss-btn"
+        aria-label="Dismiss iPhone install instructions"
+        class="min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+      >
+        ✕
+      </button>
+    </div>
+  </aside>
+
   <!-- Fixed Bottom Mobile Navigation Bar (Pure 3-Tab Workout Layout: Gym · Timer · Stats) -->
-  <nav aria-label="Bottom app navigation" class="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-3 py-1.5">
+  <nav aria-label="Bottom app navigation" class="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-3 py-1.5" style="padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));">
     <div class="max-w-xl mx-auto grid grid-cols-3 gap-2.5">
       <button type="button" data-nav="workout" aria-current="page" class="nav-tab-btn min-w-[48px] min-h-[54px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 font-extrabold text-xs transition">
         <span class="leading-none mb-1 flex items-center justify-center"><svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5 17.5 17.5"/><path d="M3 10l7-7"/><path d="M14 21l7-7"/><path d="m2 6 4-4"/><path d="m18 22 4-4"/></svg></span>
@@ -9655,13 +9685,29 @@
       }
     });
 
+    function isIosSafariBrowser() {
+      const ua = navigator.userAgent || '';
+      const isIosDevice =
+        /iPhone|iPad|iPod/i.test(ua) ||
+        (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints || 0) > 1);
+      const isSafari =
+        /Safari/i.test(ua) &&
+        !/CriOS|FxiOS|EdgiOS|OPiOS|FBAN|FBAV|Instagram/i.test(ua);
+      return isIosDevice && isSafari && !window.MSStream;
+    }
+
+    function isStandalonePwaMode() {
+      return (
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        navigator.standalone === true
+      );
+    }
+
     function updateHeaderPwaInstallButtonUI() {
       const btn = document.getElementById('header-pwa-install-btn');
       if (!btn) return;
-      const isStandalone =
-        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-        navigator.standalone === true;
-      const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent || '') && !window.MSStream;
+      const isStandalone = isStandalonePwaMode();
+      const isIos = isIosSafariBrowser();
       if (isStandalone) {
         btn.classList.add('hidden');
         btn.classList.remove('inline-flex');
@@ -11841,7 +11887,36 @@
       };
     }
 
+    // Phase 1 Beta feature flag: hide Watch icon, Connect Watch controls, and Health sync UI while keeping underlying utilities intact for Phase 2
+    const ENABLE_WATCH_SYNC = false;
+    window.ENABLE_WATCH_SYNC = ENABLE_WATCH_SYNC;
+
+    function syncWatchFeatureFlagUI() {
+      const watchControlIds = ['open-watch-modal-btn', 'timer-open-watch-btn'];
+      watchControlIds.forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (ENABLE_WATCH_SYNC) {
+          el.classList.remove('hidden');
+          el.removeAttribute('aria-hidden');
+          if (id === 'open-watch-modal-btn') el.classList.add('flex');
+        } else {
+          el.classList.add('hidden');
+          el.classList.remove('flex');
+          el.setAttribute('aria-hidden', 'true');
+        }
+      });
+      if (!ENABLE_WATCH_SYNC) {
+        ['pinned-hr-row-container', 'timer-view-watch-hud', 'smartwatch-health-modal'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.classList.add('hidden');
+        });
+      }
+    }
+
     function updateWatchAndHeartRateUI() {
+      syncWatchFeatureFlagUI();
+      if (!ENABLE_WATCH_SYNC) return;
       const hasLiveHr = Boolean(state.bleConnected === true && typeof state.liveBpm === 'number' && state.liveBpm > 0);
       const bpm = hasLiveHr ? Math.round(Number(state.liveBpm)) : 0;
       const startBpm = hasLiveHr ? Math.round(Number(state.startRestBpm) || 0) : 0;
@@ -41269,12 +41344,14 @@
       const exportHealthCsvBtn = document.getElementById('watch-modal-export-csv-btn');
 
       function openSmartwatchModal() {
+        if (!ENABLE_WATCH_SYNC) return;
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
           requestAndConnectWatchNotifications(true);
         }
         updateWatchAndHeartRateUI();
         if (watchModal) watchModal.classList.remove('hidden');
       }
+      syncWatchFeatureFlagUI();
 
       if (openWatchBtn) openWatchBtn.addEventListener('click', openSmartwatchModal);
       if (timerOpenWatchBtn) timerOpenWatchBtn.addEventListener('click', openSmartwatchModal);
@@ -43044,6 +43121,20 @@
                 </button>
               </div>
             </div>
+
+            <!-- Account Tab Privacy Policy Footer Link -->
+            <div class="pt-2 border-t border-slate-800/80 flex items-center justify-center">
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                id="account-privacy-policy-link"
+                data-testid="account-privacy-policy-link"
+                class="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-bold text-sky-300 hover:text-sky-200 hover:bg-slate-800/70 underline underline-offset-4 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+              >
+                Privacy Policy
+              </a>
+            </div>
           </div>
 
           <!-- VIEW 2: Simplified Hevy/Fitbod "Please Log In" Screen (WCAG 2.2 AA & COGA) -->
@@ -43117,6 +43208,18 @@
               <button type="button" id="cancel-new-account-btn" class="hidden min-h-[44px] w-full py-2 text-xs font-bold text-slate-200 hover:text-white transition">
                 ← Back to Active Account
               </button>
+              <div class="flex items-center justify-center pt-0.5">
+                <a
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  id="login-privacy-policy-link"
+                  data-testid="login-privacy-policy-link"
+                  class="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-bold text-sky-300 hover:text-sky-200 hover:bg-slate-800/70 underline underline-offset-4 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                >
+                  Privacy Policy
+                </a>
+              </div>
             </div>
           </div>
         </div>
@@ -43624,13 +43727,55 @@
             updateHeaderPwaInstallButtonUI();
           }
         } else if (typeof showToast === 'function') {
-          showToast('Tap Share in Safari, then choose Add to Home Screen to install.');
+          showToast('Install 7am Gym on iPhone: Tap the Share button, then tap Add to Home Screen.');
         }
       });
     }
 
+    const IOS_INSTALL_BANNER_DISMISSED_KEY = '7am_gym_ios_install_banner_dismissed_v1';
+
+    function updateIosSafariInstallBannerUI() {
+      const banner = document.getElementById('ios-safari-install-banner');
+      if (!banner) return;
+      let isDismissed = false;
+      try {
+        isDismissed = localStorage.getItem(IOS_INSTALL_BANNER_DISMISSED_KEY) === '1';
+      } catch (_e) {}
+      const loginModal = document.getElementById('smart-login-modal');
+      const isLoginGateVisible = Boolean(loginModal && !loginModal.classList.contains('hidden'));
+      const shouldShow = isIosSafariBrowser() && !isStandalonePwaMode() && !isDismissed && !isLoginGateVisible;
+      if (shouldShow) {
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function initIosSafariInstallBanner() {
+      const banner = document.getElementById('ios-safari-install-banner');
+      const dismissBtn = document.getElementById('ios-safari-install-dismiss-btn');
+      if (!banner || banner.dataset.bound === 'true') return;
+      banner.dataset.bound = 'true';
+      if (dismissBtn) {
+        dismissBtn.addEventListener('click', () => {
+          try {
+            localStorage.setItem(IOS_INSTALL_BANNER_DISMISSED_KEY, '1');
+          } catch (_e) {}
+          banner.classList.add('hidden');
+        });
+      }
+      const loginModal = document.getElementById('smart-login-modal');
+      if (loginModal && typeof MutationObserver === 'function') {
+        const obs = new MutationObserver(() => updateIosSafariInstallBannerUI());
+        obs.observe(loginModal, { attributes: true, attributeFilter: ['class'] });
+      }
+      updateIosSafariInstallBannerUI();
+    }
+
     function initStrategicUpgradesRuntime() {
       wireHeaderPwaInstallButton();
+      initIosSafariInstallBanner();
+      syncWatchFeatureFlagUI();
       initOfflineFirstIndexedDbRuntime();
       // 1. Accessible Light / Dark / System Theme Provider & One-Tap OpenDyslexic Font Toggle
       function applyThemePrefUI(pref) {

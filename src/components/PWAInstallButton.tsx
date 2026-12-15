@@ -18,7 +18,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ className = 
       <button
         type="button"
         onClick={isIOS ? () => setShowIosGuide((prev) => !prev) : () => void promptInstall()}
-        aria-label="Install Budget Gym app on your device"
+        aria-label="Install 7am Gym app on your device"
         aria-expanded={isIOS ? showIosGuide : undefined}
         className="inline-flex items-center justify-center gap-2 min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold leading-relaxed tracking-wide transition focus:outline-none focus:ring-2 focus:ring-emerald-300"
       >
@@ -30,12 +30,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ className = 
         <div
           role="dialog"
           aria-modal="false"
-          aria-label="Install Budget Gym on iPhone or iPad"
+          aria-label="Install 7am Gym on iPhone or iPad"
           className="mt-2 max-w-xs rounded-2xl border border-emerald-400/50 bg-slate-900 p-3.5 text-left text-xs leading-relaxed text-slate-100 shadow-xl"
         >
           <p className="font-extrabold text-emerald-300">Add to Home Screen</p>
           <p className="mt-1">
-            Tap the Share button in Safari, then choose Add to Home Screen to use Budget Gym offline.
+            Install 7am Gym on iPhone: Tap the Share button, then tap Add to Home Screen.
           </p>
           <button
             type="button"

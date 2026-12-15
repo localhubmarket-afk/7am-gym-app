@@ -10,6 +10,9 @@ import type { LowSpoonsScalingPreset } from '../utils/lowSpoonsTriage';
 import type { DailyBiometricsSnapshot } from '../utils/biometricSync';
 import type { InstitutionalEligibilityFlags } from '../utils/institutionalClinicalExport';
 
+// Phase 1 Beta feature flag: hide unfinished Watch / HealthKit / Health Connect sync UI while keeping utilities intact for Phase 2
+export const ENABLE_WATCH_SYNC = false;
+
 export interface Phase2AccessibilityHubProps {
   activeExerciseName: string;
   activeSetNumber: number;
@@ -103,11 +106,13 @@ export const Phase2AccessibilityHub: React.FC<Phase2AccessibilityHubProps> = ({
         onResetPreset={onResetLowSpoonsPreset}
       />
 
-      <BiometricReadinessPanel
-        snapshot={biometricsSnapshot}
-        plannedTotalSets={plannedTotalSets}
-        onSyncSnapshot={onSyncBiometrics}
-      />
+      {ENABLE_WATCH_SYNC && (
+        <BiometricReadinessPanel
+          snapshot={biometricsSnapshot}
+          plannedTotalSets={plannedTotalSets}
+          onSyncSnapshot={onSyncBiometrics}
+        />
+      )}
 
       <InstitutionalWellnessPanel
         eligibility={institutionalEligibility}

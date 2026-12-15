@@ -241,6 +241,10 @@ test('service workers: never cache /api or auth, network-first HTML shell, bumpe
   const files = ['public/sw.js', 'src/service-worker.ts', 'sw.js'];
   for (const rel of files) {
     const sw = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+    assert.match(sw, /supabase\.co/, `${rel} must bypass supabase.co`);
+    assert.match(sw, /accounts\.google\.com/, `${rel} must bypass accounts.google.com`);
+    assert.match(sw, /access_token/, `${rel} must bypass OAuth callback tokens`);
+    assert.match(sw, /pathname === '\/privacy'/, `${rel} must bypass /privacy`);
     assert.match(sw, /startsWith\('\/api\/'\)/, `${rel} must bypass /api/*`);
     assert.match(sw, /startsWith\('\/auth\/'\)/, `${rel} must bypass auth endpoints`);
     assert.match(sw, /pathname === '\/index\.html'/, `${rel} must treat /index.html as network-first`);
@@ -248,6 +252,6 @@ test('service workers: never cache /api or auth, network-first HTML shell, bumpe
     assert.match(sw, /self\.clients\.claim\(\)/, `${rel} must claim clients`);
   }
   const pub = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
-  assert.match(pub, /budget-gym-shell-v14/);
-  assert.doesNotMatch(pub, /budget-gym-shell-v13/);
+  assert.match(pub, /budget-gym-shell-v16/);
+  assert.doesNotMatch(pub, /budget-gym-shell-v15/);
 });
