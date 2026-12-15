@@ -102,10 +102,12 @@ test('(a) legacy /sw.js is unregistered, /service-worker.js re-registered, obsol
       'budget-gym-v9',
       'budget-gym-shell-v12',
       'budget-gym-shell-v13',
+      'budget-gym-shell-v14',
       'budget-gym-assets-v12',
       'budget-gym-assets-v13',
-      'budget-gym-shell-v14',
       'budget-gym-assets-v14',
+      'budget-gym-shell-v15',
+      'budget-gym-assets-v15',
       'budget-gym-sync-queue-v1',
       'workbox-precache-v2-https://x/'
     ]
@@ -115,26 +117,26 @@ test('(a) legacy /sw.js is unregistered, /service-worker.js re-registered, obsol
   assert.deepEqual(run.registered, ['/service-worker.js']);
   assert.deepEqual(
     Array.from(run.cacheNames).sort(),
-    ['budget-gym-assets-v14', 'budget-gym-shell-v14', 'budget-gym-sync-queue-v1', 'workbox-precache-v2-https://x/'].sort()
+    ['budget-gym-assets-v15', 'budget-gym-shell-v15', 'budget-gym-sync-queue-v1', 'workbox-precache-v2-https://x/'].sort()
   );
   assert.equal(run.reloads(), 1);
-  assert.equal(run.sessionStorage.getItem('gym_legacy_sw_reload_v14'), '1');
+  assert.equal(run.sessionStorage.getItem('gym_legacy_sw_reload_v15'), '1');
 });
 
 test('(a) reload can never loop: second boot in the same session with a legacy controller does not reload', async () => {
   const run = await runBoot({
     controllerScript: '/sw.js',
     registrations: [{ active: '/sw.js' }],
-    session: { gym_legacy_sw_reload_v14: '1' }
+    session: { gym_legacy_sw_reload_v15: '1' }
   });
   assert.equal(run.reloads(), 0);
 });
 
-test('(a) current worker is left alone: no unregister, no reload, v14 caches kept', async () => {
+test('(a) current worker is left alone: no unregister, no reload, v15 caches kept', async () => {
   const run = await runBoot({
     controllerScript: 'https://7am-gym-app.vercel.app/service-worker.js',
     registrations: [{ active: 'https://7am-gym-app.vercel.app/service-worker.js' }],
-    caches: ['budget-gym-shell-v14', 'budget-gym-assets-v14']
+    caches: ['budget-gym-shell-v15', 'budget-gym-assets-v15']
   });
   assert.equal(run.unregistered.length, 0);
   assert.equal(run.registered.length, 0);
@@ -250,7 +252,7 @@ test('single service worker: index.html never registers /sw.js and does not regi
   const registerCalls = html.match(/serviceWorker\.register\(/g) || [];
   assert.equal(registerCalls.length, 0, 'main inline script must not call navigator.serviceWorker.register');
   assert.match(extractBootSelfHealScript(), /sw\.register\('\/service-worker\.js'/);
-  assert.match(fs.readFileSync(path.join(ROOT_DIR, 'src', 'service-worker.ts'), 'utf8'), /budget-gym-shell-v14/);
+  assert.match(fs.readFileSync(path.join(ROOT_DIR, 'src', 'service-worker.ts'), 'utf8'), /budget-gym-shell-v15/);
 });
 
 test('(b) vercel.json keeps cleanUrls and sets strict no-cache headers for the SW, registerSW and entry HTML', () => {

@@ -49,14 +49,14 @@
     /*
      * Boot self-heal (runs before auth / sync / app init):
      *  1. Validates JSON + sync-URL localStorage keys; removes ONLY the corrupted key (valid workout data is untouched).
-     *  2. Unregisters any legacy `/sw.js` worker, purges obsolete `budget-gym-*` caches (< v14, plus legacy v8/v9),
+     *  2. Unregisters any legacy `/sw.js` worker, purges obsolete `budget-gym-*` caches (< v15, plus legacy v8/v9),
      *     and performs ONE sessionStorage-guarded reload if a legacy worker was controlling the page.
      * `/service-worker.js` (vite-plugin-pwa) is the single authoritative worker.
      */
     (function () {
       'use strict';
-      var MIN_CACHE_VERSION = 14;
-      var RELOAD_FLAG = 'gym_legacy_sw_reload_v14';
+      var MIN_CACHE_VERSION = 15;
+      var RELOAD_FLAG = 'gym_legacy_sw_reload_v15';
       var OBJECT_KEYS = ['bws_vegan_7am_app_v1', 'bws_5day_gym_state_v1', 'budget_gym_active_session_v1', 'budget_gym_persistent_rest_timer_v1'];
       var ARRAY_KEYS = ['sync_outbox', 'budget_gym_offline_sync_queue_v1'];
       var URL_KEYS = ['cloudDbUrl', 'customSyncUrl', 'budget_gym_cloud_db_url', 'budget_gym_custom_sync_url'];
@@ -42485,6 +42485,20 @@
                 </button>
               </div>
             </div>
+
+            <!-- Account Tab Privacy Policy Footer Link -->
+            <div class="pt-2 border-t border-slate-800/80 flex items-center justify-center">
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                id="account-privacy-policy-link"
+                data-testid="account-privacy-policy-link"
+                class="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-bold text-sky-300 hover:text-sky-200 hover:bg-slate-800/70 underline underline-offset-4 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+              >
+                Privacy Policy
+              </a>
+            </div>
           </div>
 
           <!-- VIEW 2: Simplified Hevy/Fitbod "Please Log In" Screen (WCAG 2.2 AA & COGA) -->
@@ -42558,6 +42572,18 @@
               <button type="button" id="cancel-new-account-btn" class="hidden min-h-[44px] w-full py-2 text-xs font-bold text-slate-200 hover:text-white transition">
                 ← Back to Active Account
               </button>
+              <div class="flex items-center justify-center pt-0.5">
+                <a
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  id="login-privacy-policy-link"
+                  data-testid="login-privacy-policy-link"
+                  class="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-bold text-sky-300 hover:text-sky-200 hover:bg-slate-800/70 underline underline-offset-4 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                >
+                  Privacy Policy
+                </a>
+              </div>
             </div>
           </div>
         </div>

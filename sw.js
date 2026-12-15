@@ -1,4 +1,4 @@
-const CACHE_NAME = 'budget-gym-v9';
+const CACHE_NAME = 'budget-gym-v10';
 const SYNC_QUEUE_CACHE = 'budget-gym-sync-queue-v1';
 const SYNC_QUEUE_KEY = '/__offline_gym_state_queue__.json';
 const ASSETS = [
@@ -161,6 +161,9 @@ self.addEventListener('fetch', event => {
   }
   if (url.origin !== self.location.origin) return;
   if (
+    url.pathname === '/privacy' ||
+    url.pathname === '/privacy/' ||
+    url.pathname.startsWith('/privacy/') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||

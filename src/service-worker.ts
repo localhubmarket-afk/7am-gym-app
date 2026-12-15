@@ -4,8 +4,8 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST?: Array<{ url: string; revision?: string | null } | string>;
 };
 
-export const APP_SHELL_CACHE = 'budget-gym-shell-v14';
-export const STATIC_ASSET_CACHE = 'budget-gym-assets-v14';
+export const APP_SHELL_CACHE = 'budget-gym-shell-v15';
+export const STATIC_ASSET_CACHE = 'budget-gym-assets-v15';
 export const GYM_SYNC_TAG = 'sync-gym-state';
 export const GYM_IDB_NAME = 'budget_gym_offline_db';
 export const GYM_IDB_VERSION = 1;
@@ -407,8 +407,11 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Never cache live API, Vite HMR internals, dev source modules, or service worker script itself
+  // Never cache live API, public static /privacy page, Vite HMR internals, dev source modules, or service worker script itself
   if (
+    url.pathname === '/privacy' ||
+    url.pathname === '/privacy/' ||
+    url.pathname.startsWith('/privacy/') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/') ||
