@@ -1,7 +1,7 @@
 // LEGACY / NOT REGISTERED: the single authoritative worker is vite-plugin-pwa's /service-worker.js (src/service-worker.ts).
 // Nothing registers /sw.js any more; index.html's boot self-heal unregisters it on clients that still have it.
-const APP_SHELL_CACHE = 'budget-gym-shell-v15';
-const STATIC_ASSET_CACHE = 'budget-gym-assets-v15';
+const APP_SHELL_CACHE = 'budget-gym-shell-v16';
+const STATIC_ASSET_CACHE = 'budget-gym-assets-v16';
 const GYM_SYNC_TAG = 'sync-gym-state';
 const GYM_IDB_NAME = 'budget_gym_offline_db';
 const GYM_IDB_VERSION = 1;
@@ -335,7 +335,22 @@ self.addEventListener('fetch', (event) => {
   } catch {
     return;
   }
+  if (
+    url.hostname === 'supabase.co' ||
+    url.hostname.endsWith('.supabase.co') ||
+    url.hostname === 'accounts.google.com' ||
+    url.hostname.endsWith('.accounts.google.com')
+  ) {
+    return;
+  }
   if (url.origin !== self.location.origin) return;
+  if (
+    url.searchParams.has('code') ||
+    url.searchParams.has('error_description') ||
+    /[?#&](?:code|access_token|refresh_token|error_description)=/i.test(event.request.url)
+  ) {
+    return;
+  }
   if (
     url.pathname === '/privacy' ||
     url.pathname === '/privacy/' ||

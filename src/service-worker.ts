@@ -4,8 +4,8 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST?: Array<{ url: string; revision?: string | null } | string>;
 };
 
-export const APP_SHELL_CACHE = 'budget-gym-shell-v15';
-export const STATIC_ASSET_CACHE = 'budget-gym-assets-v15';
+export const APP_SHELL_CACHE = 'budget-gym-shell-v16';
+export const STATIC_ASSET_CACHE = 'budget-gym-assets-v16';
 export const GYM_SYNC_TAG = 'sync-gym-state';
 export const GYM_IDB_NAME = 'budget_gym_offline_db';
 export const GYM_IDB_VERSION = 1;
@@ -405,7 +405,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never intercept Supabase or Google OAuth endpoints
+  if (
+    url.hostname === 'supabase.co' ||
+    url.hostname.endsWith('.supabase.co') ||
+    url.hostname === 'accounts.google.com' ||
+    url.hostname.endsWith('.accounts.google.com')
+  ) {
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
+
+  // Never intercept OAuth callback navigations (?code=, #access_token=, #refresh_token=, error_description)
+  if (
+    url.searchParams.has('code') ||
+    url.searchParams.has('error_description') ||
+    /[?#&](?:code|access_token|refresh_token|error_description)=/i.test(event.request.url)
+  ) {
+    return;
+  }
 
   // Never cache live API, public static /privacy page, Vite HMR internals, dev source modules, or service worker script itself
   if (

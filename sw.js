@@ -1,4 +1,4 @@
-const CACHE_NAME = 'budget-gym-v10';
+const CACHE_NAME = 'budget-gym-v11';
 const SYNC_QUEUE_CACHE = 'budget-gym-sync-queue-v1';
 const SYNC_QUEUE_KEY = '/__offline_gym_state_queue__.json';
 const ASSETS = [
@@ -159,7 +159,22 @@ self.addEventListener('fetch', event => {
   } catch (e) {
     return;
   }
+  if (
+    url.hostname === 'supabase.co' ||
+    url.hostname.endsWith('.supabase.co') ||
+    url.hostname === 'accounts.google.com' ||
+    url.hostname.endsWith('.accounts.google.com')
+  ) {
+    return;
+  }
   if (url.origin !== self.location.origin) return;
+  if (
+    url.searchParams.has('code') ||
+    url.searchParams.has('error_description') ||
+    /[?#&](?:code|access_token|refresh_token|error_description)=/i.test(event.request.url)
+  ) {
+    return;
+  }
   if (
     url.pathname === '/privacy' ||
     url.pathname === '/privacy/' ||
