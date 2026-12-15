@@ -3,8 +3,10 @@ import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import './styles/accessibility.css';
 import { AccessibleVideoPlayer, type AccessibleVideoPlayerProps } from './components/AccessibleVideoPlayer';
+import { DailyMobilityPhysioCard, type DailyMobilityPhysioCardProps } from './components/DailyMobilityPhysioCard';
 import { Phase2AccessibilityHub, type Phase2AccessibilityHubProps } from './components/Phase2AccessibilityHub';
 import { PlainLanguageCoachModal, type PlainLanguageCoachModalProps } from './components/PlainLanguageCoachModal';
+import { hydrateMobilityRoutines } from './utils/mobilityRoutines';
 import {
   AI_EXERCISE_WHITELIST_RULE,
   ONE_RM_LIFT_CONFIGS,
@@ -789,6 +791,7 @@ import {
 } from './utils/onboardingPlanGenerator';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
+const mountedDailyMobilityRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
 const mountedCoachModalRoots = new WeakMap<HTMLElement, Root>();
 const mountedCustomProgramRoots = new WeakMap<HTMLElement, Root>();
@@ -955,6 +958,33 @@ export function mountPhase2AccessibilityHub(
       if (existing) {
         existing.unmount();
         mountedPhase2HubRoots.delete(container);
+      }
+    }
+  };
+}
+
+export function mountDailyMobilityPhysioCard(
+  container: HTMLElement,
+  props: DailyMobilityPhysioCardProps
+): { unmount: () => void } {
+  let root = mountedDailyMobilityRoots.get(container);
+  if (!root) {
+    root = createRoot(container);
+    mountedDailyMobilityRoots.set(container, root);
+  }
+  root.render(
+    React.createElement(
+      WidgetErrorBoundary,
+      { widgetName: 'Daily Mobility & Physio' },
+      React.createElement(DailyMobilityPhysioCard, props)
+    )
+  );
+  return {
+    unmount: () => {
+      const existing = mountedDailyMobilityRoots.get(container);
+      if (existing) {
+        existing.unmount();
+        mountedDailyMobilityRoots.delete(container);
       }
     }
   };
@@ -1859,6 +1889,8 @@ declare global {
     formatSecondsClock?: typeof formatSecondsClock;
     sanitizeMediaUrl?: typeof sanitizeMediaUrl;
     mountAccessibleVideoPlayer?: typeof mountAccessibleVideoPlayer;
+    mountDailyMobilityPhysioCard?: typeof mountDailyMobilityPhysioCard;
+    hydrateMobilityRoutines?: typeof hydrateMobilityRoutines;
     mountPhase2AccessibilityHub?: typeof mountPhase2AccessibilityHub;
     mountPlainLanguageCoachModal?: typeof mountPlainLanguageCoachModal;
     normalizeSpokenNumbers?: typeof normalizeSpokenNumbers;
@@ -2447,6 +2479,8 @@ if (typeof window !== 'undefined') {
   window.formatSecondsClock = formatSecondsClock;
   window.sanitizeMediaUrl = sanitizeMediaUrl;
   window.mountAccessibleVideoPlayer = mountAccessibleVideoPlayer;
+  window.mountDailyMobilityPhysioCard = mountDailyMobilityPhysioCard;
+  window.hydrateMobilityRoutines = hydrateMobilityRoutines;
   window.mountPhase2AccessibilityHub = mountPhase2AccessibilityHub;
   window.mountPlainLanguageCoachModal = mountPlainLanguageCoachModal;
   window.normalizeSpokenNumbers = normalizeSpokenNumbers;

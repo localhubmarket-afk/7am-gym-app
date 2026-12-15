@@ -2160,6 +2160,9 @@
         </section>
       </section>
 
+      <!-- Standalone Collapsible Daily Mobility & Physio Routine Card (Isolated from Strength Lifting Volume & PRs) -->
+      <div id="daily-mobility-physio-react-mount" data-testid="daily-mobility-physio-react-mount"></div>
+
       <!-- 6. Preserved Secondary Coaching, Consistency & Live Clock Cards (Collapsed Behind Single Footer Disclosure — Zero Deletion Policy) -->
       <details id="workout-secondary-coaching-drawer" class="rounded-2xl border border-slate-700 bg-slate-900/90 p-2.5">
         <summary class="cursor-pointer list-none min-h-[48px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-xs font-extrabold text-emerald-300 select-none">
@@ -3315,6 +3318,7 @@
       convertedExercises: {},
       workoutLogs: {},
       pullupLogs: {},
+      mobilityRoutines: [],
       diet: '',
       shopBrandOverrides: {},
       forceShowRiceTimerInKeto: false,
@@ -3956,6 +3960,11 @@
       if (!merged.clearedDaysMap || typeof merged.clearedDaysMap !== 'object') merged.clearedDaysMap = {};
       if (!merged.workoutLogs || typeof merged.workoutLogs !== 'object') merged.workoutLogs = {};
       if (!merged.pullupLogs || typeof merged.pullupLogs !== 'object') merged.pullupLogs = {};
+      if (typeof window !== 'undefined' && typeof window.hydrateMobilityRoutines === 'function') {
+        merged.mobilityRoutines = window.hydrateMobilityRoutines(merged);
+      } else if (!Array.isArray(merged.mobilityRoutines)) {
+        merged.mobilityRoutines = [];
+      }
       if (!merged.restDaysCompletedByDay || typeof merged.restDaysCompletedByDay !== 'object') merged.restDaysCompletedByDay = {};
       if (!merged.restDayOptionalAbsByDay || typeof merged.restDayOptionalAbsByDay !== 'object') merged.restDayOptionalAbsByDay = {};
       if (!merged.expandedCompletedFuelCards || typeof merged.expandedCompletedFuelCards !== 'object') merged.expandedCompletedFuelCards = {};
@@ -5608,6 +5617,9 @@
       renderPullupView();
       renderVeganView();
       renderShoppingView();
+      if (typeof window.__syncDailyMobilityPhysioUI === 'function') {
+        window.__syncDailyMobilityPhysioUI();
+      }
       if (typeof updateConnectedWeeklyAdherenceCard === 'function') {
         updateConnectedWeeklyAdherenceCard();
       }
@@ -20244,6 +20256,9 @@
 
       if (typeof window.__syncPhase2AccessibilityHubUI === 'function') {
         try { window.__syncPhase2AccessibilityHubUI(exercisesToday); } catch (e) {}
+      }
+      if (typeof window.__syncDailyMobilityPhysioUI === 'function') {
+        try { window.__syncDailyMobilityPhysioUI(); } catch (e) {}
       }
 
       // Count sets completed today in current week BEFORE evaluating Pre-Gym Fuel Check-In banner
@@ -38543,6 +38558,26 @@
       }
 
       window.__syncPhase2AccessibilityHubUI = renderPhase2AccessibilityHub;
+
+      const dailyMobilityMountEl = document.getElementById('daily-mobility-physio-react-mount');
+      function renderDailyMobilityPhysioCard() {
+        if (!dailyMobilityMountEl || typeof window.mountDailyMobilityPhysioCard !== 'function') return;
+        const currentRoutines = typeof window.hydrateMobilityRoutines === 'function'
+          ? window.hydrateMobilityRoutines(state)
+          : (Array.isArray(state.mobilityRoutines) ? state.mobilityRoutines : []);
+        state.mobilityRoutines = currentRoutines;
+        window.mountDailyMobilityPhysioCard(dailyMobilityMountEl, {
+          routines: currentRoutines,
+          onChangeRoutines: (nextRoutines, reason) => {
+            state.mobilityRoutines = Array.isArray(nextRoutines) ? nextRoutines : [];
+            saveState(false, reason || 'mobility_updated');
+            renderDailyMobilityPhysioCard();
+          }
+        });
+      }
+      window.__syncDailyMobilityPhysioUI = renderDailyMobilityPhysioCard;
+      window.addEventListener('d3-onerm-bridge-ready', renderDailyMobilityPhysioCard);
+      renderDailyMobilityPhysioCard();
 
       if (togglePhase2HubBtn && phase2HubPanel) {
         togglePhase2HubBtn.addEventListener('click', () => {

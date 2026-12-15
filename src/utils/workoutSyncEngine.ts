@@ -100,6 +100,7 @@ export function createNeutralDefaultGymState(email?: string | null): Record<stri
     workoutLogs: {},
     pullupLogs: {},
     cardioLogs: {},
+    mobilityRoutines: [],
     cardioUiModeByEx: {},
     warmupLogs: {},
     exerciseHistory: {},
