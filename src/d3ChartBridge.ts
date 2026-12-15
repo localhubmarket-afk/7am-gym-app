@@ -774,6 +774,19 @@ import {
   toggleGymPrepDrawerForDay,
   verifyGymPrepLabelHasNoNumbers
 } from './utils/warmupZeroFrictionLayout';
+import {
+  CABLE_CRUNCH_FORM_CUE,
+  experienceLevelToWizardDifficulty,
+  formatExperienceLevelLabel,
+  generateOnboardingWorkoutPlan,
+  isUnassistedPullUpExercise,
+  normalizeAbsFrequency,
+  normalizeAbsPreference,
+  normalizeExperienceLevel,
+  normalizeTrainingDaysPerWeek,
+  resolveAbsExerciseForWorkout,
+  resolveAbsWorkoutDayIndices
+} from './utils/onboardingPlanGenerator';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
@@ -2168,6 +2181,17 @@ declare global {
     resolvePromiseWithHardTimeout?: typeof resolvePromiseWithHardTimeout;
     fetchWithHardTimeout?: typeof fetchWithHardTimeout;
     createTimeoutSafeAuthLock?: typeof createTimeoutSafeAuthLock;
+    CABLE_CRUNCH_FORM_CUE?: typeof CABLE_CRUNCH_FORM_CUE;
+    normalizeTrainingDaysPerWeek?: typeof normalizeTrainingDaysPerWeek;
+    normalizeExperienceLevel?: typeof normalizeExperienceLevel;
+    experienceLevelToWizardDifficulty?: typeof experienceLevelToWizardDifficulty;
+    formatExperienceLevelLabel?: typeof formatExperienceLevelLabel;
+    normalizeAbsPreference?: typeof normalizeAbsPreference;
+    normalizeAbsFrequency?: typeof normalizeAbsFrequency;
+    isUnassistedPullUpExercise?: typeof isUnassistedPullUpExercise;
+    resolveAbsWorkoutDayIndices?: typeof resolveAbsWorkoutDayIndices;
+    resolveAbsExerciseForWorkout?: typeof resolveAbsExerciseForWorkout;
+    generateOnboardingWorkoutPlan?: typeof generateOnboardingWorkoutPlan;
   }
 }
 
@@ -2817,5 +2841,16 @@ if (typeof window !== 'undefined') {
   window.resolvePromiseWithHardTimeout = resolvePromiseWithHardTimeout;
   window.fetchWithHardTimeout = fetchWithHardTimeout;
   window.createTimeoutSafeAuthLock = createTimeoutSafeAuthLock;
+  window.CABLE_CRUNCH_FORM_CUE = CABLE_CRUNCH_FORM_CUE;
+  window.normalizeTrainingDaysPerWeek = normalizeTrainingDaysPerWeek;
+  window.normalizeExperienceLevel = normalizeExperienceLevel;
+  window.experienceLevelToWizardDifficulty = experienceLevelToWizardDifficulty;
+  window.formatExperienceLevelLabel = formatExperienceLevelLabel;
+  window.normalizeAbsPreference = normalizeAbsPreference;
+  window.normalizeAbsFrequency = normalizeAbsFrequency;
+  window.isUnassistedPullUpExercise = isUnassistedPullUpExercise;
+  window.resolveAbsWorkoutDayIndices = resolveAbsWorkoutDayIndices;
+  window.resolveAbsExerciseForWorkout = resolveAbsExerciseForWorkout;
+  window.generateOnboardingWorkoutPlan = generateOnboardingWorkoutPlan;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }

@@ -12634,8 +12634,9 @@
         equipType: 'cable_rope_high',
         equipLabel: 'High Cable Pulley + Rope Attachment + Floor Mat',
         defaultWeightLbs: 60,
+        formCue: 'Keep hips still; curl ribs toward pelvis instead of sitting back or pulling with your arms.',
         step1Cue: 'Kneel 2 ft in front of high pulley • Hold rope handles beside ears/temples',
-        step2Cue: 'Lock hips stationary • Exhale & curl ribcage down toward pelvis, pause 1s at bottom'
+        step2Cue: 'Keep hips still; curl ribs toward pelvis instead of sitting back or pulling with your arms.'
       }
     };
 
@@ -15524,6 +15525,9 @@
       sched.forEach((s, idx) => {
         if (s === 5 || s === 6) restIndices.push(idx + 1);
       });
+      if (restIndices.length > 2) {
+        return `Change Rest Days (${restIndices.join(', ')})`;
+      }
       if (restIndices.length === 2) {
         return `Change Rest Days (${restIndices[0]} & ${restIndices[1]})`;
       }
@@ -15624,12 +15628,16 @@
               .filter(Boolean);
             const fallbackEquipType = ex.equipType || (idx === 0 ? 'barbell' : (idx === 4 ? 'cable' : 'machine'));
             const fallbackEquipLabel = ex.equipLabel || (fallbackEquipType === 'machine' ? 'Machine' : (fallbackEquipType === 'cable' ? 'Cable' : (fallbackEquipType === 'barbell' ? 'Barbell Compound' : 'Free Weight')));
+            const cueText = String(ex.formCue || ex.instructions || ex.notes || 'Set up safely and control every rep.').trim();
             EXERCISE_META[exId] = {
               equipType: fallbackEquipType,
               equipLabel: fallbackEquipLabel,
               defaultWeightLbs: typeof ex.defaultWeightLbs === 'number' ? ex.defaultWeightLbs : (fallbackEquipType === 'barbell' ? 95 : 50),
+              formCue: cueText,
+              step1Cue: cueText,
+              step2Cue: String(ex.notes || cueText),
               steps: stepLines.length >= 2 ? stepLines : [
-                ex.instructions || 'Set up safely and control every rep.',
+                cueText,
                 'Pause briefly at full contraction.',
                 'Lower slowly over 2 to 3 seconds.'
               ]
@@ -21574,9 +21582,11 @@
         return Boolean(PULLUP_EX_ID_TO_DAY[exObj.id]) || id.includes('pullup') || /\b(overhand\s+pull[- ]?ups?|pull[- ]?ups?|chin[- ]?ups?)\b/i.test(nm);
       }
 
+      const usesLegacyPinnedPullupHub = Boolean(dayAssignment && dayAssignment.pullupSessionNum);
+
       let upNextExId = null;
       for (const candidateEx of exercisesToday) {
-        if (isOverhandPullUpsExerciseInline(candidateEx)) continue;
+        if (usesLegacyPinnedPullupHub && isOverhandPullUpsExerciseInline(candidateEx)) continue;
         let resolvedAll = true;
         let doneAny = false;
         for (let s = 1; s <= candidateEx.sets; s++) {
@@ -21587,7 +21597,9 @@
         if (!(resolvedAll && doneAny)) { upNextExId = candidateEx.id; break; }
       }
 
-      const nonPullupExercisesToday = exercisesToday.filter(ex => !isOverhandPullUpsExerciseInline(ex));
+      const nonPullupExercisesToday = usesLegacyPinnedPullupHub
+        ? exercisesToday.filter(ex => !isOverhandPullUpsExerciseInline(ex))
+        : exercisesToday.slice();
       const totalExercisesToday = nonPullupExercisesToday.length;
 
       function classifyExerciseCategoryInline(exObj) {
@@ -28122,7 +28134,19 @@
       const pullupViewMode = state.pullupViewMode === 'all' ? 'all' : 'selected';
       state.pullupViewMode = pullupViewMode;
 
-      // Show Pull-Ups Exercise #1 inside the Active Day Container across all 5 lifting days; hide on Rest Days unless Optional Activities + All 5 Days is active
+      // Show Pull-Ups Exercise #1 inside the Active Day Container ONLY when the active week uses the legacy 5-day Pull-Up template (never on custom onboarding-generated plans)
+      let hasLegacyPullupSlotInWeek = false;
+      for (let cCheck = 0; cCheck < 7; cCheck++) {
+        const aCheck = getDayAssignment(week, cCheck);
+        if (!aCheck.isRestDay && aCheck.pullupSessionNum) {
+          hasLegacyPullupSlotInWeek = true;
+          break;
+        }
+      }
+      const dayHasPullupProgramSession = pullupViewMode === 'all'
+        ? hasLegacyPullupSlotInWeek
+        : (dayAssignment.isRestDay ? hasLegacyPullupSlotInWeek : Boolean(dayAssignment.pullupSessionNum));
+
       const pullupHubSection = document.getElementById('pinned-pullups-gym-hub');
       if (pullupHubSection) {
         const restKey = `w${week}_d${dayIdx}`;
@@ -28132,8 +28156,12 @@
           (state.restDaysCompletedByDay[restKey] === true || state.restDaysCompletedByDay[restKey].completed === true)
         );
         const baseShowHub = typeof window.shouldShowPullupsInActiveDay === 'function'
-          ? window.shouldShowPullupsInActiveDay({ isRestDay: Boolean(dayAssignment.isRestDay), pullupViewMode })
-          : (pullupViewMode === 'all' || !dayAssignment.isRestDay);
+          ? window.shouldShowPullupsInActiveDay({
+              isRestDay: Boolean(dayAssignment.isRestDay),
+              pullupViewMode,
+              hasPullupProgramSession: dayHasPullupProgramSession
+            })
+          : (dayHasPullupProgramSession && (pullupViewMode === 'all' || !dayAssignment.isRestDay));
         const showHub = dayAssignment.isRestDay
           ? Boolean(baseShowHub && state.showRestDayOptionalActivities && !isRestCompleted)
           : baseShowHub;
@@ -28435,9 +28463,11 @@
         return;
       }
 
-      const sessionsToRender = (pullupViewMode === 'selected' && !dayAssignment.isRestDay && dayAssignment.pullupSessionNum)
-        ? PULLUP_DAYS_DATA.filter(d => d.dayNum === dayAssignment.pullupSessionNum)
-        : PULLUP_DAYS_DATA;
+      const sessionsToRender = !dayHasPullupProgramSession
+        ? []
+        : ((pullupViewMode === 'selected' && !dayAssignment.isRestDay && dayAssignment.pullupSessionNum)
+            ? PULLUP_DAYS_DATA.filter(d => d.dayNum === dayAssignment.pullupSessionNum)
+            : PULLUP_DAYS_DATA);
 
       // Map each Pull-Up session (1..5) to its assigned calendar day in the active week
       const sessionCalendarDayMap = {};
@@ -34773,9 +34803,14 @@
       const runProgramWizardSubmitBtn = document.getElementById('run-program-wizard-submit-btn');
       const programWizardStatusEl = document.getElementById('program-wizard-status');
 
-      let wizardSelectedDays = (state.programWizardConfig && state.programWizardConfig.daysPerWeek) || 5;
+      let wizardSelectedDays = Math.max(2, Math.min(6, Number((state.programWizardConfig && state.programWizardConfig.daysPerWeek) || 4)));
       let wizardSelectedFocus = String((state.programWizardConfig && state.programWizardConfig.primaryFocus) || 'balanced').toLowerCase();
       let wizardSelectedDifficulty = String((state.programWizardConfig && state.programWizardConfig.difficulty) || 'medium').toLowerCase();
+      let wizardIncludeAbs = (state.programWizardConfig && typeof state.programWizardConfig.includeAbs === 'boolean')
+        ? state.programWizardConfig.includeAbs
+        : true;
+      let wizardAbsPreference = String((state.programWizardConfig && state.programWizardConfig.absPreference) || 'cable_crunch');
+      let wizardAbsFrequency = String((state.programWizardConfig && state.programWizardConfig.absFrequency) || '2x_week');
       let wizardSelectedBaseDiet = String(
         state.baseDiet ||
         state.selectedDiet ||
@@ -34817,9 +34852,14 @@
         ).trim();
         wizardSelectedBaseDiet = rawDietFromState ? normalizeAppBaseDiet(rawDietFromState) : '';
         wizardSelectedIntolerances = normalizeAppIntolerances(state.intolerances || []);
-        wizardSelectedDays = (state.programWizardConfig && state.programWizardConfig.daysPerWeek) || 5;
+        wizardSelectedDays = Math.max(2, Math.min(6, Number((state.programWizardConfig && state.programWizardConfig.daysPerWeek) || 4)));
         wizardSelectedFocus = String((state.programWizardConfig && state.programWizardConfig.primaryFocus) || 'balanced').toLowerCase();
         wizardSelectedDifficulty = String((state.programWizardConfig && state.programWizardConfig.difficulty) || 'medium').toLowerCase();
+        wizardIncludeAbs = (state.programWizardConfig && typeof state.programWizardConfig.includeAbs === 'boolean')
+          ? state.programWizardConfig.includeAbs
+          : true;
+        wizardAbsPreference = String((state.programWizardConfig && state.programWizardConfig.absPreference) || 'cable_crunch');
+        wizardAbsFrequency = String((state.programWizardConfig && state.programWizardConfig.absFrequency) || '2x_week');
         wizardSelectedShoeCategory = (state.gymShoe && state.gymShoe.category) || 'cross_trainer';
 
         const prof = (state && state.userProfile) || {};
@@ -34852,13 +34892,24 @@
 
       function syncProgramWizardPillsUI() {
         document.querySelectorAll('.wizard-days-pill').forEach(btn => {
-          const v = parseInt(btn.getAttribute('data-wizard-days') || '5', 10);
+          const v = parseInt(btn.getAttribute('data-wizard-days') || '4', 10);
           const active = v === wizardSelectedDays;
           btn.className = active
-            ? 'wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm'
-            : 'wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
+            ? 'wizard-days-pill min-h-[48px] min-w-[48px] py-2 px-2 rounded-xl border-2 text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm'
+            : 'wizard-days-pill min-h-[48px] min-w-[48px] py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
+        const splitPreviewEl = document.getElementById('wizard-schedule-split-preview');
+        if (splitPreviewEl) {
+          const splitText = wizardSelectedDays <= 3
+            ? `${wizardSelectedDays}-Day Full Body split (distinct workouts, zero duplicate exercises)`
+            : (wizardSelectedDays === 4
+                ? '4-Day Upper / Lower split (Upper A, Lower A, Upper B, Lower B)'
+                : (wizardSelectedDays === 5
+                    ? '5-Day Upper / Lower / Push / Pull / Legs split'
+                    : '6-Day Push / Pull / Legs split'));
+          splitPreviewEl.textContent = `Selected Split: ${splitText}.`;
+        }
         const wizardOtWarnEl = document.getElementById('program-wizard-overtraining-warning');
         if (wizardOtWarnEl) {
           if (wizardSelectedDays >= 6) {
@@ -34902,19 +34953,68 @@
           const boxEl = btn.querySelector('.intol-check-box');
           if (boxEl) boxEl.textContent = checked ? '✓' : '☐';
         });
+        document.querySelectorAll('.wizard-abs-include-pill').forEach(btn => {
+          const isYesBtn = btn.getAttribute('data-wizard-abs-include') === 'yes';
+          const active = isYesBtn === Boolean(wizardIncludeAbs);
+          btn.className = active
+            ? 'wizard-abs-include-pill min-h-[48px] min-w-[48px] py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition bg-emerald-600/20 text-emerald-100 border-emerald-400 shadow-sm'
+            : 'wizard-abs-include-pill min-h-[48px] min-w-[48px] py-2.5 px-3 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        const absOptionsPanelEl = document.getElementById('wizard-abs-options-panel');
+        if (absOptionsPanelEl) {
+          absOptionsPanelEl.classList.toggle('hidden', !wizardIncludeAbs);
+        }
+        document.querySelectorAll('.wizard-abs-pref-pill').forEach(btn => {
+          const val = btn.getAttribute('data-wizard-abs-pref') || 'cable_crunch';
+          const active = val === wizardAbsPreference;
+          btn.className = active
+            ? 'wizard-abs-pref-pill min-h-[48px] w-full py-2.5 px-3 rounded-xl border-2 text-left text-xs font-extrabold transition bg-emerald-600/20 text-emerald-100 border-emerald-400 shadow-sm'
+            : 'wizard-abs-pref-pill min-h-[48px] w-full py-2.5 px-3 rounded-xl border text-left text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        document.querySelectorAll('.wizard-abs-freq-pill').forEach(btn => {
+          const val = btn.getAttribute('data-wizard-abs-freq') || '2x_week';
+          const active = val === wizardAbsFrequency;
+          btn.className = active
+            ? 'wizard-abs-freq-pill min-h-[48px] min-w-[48px] py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm'
+            : 'wizard-abs-freq-pill min-h-[48px] min-w-[48px] py-2.5 px-3 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
         const previewNoteEl = document.getElementById('program-wizard-rule-preview');
         if (previewNoteEl) {
-          const diffLine = PROGRAM_WIZARD_DIFFICULTY_DIRECTIVES[wizardSelectedDifficulty] || PROGRAM_WIZARD_DIFFICULTY_DIRECTIVES.medium;
+          const expName = wizardSelectedDifficulty === 'easy' ? 'Beginner' : (wizardSelectedDifficulty === 'hard' ? 'Advanced' : 'Intermediate');
+          const absSummary = wizardIncludeAbs
+            ? `Abs: ${wizardAbsPreference === 'cable_crunch' ? 'Cable Crunch' : (wizardAbsPreference === 'bodyweight_flexion' ? 'Bodyweight Flexion' : (wizardAbsPreference === 'core_stability' ? 'Core Stability' : 'Mix'))} (${wizardAbsFrequency === 'every_workout' ? 'Every workout' : '2x/week'}).`
+            : 'Abs: Off.';
           const dietLine = wizardSelectedBaseDiet
             ? getWizardDietPromptLine(wizardSelectedBaseDiet, wizardSelectedIntolerances)
             : 'Base Diet: [Choose a diet above].';
-          previewNoteEl.textContent = `${diffLine} ${dietLine}`;
+          previewNoteEl.textContent = `${wizardSelectedDays} days/wk • ${expName}. ${absSummary} ${dietLine}`;
         }
       }
 
       document.querySelectorAll('.wizard-days-pill').forEach(btn => {
         btn.addEventListener('click', () => {
-          wizardSelectedDays = Math.max(3, Math.min(6, parseInt(btn.getAttribute('data-wizard-days') || '5', 10)));
+          wizardSelectedDays = Math.max(2, Math.min(6, parseInt(btn.getAttribute('data-wizard-days') || '4', 10)));
+          syncProgramWizardPillsUI();
+        });
+      });
+      document.querySelectorAll('.wizard-abs-include-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          wizardIncludeAbs = btn.getAttribute('data-wizard-abs-include') === 'yes';
+          syncProgramWizardPillsUI();
+        });
+      });
+      document.querySelectorAll('.wizard-abs-pref-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          wizardAbsPreference = btn.getAttribute('data-wizard-abs-pref') || 'cable_crunch';
+          syncProgramWizardPillsUI();
+        });
+      });
+      document.querySelectorAll('.wizard-abs-freq-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          wizardAbsFrequency = btn.getAttribute('data-wizard-abs-freq') || '2x_week';
           syncProgramWizardPillsUI();
         });
       });
@@ -35090,6 +35190,14 @@
 
       if (openProgramWizardBtn) {
         openProgramWizardBtn.addEventListener('click', () => window.openProgramSetupWizardModal(false));
+      }
+      const accountRegeneratePlanBtn = document.getElementById('account-edit-regenerate-plan-btn');
+      if (accountRegeneratePlanBtn) {
+        accountRegeneratePlanBtn.addEventListener('click', () => {
+          const loginModalEl = document.getElementById('smart-login-modal');
+          if (loginModalEl) loginModalEl.classList.add('hidden');
+          window.openProgramSetupWizardModal(false);
+        });
       }
       const wizardReturningLoginBtn = document.getElementById('wizard-returning-login-btn');
       if (wizardReturningLoginBtn) {
@@ -35399,10 +35507,23 @@
       });
 
       function buildLocalWizardFallbackWeek(daysPerWeek, primaryFocus, difficulty) {
+        if (typeof window.generateOnboardingWorkoutPlan === 'function') {
+          return window.generateOnboardingWorkoutPlan({
+            daysPerWeek,
+            experienceLevel: difficulty,
+            includeAbs: Boolean(wizardIncludeAbs),
+            absPreference: wizardAbsPreference || 'cable_crunch',
+            absFrequency: wizardAbsFrequency || '2x_week',
+            goal: window.__ikeaWizardGoal || 'build_muscle',
+            equipment: window.__ikeaWizardEquipment || 'full_gym',
+            primaryFocus
+          }).weekSchedule;
+        }
+        const safeDays = Math.max(2, Math.min(6, Math.round(Number(daysPerWeek) || 4)));
         const diff = difficulty === 'easy' || difficulty === 'hard' ? difficulty : 'medium';
         const setsCount = diff === 'easy' ? 3 : (diff === 'hard' ? 4 : 3);
         const repsLabel = diff === 'easy' ? '10-12' : (diff === 'hard' ? '5-8' : '8-12');
-        const restSecs = diff === 'easy' ? 75 : (diff === 'hard' ? 150 : 90);
+        const restSecs = diff === 'easy' ? 75 : (diff === 'hard' ? 120 : 90);
         const focusLabel = primaryFocus.charAt(0).toUpperCase() + primaryFocus.slice(1);
         const pools = {
           easy: {
@@ -35421,9 +35542,9 @@
               { name: 'Seated Calf Raise Machine', equipType: 'machine', equipLabel: 'Machine', defaultWeightLbs: 65, videoUrl: 'https://www.youtube.com/watch?v=JbyjNymZOt0', instructions: 'Lower heels into a full stretch, then press all the way up onto your toes.' }
             ],
             back: [
-              { name: 'Wide-Grip Cable Lat Pulldown', equipType: 'cable', equipLabel: 'Cable', defaultWeightLbs: 85, videoUrl: 'https://www.youtube.com/watch?v=CAwf7n6Luuc', instructions: 'Pull the bar down to your upper chest while driving elbows toward your hips.' },
+              { name: 'Lat Pulldown', equipType: 'cable', equipLabel: 'Cable', defaultWeightLbs: 85, videoUrl: 'https://www.youtube.com/watch?v=CAwf7n6Luuc', instructions: 'Pull the bar down to your upper chest while driving elbows toward your hips.' },
               { name: 'Seated Cable Row', equipType: 'cable', equipLabel: 'Cable', defaultWeightLbs: 85, videoUrl: 'https://www.youtube.com/watch?v=GZbfZ033f74', instructions: 'Sit tall, pull handle to your belly button, and squeeze your shoulder blades.' },
-              { name: 'Chest-Supported Row Machine', equipType: 'machine', equipLabel: 'Machine', defaultWeightLbs: 75, videoUrl: 'https://www.youtube.com/watch?v=H75im9fAUMc', instructions: 'Keep chest pressed against the pad and pull elbows straight back.' },
+              { name: 'Assisted Pull-Up Machine', equipType: 'machine', equipLabel: 'Machine', defaultWeightLbs: 55, videoUrl: 'https://www.youtube.com/watch?v=wFj808u2HWU', instructions: 'Use assist pad to pull chest toward handles and lower slowly.' },
               { name: 'Cable Face Pull', equipType: 'cable', equipLabel: 'Cable', defaultWeightLbs: 35, videoUrl: 'https://www.youtube.com/watch?v=rep-qVOkqgk', instructions: 'Pull the rope toward your forehead and rotate thumbs backward at the end.' },
               { name: 'Cable Bicep Curl', equipType: 'cable', equipLabel: 'Cable', defaultWeightLbs: 35, videoUrl: 'https://www.youtube.com/watch?v=NFzTWp2qpiE', instructions: 'Keep elbows pinned to your sides and curl the bar smoothly toward your shoulders.' }
             ]
@@ -35444,7 +35565,7 @@
               { name: 'Standing Calf Raise Machine', equipType: 'machine', equipLabel: 'Machine', defaultWeightLbs: 110, videoUrl: 'https://www.youtube.com/watch?v=gwLzBJYoWlI', instructions: 'Pause for 1 second at the bottom stretch and 1 second at the top.' }
             ],
             back: [
-              { name: 'Weighted Pull-Up / Lat Pulldown', equipType: 'cable', equipLabel: 'Cable / Bar', defaultWeightLbs: 105, videoUrl: 'https://www.youtube.com/watch?v=CAwf7n6Luuc', instructions: 'Pull chest toward the bar and control the full stretch at the top.' },
+              { name: 'Wide-Grip Lat Pulldown', equipType: 'cable', equipLabel: 'Cable', defaultWeightLbs: 105, videoUrl: 'https://www.youtube.com/watch?v=CAwf7n6Luuc', instructions: 'Pull chest toward the bar and control the full stretch at the top.' },
               { name: 'One-Arm Dumbbell Row', equipType: 'dumbbell', equipLabel: 'Dumbbell', defaultWeightLbs: 55, videoUrl: 'https://www.youtube.com/watch?v=pYcpY20QaE8', instructions: 'Brace one hand on the bench and pull the dumbbell toward your hip.' },
               { name: 'Seated Cable Row', equipType: 'cable', equipLabel: 'Cable', defaultWeightLbs: 100, videoUrl: 'https://www.youtube.com/watch?v=GZbfZ033f74', instructions: 'Keep torso upright and squeeze shoulder blades together.' },
               { name: 'Rear Delt Cable Face Pull', equipType: 'cable', equipLabel: 'Cable', defaultWeightLbs: 40, videoUrl: 'https://www.youtube.com/watch?v=rep-qVOkqgk', instructions: 'Pull rope toward eyes with high elbows and pause.' },
@@ -35468,7 +35589,7 @@
             ],
             back: [
               { name: 'Pendlay Barbell Row', equipType: 'barbell', equipLabel: 'Barbell Compound', defaultWeightLbs: 135, videoUrl: 'https://www.youtube.com/watch?v=h4nkoayPFWw', instructions: 'Start each rep from the floor with flat back and row explosively to lower chest.' },
-              { name: 'Weighted Chin-Up', equipType: 'bodyweight', equipLabel: 'Heavy Compound', defaultWeightLbs: 25, videoUrl: 'https://www.youtube.com/watch?v=brhRXlOhsAM', instructions: 'Full dead hang at bottom, pull chin clearly above the bar.' },
+              { name: 'Overhand Pull-Up', equipType: 'bodyweight', equipLabel: 'Heavy Compound', defaultWeightLbs: 0, videoUrl: 'https://www.youtube.com/watch?v=eGo4IYlbE5g', instructions: 'Full dead hang at bottom, pull chin clearly above the bar.' },
               { name: 'Barbell Bent-Over Row', equipType: 'barbell', equipLabel: 'Barbell Compound', defaultWeightLbs: 145, videoUrl: 'https://www.youtube.com/watch?v=FWJR5Ve8bnQ', instructions: 'Hinge 45 degrees and pull bar smoothly toward your belly button.' },
               { name: 'Barbell Shrug', equipType: 'barbell', equipLabel: 'Barbell Compound', defaultWeightLbs: 185, videoUrl: 'https://www.youtube.com/watch?v=NAqCVe2mwzM', instructions: 'Lift shoulders straight up toward ears and hold for 1 second.' },
               { name: 'EZ-Bar Barbell Curl', equipType: 'barbell', equipLabel: 'Barbell', defaultWeightLbs: 75, videoUrl: 'https://www.youtube.com/watch?v=kwG2ipFRgfo', instructions: 'Keep elbows steady and lower the bar slowly for 3 seconds.' }
@@ -35487,7 +35608,7 @@
         const schedule = [];
         let restCounter = 0;
         for (let d = 0; d < 7; d++) {
-          if (d < daysPerWeek) {
+          if (d < safeDays) {
             const cat = focusRotation[d % focusRotation.length];
             const exTemplateList = pools[diff][cat] || pools[diff].chest;
             const catTitle = cat === 'chest' ? 'Push / Chest' : (cat === 'legs' ? 'Legs & Glutes' : 'Pull / Back');
@@ -35495,7 +35616,7 @@
               daySub: `${catTitle.split(' ')[0]} ${d + 1}`,
               target: `${focusLabel} • ${diff.toUpperCase()}`,
               title: `Day ${d + 1} • ${catTitle} (${diff.toUpperCase()})`,
-              subtitle: `${daysPerWeek}-Day ${focusLabel} Focus • ${diff === 'easy' ? 'Machines & Cables Only (Max 3 Sets)' : (diff === 'hard' ? 'Heavy Barbell Compounds (4-5 Sets)' : 'Balanced Free Weights & Machines (3-4 Sets)')}`,
+              subtitle: `${safeDays}-Day ${focusLabel} Focus`,
               warmupType: cat === 'legs' ? 'lower' : 'upper',
               isWizardGenerated: true,
               exercises: exTemplateList.map((ex, idx) => ({
@@ -35535,7 +35656,7 @@
           return;
         }
         const rawWizardInput = {
-          daysPerWeek: Number(wizardSelectedDays) || 5,
+          daysPerWeek: Math.max(2, Math.min(6, Number(wizardSelectedDays) || 4)),
           primaryFocus: wizardSelectedFocus || 'balanced',
           difficulty: wizardSelectedDifficulty || 'medium',
           baseDiet: normalizeAppBaseDiet(wizardSelectedBaseDiet),
@@ -35547,7 +35668,7 @@
               isValid: true,
               errors: [],
               sanitizedConfig: {
-                daysPerWeek: Math.max(3, Math.min(6, Number(rawWizardInput.daysPerWeek) || 5)),
+                daysPerWeek: Math.max(2, Math.min(6, Number(rawWizardInput.daysPerWeek) || 4)),
                 primaryFocus: rawWizardInput.primaryFocus,
                 difficulty: rawWizardInput.difficulty === 'easy' || rawWizardInput.difficulty === 'hard' ? rawWizardInput.difficulty : 'medium',
                 baseDiet: rawWizardInput.baseDiet,
@@ -35560,141 +35681,49 @@
           showToast(`Setup validated: ${validationRes.errors[0]}`);
         }
 
-        const daysPerWeek = Math.max(3, Math.min(6, Number(validationRes.sanitizedConfig.daysPerWeek) || 5));
+        const daysPerWeek = Math.max(2, Math.min(6, Number(validationRes.sanitizedConfig.daysPerWeek) || 4));
         const primaryFocus = validationRes.sanitizedConfig.primaryFocus || 'balanced';
         const difficulty = validationRes.sanitizedConfig.difficulty;
+        const experienceLevel = difficulty === 'easy' ? 'beginner' : (difficulty === 'hard' ? 'advanced' : 'intermediate');
         const baseDiet = validationRes.sanitizedConfig.baseDiet;
         const intolerances = validationRes.sanitizedConfig.intolerances;
         const dietSummaryLabel = formatAppDietSummary(baseDiet, intolerances);
-        const directive = PROGRAM_WIZARD_DIFFICULTY_DIRECTIVES[difficulty];
-        const dietDirective = getWizardDietPromptLine(baseDiet, intolerances);
+        const includeAbs = Boolean(wizardIncludeAbs);
+        const absPreference = String(wizardAbsPreference || 'cable_crunch');
+        const absFrequency = String(wizardAbsFrequency || '2x_week');
 
         if (runProgramWizardSubmitBtn) {
           runProgramWizardSubmitBtn.disabled = true;
           runProgramWizardSubmitBtn.textContent = 'Building Your Custom Plan...';
         }
         if (programWizardStatusEl) {
-          programWizardStatusEl.textContent = `Generating ${daysPerWeek}-day ${primaryFocus} plan (${difficulty.toUpperCase()} • ${dietSummaryLabel})...`;
+          programWizardStatusEl.textContent = `Generating ${daysPerWeek}-day ${experienceLevel} plan (${dietSummaryLabel})...`;
           programWizardStatusEl.classList.remove('hidden');
         }
 
-        const promptText = [
-          'You are an expert strength coach building a 7-day gym program in strict JSON.',
-          `User Choices: Days Per Week = ${daysPerWeek}, Primary Focus = ${primaryFocus.toUpperCase()}, Difficulty = ${difficulty.toUpperCase()}, Base Diet = ${baseDiet}, Intolerances = ${JSON.stringify(intolerances)}.`,
-          `Rule 1 (Difficulty): ${directive}`,
-          `Rule 2 (Diet & Intolerances): ${dietDirective}`,
-          'Rule 3 (Strict UI Schema): Format every single exercise inside each day\'s exercises array using this exact JSON schema so the UI never crashes:',
-          '[{ "name": "Exercise Name", "sets": 3, "reps": "8-12", "restTimer": "90s", "videoUrl": "https://youtube.com/...", "instructions": "Short setup text" }]',
-          'Rule 4 (Exercise Whitelist): You MUST only select exercises from standard, scientifically validated movements (e.g., Barbell Squat, Cable Crunch). Do not invent names.',
-          'Return ONLY a valid JSON object with shape: { "days": [ ...7 items... ] }.',
-          `Include exactly ${daysPerWeek} lift days (isRest: false) and ${7 - daysPerWeek} rest days (isRest: true).`,
-          'Each lift day must have: { "isRest": false, "daySub": "Short Label", "title": "Day Title", "subtitle": "Short ELI12 Subtitle", "warmupType": "upper" | "lower", "exercises": [ 5 unique exercises matching the strict UI schema ] }.',
-          'Rules: No duplicate exercises on the same day. Plain ELI12 English. Zero emojis. Use simple everyday words only.'
-        ].join('\n');
-
-        function parseWizardRestSec(rawRest) {
-          if (typeof rawRest === 'number' && Number.isFinite(rawRest)) return Math.max(45, Math.min(240, Math.round(rawRest)));
-          const str = String(rawRest || '').trim().toLowerCase();
-          const mMin = str.match(/^(\d+(?:\.\d+)?)\s*(m|min|mins)$/);
-          if (mMin) return Math.max(45, Math.min(240, Math.round(parseFloat(mMin[1]) * 60)));
-          const mSec = str.match(/(\d+)/);
-          return mSec ? Math.max(45, Math.min(240, parseInt(mSec[1], 10))) : (difficulty === 'hard' ? 120 : 90);
-        }
-
+        let generatedPlanObj = null;
         let builtSchedule = null;
-        try {
-          const resp = await fetch('/api/gemini', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: 'gemini-3.8-flash',
-              enableGoogleSearch: false,
-              responseMimeType: 'application/json',
-              prompt: promptText
-            })
+        if (typeof window.generateOnboardingWorkoutPlan === 'function') {
+          generatedPlanObj = window.generateOnboardingWorkoutPlan({
+            daysPerWeek,
+            experienceLevel,
+            includeAbs,
+            absPreference,
+            absFrequency,
+            goal: window.__ikeaWizardGoal || 'build_muscle',
+            equipment: window.__ikeaWizardEquipment || 'full_gym',
+            primaryFocus
           });
-          if (resp && resp.ok) {
-            const data = await resp.json();
-            const rawText = String((data && (data.text || data.reply)) || '').trim();
-            const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-            if (jsonMatch) {
-              const parsed = JSON.parse(jsonMatch[0]);
-              if (parsed && Array.isArray(parsed.days) && parsed.days.length === 7) {
-                const candidate = [];
-                let restCnt = 0;
-                let liftCnt = 0;
-                parsed.days.forEach((dObj, dIdx) => {
-                  const isRest = Boolean(dObj && dObj.isRest) || !Array.isArray(dObj && dObj.exercises) || dObj.exercises.length === 0;
-                  if (isRest) {
-                    candidate.push(restCnt === 0 ? 5 : 6);
-                    restCnt++;
-                  } else {
-                    liftCnt++;
-                    const seenNames = new Set();
-                    const cleanedExercises = [];
-                    dObj.exercises.slice(0, 6).forEach((ex, exIdx) => {
-                      const cleanName = String((ex && ex.name) || '').trim();
-                      if (!cleanName || seenNames.has(cleanName.toLowerCase())) return;
-                      seenNames.add(cleanName.toLowerCase());
-                      let sCount = parseInt(ex.sets, 10) || (difficulty === 'easy' ? 3 : (difficulty === 'hard' ? 4 : 3));
-                      if (difficulty === 'easy') sCount = Math.min(3, Math.max(2, sCount));
-                      else if (difficulty === 'hard') sCount = Math.min(5, Math.max(4, sCount));
-                      else sCount = Math.min(4, Math.max(3, sCount));
-                      const eqType = difficulty === 'easy'
-                        ? (String(ex.equipType || '').toLowerCase() === 'cable' ? 'cable' : 'machine')
-                        : (['machine', 'cable', 'barbell', 'dumbbell', 'bodyweight'].includes(String(ex.equipType || '').toLowerCase()) ? String(ex.equipType).toLowerCase() : (difficulty === 'hard' ? 'barbell' : 'machine'));
-                      const restSeconds = parseWizardRestSec(ex.restTimer !== undefined ? ex.restTimer : ex.rest);
-                      const rawVid = String(ex.videoUrl || '').trim();
-                      const safeVideoUrl = /^https?:\/\//i.test(rawVid)
-                        ? rawVid
-                        : `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanName + ' proper form')}`;
-                      cleanedExercises.push({
-                        id: `wiz_ai_${difficulty}_d${dIdx + 1}_e${exIdx + 1}`,
-                        name: cleanName,
-                        sets: sCount,
-                        reps: String(ex.reps || (difficulty === 'hard' ? '5-8' : '8-12')),
-                        restTimer: `${restSeconds}s`,
-                        rest: restSeconds,
-                        videoUrl: safeVideoUrl,
-                        equipType: eqType,
-                        equipLabel: eqType === 'barbell' ? 'Barbell Compound' : (eqType === 'cable' ? 'Cable' : (eqType === 'dumbbell' ? 'Dumbbell' : 'Machine')),
-                        instructions: String(ex.instructions || 'Set up safely and control every rep.')
-                      });
-                    });
-                    if (cleanedExercises.length >= 3) {
-                      candidate.push({
-                        daySub: String(dObj.daySub || `Day ${dIdx + 1}`).slice(0, 18),
-                        target: `${primaryFocus} • ${difficulty.toUpperCase()}`,
-                        title: String(dObj.title || `Day ${dIdx + 1} Workout (${difficulty.toUpperCase()})`),
-                        subtitle: String(dObj.subtitle || `${daysPerWeek}-Day ${primaryFocus} Plan`),
-                        warmupType: dObj.warmupType === 'lower' ? 'lower' : 'upper',
-                        isWizardGenerated: true,
-                        exercises: cleanedExercises
-                      });
-                    } else {
-                      candidate.push(restCnt === 0 ? 5 : 6);
-                      restCnt++;
-                    }
-                  }
-                });
-                if (candidate.length === 7 && liftCnt >= 3) {
-                  builtSchedule = candidate;
-                }
-              }
-            }
-          }
-        } catch (err) {
-          // Fallback to deterministic difficulty-enforced local program
-        }
-
-        if (!builtSchedule) {
+          builtSchedule = generatedPlanObj.weekSchedule;
+        } else {
           builtSchedule = buildLocalWizardFallbackWeek(daysPerWeek, primaryFocus, difficulty);
+          if (typeof window.enforceDifficultyOnRoutine === 'function') {
+            builtSchedule = window.enforceDifficultyOnRoutine(builtSchedule, difficulty);
+          }
         }
 
-        // Task 4: Strictly enforce difficulty selection (easy/medium/hard) directly on the generated routine
-        if (typeof window.enforceDifficultyOnRoutine === 'function') {
-          builtSchedule = window.enforceDifficultyOnRoutine(builtSchedule, difficulty);
-        }
+        // Prevent legacy `state.crunchDays` injection from duplicating abs or overriding `includeAbs: false`
+        state.crunchDays = [];
 
         const wKey = String(week);
         if (!state.customDayScheduleByWeek || typeof state.customDayScheduleByWeek !== 'object') {
@@ -35753,6 +35782,11 @@
           daysPerWeek,
           primaryFocus,
           difficulty,
+          experienceLevel,
+          includeAbs,
+          absPreference,
+          absFrequency,
+          splitName: generatedPlanObj ? generatedPlanObj.splitName : `${daysPerWeek}-Day Plan`,
           goal: window.__ikeaWizardGoal || 'build_muscle',
           equipment: window.__ikeaWizardEquipment || 'full_gym',
           weeklyWorkoutTarget: daysPerWeek,
@@ -41754,8 +41788,8 @@
           <span>☁️ Save Account (Optional Cloud Sync)</span>
         </button>
         <button type="button" id="open-program-wizard-btn" data-testid="settings-rerun-wizard-btn" class="w-full min-h-[48px] py-2.5 px-3 rounded-xl border border-amber-500/70 bg-amber-600/20 hover:bg-amber-600/30 text-amber-100 text-xs font-extrabold transition flex flex-col items-center justify-center gap-0.5 shadow-sm">
-          <span>⚙️ Re-run Program Setup Wizard</span>
-          <span class="text-[0.6875rem] font-semibold text-amber-200/90">Customize days, goal, gear, or diet anytime</span>
+          <span>⚙️ Edit Preferences &amp; Regenerate Plan</span>
+          <span class="text-[0.6875rem] font-semibold text-amber-200/90">Update days/week, experience level, abs/core, or diet anytime</span>
         </button>
         <button type="button" id="open-settings-diet-modal-btn" class="w-full min-h-[48px] py-2.5 px-3 rounded-xl border border-cyan-500/50 bg-slate-950 hover:bg-slate-800 text-cyan-200 text-xs font-bold transition flex items-center justify-center gap-2">
           <span>⚙️ Diet &amp; Intolerances</span>
@@ -42073,7 +42107,7 @@
     <div class="bg-slate-900 border border-amber-500/50 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl max-h-[94vh] overflow-y-auto text-slate-100">
       <div class="flex items-start justify-between gap-2 border-b border-slate-800 pb-2.5">
         <div class="min-w-0">
-          <div id="ikea-quiz-step-badge" class="text-[0.6875rem] font-extrabold text-emerald-300">Step 1 of 7 • Personal Setup</div>
+          <div id="ikea-quiz-step-badge" class="text-[0.6875rem] font-extrabold text-emerald-300">Step 1 of 8 • Personal Setup</div>
           <h3 id="program-wizard-title" class="text-base font-extrabold text-white mt-0.5">Build Your Custom Plan</h3>
           <p id="program-wizard-subtitle" class="text-xs text-slate-300 mt-0.5">One simple choice per screen. Start right away in free Guest Mode.</p>
         </div>
@@ -42200,14 +42234,15 @@
         </div>
       </div>
 
-      <!-- STEP 2: Experience & Primary Focus -->
-      <div class="ikea-quiz-step hidden space-y-3" data-step="2">
+      <!-- STEP 2: Experience Level & Primary Focus -->
+      <div class="ikea-quiz-step hidden space-y-3" data-step="2" id="wizard-experience-step">
         <div class="space-y-1.5">
-          <div class="text-sm font-extrabold text-white">3. How long have you lifted weights?</div>
-          <div class="grid grid-cols-1 gap-1.5">
-            <button type="button" data-wizard-diff="easy" class="wizard-diff-pill min-h-[44px] py-2 px-3 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700 text-left">Easy (Beginner) — Machines &amp; Cables Only, Max 3 Sets</button>
-            <button type="button" data-wizard-diff="medium" class="wizard-diff-pill min-h-[44px] py-2 px-3 rounded-xl border text-xs font-extrabold bg-amber-600/25 text-amber-100 border-amber-500 text-left">Medium (Standard) — Free Weights &amp; Machines, 3–4 Sets</button>
-            <button type="button" data-wizard-diff="hard" class="wizard-diff-pill min-h-[44px] py-2 px-3 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700 text-left">Hard (Advanced) — Heavy Barbell Compounds, 4–5 Sets</button>
+          <div class="text-sm font-extrabold text-white">3. What is your experience level?</div>
+          <p class="text-xs text-slate-300">Beginners get Lat Pulldowns or Assisted Pull-Ups instead of unassisted Pull-Ups.</p>
+          <div class="grid grid-cols-1 gap-2">
+            <button type="button" data-wizard-diff="easy" data-wizard-level="beginner" class="wizard-diff-pill min-h-[48px] py-2.5 px-3 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700 text-left">Beginner — Lat Pulldown / Assisted Pull-Ups, Machines &amp; Cables (3 Sets)</button>
+            <button type="button" data-wizard-diff="medium" data-wizard-level="intermediate" class="wizard-diff-pill min-h-[48px] py-2.5 px-3 rounded-xl border text-xs font-extrabold bg-amber-600/25 text-amber-100 border-amber-500 text-left">Intermediate — Free Weights, Pull-Ups &amp; Machines (3–4 Sets)</button>
+            <button type="button" data-wizard-diff="hard" data-wizard-level="advanced" class="wizard-diff-pill min-h-[48px] py-2.5 px-3 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700 text-left">Advanced — Heavy Barbell Compounds &amp; Pull-Ups (4 Sets)</button>
           </div>
         </div>
         <div class="space-y-1.5">
@@ -42233,25 +42268,73 @@
         </div>
       </div>
 
-      <!-- STEP 4: Weekly Schedule -->
-      <div class="ikea-quiz-step hidden space-y-2" data-step="4">
-        <div class="text-sm font-extrabold text-white">5. How many days per week?</div>
-        <p class="text-xs text-slate-300">Flexible weekly target. Missing a day will never punish you.</p>
-        <div class="grid grid-cols-4 gap-1.5" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));">
-          <button type="button" data-wizard-days="3" class="wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">3 Days</button>
-          <button type="button" data-wizard-days="4" class="wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">4 Days</button>
-          <button type="button" data-wizard-days="5" class="wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-extrabold bg-amber-600/25 text-amber-100 border-amber-500">5 Days</button>
-          <button type="button" data-wizard-days="6" class="wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">6 Days</button>
+      <!-- STEP 4: Weekly Schedule (2, 3, 4, 5, or 6 Training Days) -->
+      <div class="ikea-quiz-step hidden space-y-2.5" data-step="4" id="wizard-schedule-step">
+        <div class="text-sm font-extrabold text-white">5. How many training days per week?</div>
+        <p class="text-xs text-slate-300">Pick 2 to 6 days. We build distinct workout days with balanced splits.</p>
+        <div class="grid grid-cols-5 gap-2" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));" role="group" aria-label="Training days per week">
+          <button type="button" data-wizard-days="2" aria-label="2 training days per week" class="wizard-days-pill min-h-[48px] min-w-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">2 Days</button>
+          <button type="button" data-wizard-days="3" aria-label="3 training days per week" class="wizard-days-pill min-h-[48px] min-w-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">3 Days</button>
+          <button type="button" data-wizard-days="4" aria-label="4 training days per week" class="wizard-days-pill min-h-[48px] min-w-[48px] py-2 px-2 rounded-xl border-2 text-xs font-extrabold bg-amber-600/25 text-amber-100 border-amber-500">4 Days</button>
+          <button type="button" data-wizard-days="5" aria-label="5 training days per week" class="wizard-days-pill min-h-[48px] min-w-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">5 Days</button>
+          <button type="button" data-wizard-days="6" aria-label="6 training days per week" class="wizard-days-pill min-h-[48px] min-w-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">6 Days</button>
         </div>
+        <p id="wizard-schedule-split-preview" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-emerald-200 leading-snug">
+          Selected Split: 4-Day Upper / Lower split (Upper A, Lower A, Upper B, Lower B).
+        </p>
         <div id="program-wizard-overtraining-warning" role="alert" class="hidden rounded-xl border border-amber-500/60 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-100 leading-relaxed">
           Warning: Muscles need rest to grow. It is best to rest after 3 or 4 days of lifting.
         </div>
       </div>
 
-        <!-- STEP 5: Diet & Intolerances -->
-      <div class="ikea-quiz-step hidden space-y-3" data-step="5" id="wizard-diet-step">
+      <!-- STEP 5: Evidence-Based Abs / Core Options -->
+      <div class="ikea-quiz-step hidden space-y-3" data-step="5" id="wizard-abs-core-step" data-testid="onboarding-abs-core-step">
+        <div class="space-y-1">
+          <div class="text-sm font-extrabold text-white">6. Include dedicated Abs / Core work?</div>
+          <p class="text-xs text-slate-300">Adds targeted core exercises at the end of your workouts.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));" role="group" aria-label="Include dedicated Abs and Core work">
+          <button type="button" data-wizard-abs-include="yes" aria-label="Yes, include dedicated Abs and Core work" aria-pressed="true" class="wizard-abs-include-pill min-h-[48px] min-w-[48px] py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold bg-emerald-600/20 text-emerald-100 border-emerald-400">Yes</button>
+          <button type="button" data-wizard-abs-include="no" aria-label="No, skip direct Abs and Core work" aria-pressed="false" class="wizard-abs-include-pill min-h-[48px] min-w-[48px] py-2.5 px-3 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">No</button>
+        </div>
+
+        <div id="wizard-abs-options-panel" class="space-y-2.5 pt-1">
+          <div class="space-y-1.5">
+            <div class="text-xs font-extrabold text-slate-200">Choose your Abs / Core focus:</div>
+            <div class="grid grid-cols-1 gap-2" role="group" aria-label="Abs and Core exercise style">
+              <button type="button" data-wizard-abs-pref="cable_crunch" aria-pressed="true" class="wizard-abs-pref-pill min-h-[48px] w-full py-2.5 px-3 rounded-xl border-2 text-left text-xs font-extrabold bg-emerald-600/20 text-emerald-100 border-emerald-400">
+                <span class="block">Cable Crunch (Recommended)</span>
+                <span class="block text-[0.6875rem] font-normal text-slate-200 mt-0.5">Default gym hypertrophy option. Curl ribs toward pelvis with hips still.</span>
+              </button>
+              <button type="button" data-wizard-abs-pref="bodyweight_flexion" aria-pressed="false" class="wizard-abs-pref-pill min-h-[48px] w-full py-2.5 px-3 rounded-xl border text-left text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">
+                <span class="block">No Cable / Bodyweight Flexion</span>
+                <span class="block text-[0.6875rem] font-normal text-slate-300 mt-0.5">Reverse Crunch (Beginner) or Hanging Leg Raise (Intermediate / Advanced).</span>
+              </button>
+              <button type="button" data-wizard-abs-pref="core_stability" aria-pressed="false" class="wizard-abs-pref-pill min-h-[48px] w-full py-2.5 px-3 rounded-xl border text-left text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">
+                <span class="block">Back-Sensitive / Core Stability</span>
+                <span class="block text-[0.6875rem] font-normal text-slate-300 mt-0.5">Plank / Dead Bug (Beginner) or Ab Wheel Rollout (Intermediate / Advanced).</span>
+              </button>
+              <button type="button" data-wizard-abs-pref="mix" aria-pressed="false" class="wizard-abs-pref-pill min-h-[48px] w-full py-2.5 px-3 rounded-xl border text-left text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">
+                <span class="block">Mix</span>
+                <span class="block text-[0.6875rem] font-normal text-slate-300 mt-0.5">Alternates Cable Crunch with your level-matched flexion or stability move.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-xs font-extrabold text-slate-200">Abs frequency:</div>
+            <div class="grid grid-cols-2 gap-2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));" role="group" aria-label="Abs workout frequency">
+              <button type="button" data-wizard-abs-freq="2x_week" aria-pressed="true" class="wizard-abs-freq-pill min-h-[48px] min-w-[48px] py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold bg-amber-600/25 text-amber-100 border-amber-500">2x/week (Default)</button>
+              <button type="button" data-wizard-abs-freq="every_workout" aria-pressed="false" class="wizard-abs-freq-pill min-h-[48px] min-w-[48px] py-2.5 px-3 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Every workout</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 6: Diet & Intolerances -->
+      <div class="ikea-quiz-step hidden space-y-3" data-step="6" id="wizard-diet-step">
         <div class="space-y-1.5">
-          <div class="text-sm font-extrabold text-white">6. What is your diet preference?</div>
+          <div class="text-sm font-extrabold text-white">7. What is your diet preference?</div>
           <div class="grid grid-cols-2 gap-2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;" role="group" aria-label="Base Diet Selection">
             <button type="button" data-wizard-diet="Omnivore (Cheapest)" class="wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Omnivore (Cheapest)</button>
             <button type="button" data-wizard-diet="Vegan" class="wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Vegan</button>
@@ -42273,8 +42356,8 @@
         </div>
       </div>
 
-      <!-- STEP 6 (Task 2): Special Screen Layout Accessibility Customization -->
-      <div class="ikea-quiz-step hidden space-y-3" data-step="6" id="wizard-accessibility-step" data-testid="onboarding-accessibility-step">
+      <!-- STEP 7 (Task 2): Special Screen Layout Accessibility Customization -->
+      <div class="ikea-quiz-step hidden space-y-3" data-step="7" id="wizard-accessibility-step" data-testid="onboarding-accessibility-step">
         <div class="space-y-1">
           <div id="wizard-accessibility-question" class="text-sm font-extrabold text-white">Do you need a special screen layout?</div>
           <p class="text-xs text-slate-300 leading-relaxed">
@@ -43074,6 +43157,15 @@
               </button>
               <p id="account-passkey-status-msg" role="status" aria-live="polite" class="hidden text-xs font-semibold text-emerald-300 leading-snug"></p>
             </div>
+
+            <button
+              type="button"
+              id="account-edit-regenerate-plan-btn"
+              data-testid="account-edit-regenerate-plan-btn"
+              class="w-full min-h-[48px] py-2.5 px-4 rounded-xl border border-amber-500/70 bg-amber-600/20 hover:bg-amber-600/30 text-amber-100 font-extrabold text-xs shadow transition"
+            >
+              ⚙️ Edit Preferences &amp; Regenerate Plan
+            </button>
 
             <button type="button" id="continue-active-account-btn" class="w-full min-h-[44px] py-2 px-4 rounded-xl bg-green-700 hover:bg-green-800 text-white font-extrabold text-xs shadow transition">
               ✓ Continue to Workout

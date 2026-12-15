@@ -261,7 +261,9 @@ export function toggleChecklistKey(
 export function shouldShowPullupsInActiveDay(input: {
   isRestDay: boolean;
   pullupViewMode?: 'selected' | 'all' | string;
+  hasPullupProgramSession?: boolean;
 }): boolean {
+  if (input.hasPullupProgramSession === false) return false;
   if (input.pullupViewMode === 'all') return true;
   return !Boolean(input.isRestDay);
 }
