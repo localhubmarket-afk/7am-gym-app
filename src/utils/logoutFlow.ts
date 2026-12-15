@@ -8,8 +8,12 @@ import {
   PLEASE_LOG_IN_HEADING,
   PLEASE_LOG_IN_SUBTITLE
 } from './loginGateAndAuthFlow';
+import {
+  GUEST_GYM_STATE_STORAGE_KEY,
+  LEGACY_GLOBAL_GYM_STATE_STORAGE_KEYS
+} from './workoutSyncEngine';
 
-export const DEFAULT_APP_STATE_STORAGE_KEY = 'bws_vegan_7am_app_v1';
+export const DEFAULT_APP_STATE_STORAGE_KEY = GUEST_GYM_STATE_STORAGE_KEY;
 export const LOGGED_OUT_HEADER_BUTTON_LABEL = 'Log In';
 export const LOGGED_OUT_SYNC_STATUS_LABEL = GUEST_MODE_BANNER_LABEL;
 export const LOGGED_OUT_SYNC_ACCOUNT_PILL = 'Guest';
@@ -178,21 +182,15 @@ export function buildCleanLoggedOutGuestState(
     typeof prev.cloudDbUrl === 'string' && isValidSyncUrl(prev.cloudDbUrl.trim())
       ? prev.cloudDbUrl.trim()
       : '';
-  const keptDiet =
-    typeof prev.selectedDiet === 'string' && prev.selectedDiet.trim()
-      ? prev.selectedDiet.trim()
-      : typeof prev.baseDiet === 'string' && prev.baseDiet.trim()
-        ? prev.baseDiet.trim()
-        : 'Vegan';
 
   return {
     isGuestMode: true,
     isExplicitLoggedOutGuest: true,
     loggedOutAt: nowIso,
-    onboardingComplete: true,
-    userHasCompletedOnboarding: true,
-    hasCompletedFirstSetup: true,
-    francoisWeek1RestoredV2: true,
+    onboardingCompleted: false,
+    onboardingComplete: false,
+    userHasCompletedOnboarding: false,
+    hasCompletedFirstSetup: false,
     cloudDbUrl: safeCustomUrl,
     selectedDayIndex: 0,
     currentWeek: 1,
@@ -208,6 +206,7 @@ export function buildCleanLoggedOutGuestState(
     exerciseHistory: {},
     exerciseNotes: {},
     exerciseUnitPrefs: {},
+    barbellConfig: {},
     exerciseSwaps: {},
     swappedExercises: {},
     revertedMachineSwaps: {},
@@ -233,7 +232,10 @@ export function buildCleanLoggedOutGuestState(
     biometricsHistory: [],
     geminiChatHistory: [],
     gymLocker: { pin: '', photoDataUrl: '', updatedAt: null },
+    gymShoe: null,
     shoeTracker: null,
+    workoutPlan: null,
+    programWizardConfig: null,
     accountsByEmail: {},
     capturedLeads: [],
     undoBackup: null,
@@ -245,20 +247,30 @@ export function buildCleanLoggedOutGuestState(
     audioMode: prev.audioMode || 'sound_vibe',
     timerTone: prev.timerTone || 'warm_marimba',
     timerVolume: typeof prev.timerVolume === 'number' ? prev.timerVolume : 0.55,
-    baseDiet: keptDiet,
-    diet: keptDiet,
-    selectedDiet: keptDiet,
-    intolerances: Array.isArray(prev.intolerances) ? [...prev.intolerances] : [],
+    baseDiet: '',
+    diet: '',
+    selectedDiet: '',
+    dietPreference: '',
+    intolerances: [],
     weeklyRestDays: { default: [5, 6] },
     customDayScheduleByWeek: {},
     userProfile: {
       name: '',
+      displayName: '',
       email: '',
       phone: '',
       avatarUrl: '',
       supabaseUserId: '',
-      goal: '6-Pack Recomp',
-      diet: keptDiet,
+      goal: '',
+      goalType: '',
+      diet: '',
+      height: null,
+      heightCm: null,
+      heightUnit: 'cm',
+      startWeightLbs: null,
+      currentWeightLbs: null,
+      targetWeightLbs: null,
+      unitPreference: 'lbs',
       gymTime: '07:00',
       authProvider: 'guest_local',
       isGuest: true,
@@ -266,8 +278,8 @@ export function buildCleanLoggedOutGuestState(
       oauthVerified: false,
       signedInAt: null
     },
-    updatedAt: nowIso,
-    last_updated: nowIso
+    updatedAt: null,
+    last_updated: null
   };
 }
 
@@ -478,13 +490,20 @@ export async function executeLogoutSessionTermination(
     // Ignore cookie clearing restrictions
   }
 
-  // Clear local offline queues, Guest Mode opt-in flag, & IndexedDB mirrors so user returns directly to "Please Log In" gate
+  // Clear local offline queues, active workout resume banner, Guest Mode opt-in flag, & legacy shared keys
   if (ls) {
-    for (const qKey of [
+    const keysToRemove = [
       'sync_outbox',
       'budget_gym_offline_sync_queue_v1',
+      'budget_gym_active_session_v1',
       GUEST_ACCEPTED_STORAGE_KEY
-    ]) {
+    ];
+    for (const legKey of LEGACY_GLOBAL_GYM_STATE_STORAGE_KEYS) {
+      if (legKey !== options.storageKey) {
+        keysToRemove.push(legKey);
+      }
+    }
+    for (const qKey of keysToRemove) {
       try {
         ls.removeItem(qKey);
       } catch {
@@ -494,7 +513,7 @@ export async function executeLogoutSessionTermination(
   }
   await clearAllGymIndexedDbStores().catch(() => {});
 
-  // Step 4: Reset active in-memory workspace + localStorage to clean logged-out Guest Mode
+  // Step 4: Reset active in-memory workspace + Guest localStorage (`gym_state_guest`) to clean neutral state
   const cleanGuestState = buildCleanLoggedOutGuestState(options.stateObj);
   if (options.stateObj && typeof options.stateObj === 'object') {
     for (const existingKey of Object.keys(options.stateObj)) {
@@ -506,8 +525,12 @@ export async function executeLogoutSessionTermination(
   }
 
   if (ls) {
+    const serializedGuest = JSON.stringify(cleanGuestState);
     try {
-      ls.setItem(storageKey, JSON.stringify(cleanGuestState));
+      ls.setItem(storageKey, serializedGuest);
+      if (storageKey !== GUEST_GYM_STATE_STORAGE_KEY) {
+        ls.setItem(GUEST_GYM_STATE_STORAGE_KEY, serializedGuest);
+      }
     } catch {
       // Ignore quota errors
     }

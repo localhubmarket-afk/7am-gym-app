@@ -4,7 +4,509 @@ import {
   serializeStateForPersistence,
   type DelayedCloudPushController
 } from './workoutLogic';
-import { sanitizeStateSyncUrlFields, sanitizeSyncUrl } from './cloudDatabaseSync';
+import {
+  isPlaceholderIdentityEmail,
+  normalizeSyncEmail,
+  sanitizeStateSyncUrlFields,
+  sanitizeSyncUrl
+} from './cloudDatabaseSync';
+
+export const GUEST_GYM_STATE_STORAGE_KEY = 'gym_state_guest';
+export const USER_GYM_STATE_STORAGE_KEY_PREFIX = 'gym_state_';
+export const LEGACY_GLOBAL_GYM_STATE_STORAGE_KEYS = [
+  'bws_vegan_7am_app_v1',
+  'bws_5day_gym_state_v1'
+] as const;
+
+/**
+ * Resolves the strictly isolated `localStorage` key for the active user:
+ * - Authenticated user -> `gym_state_<email>` (e.g. `gym_state_localhubmarket@gmail.com`)
+ * - Guest Mode / unauthenticated -> `gym_state_guest`
+ */
+export function resolveScopedGymStateStorageKey(email?: string | null): string {
+  const cleanEmail = normalizeSyncEmail(email);
+  if (!cleanEmail) {
+    return GUEST_GYM_STATE_STORAGE_KEY;
+  }
+  return `${USER_GYM_STATE_STORAGE_KEY_PREFIX}${cleanEmail}`;
+}
+
+/**
+ * Creates a clean, neutral user profile with zero hardcoded personal stats, diet, or shoes.
+ */
+export function createNeutralUserProfile(email?: string | null): Record<string, any> {
+  const cleanEmail = normalizeSyncEmail(email);
+  const isGuest = !cleanEmail;
+  return {
+    name: '',
+    displayName: '',
+    email: cleanEmail,
+    phone: '',
+    avatarUrl: '',
+    supabaseUserId: '',
+    goal: '',
+    goalType: '',
+    diet: '',
+    gymTime: '07:00',
+    height: null,
+    heightCm: null,
+    heightUnit: 'cm',
+    startWeightLbs: null,
+    currentWeightLbs: null,
+    targetWeightLbs: null,
+    unitPreference: 'lbs',
+    isHsaFsaEligible: false,
+    isCorporateWellnessSponsored: false,
+    billingRouteStub: 'free_beta_direct',
+    isGuest,
+    explicitLoggedOut: isGuest,
+    oauthVerified: !isGuest,
+    authProvider: isGuest ? 'guest_local' : 'supabase_auth',
+    signedInAt: null
+  };
+}
+
+/**
+ * Creates a clean, neutral empty default `gym_state` for brand-new accounts or guest resets.
+ * Never pre-populates personal diet ("Vegan"), personal shoes ("Nike Metcon 9"),
+ * personal height/weight, or personal preset workout plans.
+ */
+export function createNeutralDefaultGymState(email?: string | null): Record<string, any> {
+  const cleanEmail = normalizeSyncEmail(email);
+  const isGuest = !cleanEmail;
+  return {
+    isGuestMode: isGuest,
+    isExplicitLoggedOutGuest: isGuest,
+    onboardingCompleted: false,
+    onboardingComplete: false,
+    userHasCompletedOnboarding: false,
+    hasCompletedFirstSetup: false,
+    selectedDayIndex: 0,
+    currentWeek: 1,
+    selectedWeek: 1,
+    maxUnlockedWeek: 1,
+    weightUnit: 'lbs',
+    diet: '',
+    baseDiet: '',
+    selectedDiet: '',
+    dietPreference: '',
+    intolerances: [],
+    gymShoe: null,
+    shoeTracker: null,
+    workoutPlan: null,
+    programWizardConfig: null,
+    completedWeeks: {},
+    clearedDaysMap: {},
+    workoutLogs: {},
+    pullupLogs: {},
+    cardioLogs: {},
+    cardioUiModeByEx: {},
+    warmupLogs: {},
+    exerciseHistory: {},
+    exerciseNotes: {},
+    exerciseUnitPrefs: {},
+    barbellConfig: {},
+    exerciseSwaps: {},
+    swappedExercises: {},
+    revertedMachineSwaps: {},
+    historyExerciseSwaps: {},
+    checkedMeals: {},
+    checkedMealIngredients: {},
+    checkedEssentials: {},
+    checkedGroceries: {},
+    customShoppingItems: [],
+    shopBrandOverrides: {},
+    fuelLogs: {},
+    fuelDaySnapshots: {},
+    loggedMealSnapshots: {},
+    fuelCustomizations: {},
+    prepNotes: {},
+    sideSaladsByDay: {},
+    sideSaladRebalanceMode: 'auto_adjust',
+    sideSaladMealAdjustmentsByDay: {},
+    openSaladRecipeDrawers: {},
+    waterIntakeLogs: {},
+    waterLogsMl: {},
+    flexMealOverridesByDay: {},
+    quickAddCaloriesByDay: {},
+    bodyWeightLogs: [],
+    progressPhotos: [],
+    biometricsSnapshot: null,
+    biometricsHistory: [],
+    geminiChatHistory: [],
+    gymLocker: { pin: '', photoDataUrl: '', updatedAt: null },
+    accountsByEmail: {},
+    capturedLeads: [],
+    undoBackup: null,
+    fullStateUndoBackup: null,
+    pendingMachineSwapPreviews: {},
+    openImagePanels: {},
+    cardCollapsedState: {},
+    weeklyRestDays: { default: [5, 6] },
+    customDayExercises: {},
+    customDayScheduleByWeek: {},
+    manualScheduleOverrideByWeek: {},
+    userProfile: createNeutralUserProfile(cleanEmail),
+    cloudDbUrl: '',
+    updatedAt: null,
+    last_updated: null
+  };
+}
+
+function hasNonEmptyRecord(val: unknown): boolean {
+  return Boolean(val && typeof val === 'object' && !Array.isArray(val) && Object.keys(val as Record<string, unknown>).length > 0);
+}
+
+/**
+ * Infers whether an existing Supabase cloud `gym_state` row has already completed onboarding.
+ * Preserves 100% backward compatibility for legacy accounts (e.g. `user_bergeret.francois@gmail.com`)
+ * whose saved Supabase row predates the explicit `onboardingCompleted` boolean flag.
+ */
+export function inferOnboardingCompletedFromCloudState(
+  remoteData?: Record<string, any> | null
+): boolean {
+  if (!remoteData || typeof remoteData !== 'object' || Array.isArray(remoteData)) {
+    return false;
+  }
+
+  // If explicitly marked false on an un-onboarded state and no legacy flag is true, require onboarding
+  if (
+    remoteData.onboardingCompleted === false &&
+    remoteData.onboardingComplete !== true &&
+    remoteData.userHasCompletedOnboarding !== true &&
+    remoteData.hasCompletedFirstSetup !== true
+  ) {
+    return false;
+  }
+
+  if (
+    remoteData.onboardingCompleted === true ||
+    remoteData.onboardingComplete === true ||
+    remoteData.userHasCompletedOnboarding === true ||
+    remoteData.hasCompletedFirstSetup === true
+  ) {
+    return true;
+  }
+
+  // Legacy populated Supabase row detection: infer `onboardingCompleted: true` when real user data exists
+  if (
+    hasNonEmptyRecord(remoteData.workoutLogs) ||
+    hasNonEmptyRecord(remoteData.pullupLogs) ||
+    hasNonEmptyRecord(remoteData.cardioLogs) ||
+    hasNonEmptyRecord(remoteData.warmupLogs) ||
+    hasNonEmptyRecord(remoteData.exerciseHistory) ||
+    hasNonEmptyRecord(remoteData.checkedMeals) ||
+    hasNonEmptyRecord(remoteData.fuelLogs) ||
+    hasNonEmptyRecord(remoteData.checkedGroceries) ||
+    hasNonEmptyRecord(remoteData.customDayScheduleByWeek)
+  ) {
+    return true;
+  }
+
+  if (
+    (Array.isArray(remoteData.bodyWeightLogs) && remoteData.bodyWeightLogs.length > 0) ||
+    (Array.isArray(remoteData.progressPhotos) && remoteData.progressPhotos.length > 0)
+  ) {
+    return true;
+  }
+
+  if (
+    Number(remoteData.currentWeek) > 1 ||
+    Number(remoteData.selectedWeek) > 1 ||
+    Number(remoteData.maxUnlockedWeek) > 1
+  ) {
+    return true;
+  }
+
+  if (
+    (typeof remoteData.diet === 'string' && remoteData.diet.trim() !== '') ||
+    (typeof remoteData.baseDiet === 'string' && remoteData.baseDiet.trim() !== '') ||
+    (typeof remoteData.selectedDiet === 'string' && remoteData.selectedDiet.trim() !== '') ||
+    (remoteData.workoutPlan && typeof remoteData.workoutPlan === 'object') ||
+    (remoteData.programWizardConfig && typeof remoteData.programWizardConfig === 'object') ||
+    (remoteData.gymShoe && typeof remoteData.gymShoe === 'object') ||
+    (remoteData.shoeTracker && typeof remoteData.shoeTracker === 'object')
+  ) {
+    return true;
+  }
+
+  const prof = remoteData.userProfile;
+  if (prof && typeof prof === 'object') {
+    if (
+      (typeof prof.displayName === 'string' && prof.displayName.trim() !== '') ||
+      (typeof prof.heightCm === 'number' && Number.isFinite(prof.heightCm) && prof.heightCm > 0) ||
+      (typeof prof.height === 'number' && Number.isFinite(prof.height) && prof.height > 0) ||
+      (typeof prof.currentWeightLbs === 'number' && Number.isFinite(prof.currentWeightLbs) && prof.currentWeightLbs > 0)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Determines whether a signed-in user must complete the first-time onboarding flow
+ * before accessing the main workout dashboard.
+ */
+export function shouldTriggerNewUserOnboarding(
+  stateObj?: Record<string, any> | null,
+  isAuthenticated: boolean = false
+): boolean {
+  if (!isAuthenticated) return false;
+  if (!stateObj || typeof stateObj !== 'object') return true;
+  if (stateObj.onboardingCompleted === false) return true;
+  if (
+    stateObj.onboardingCompleted === true ||
+    stateObj.onboardingComplete === true ||
+    stateObj.userHasCompletedOnboarding === true ||
+    stateObj.hasCompletedFirstSetup === true
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Reads ONLY the scoped `localStorage` entry for `email` (`gym_state_<email>`) or Guest (`gym_state_guest`).
+ * Never reads legacy global keys or another user's cached `localStorage` entry.
+ */
+export function readScopedGymStateFromStorage(
+  storage?: Pick<Storage, 'getItem'> | null,
+  email?: string | null
+): Record<string, any> | null {
+  if (!storage || typeof storage.getItem !== 'function') return null;
+  const cleanEmail = normalizeSyncEmail(email);
+  const key = resolveScopedGymStateStorageKey(cleanEmail);
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const storedEmail = normalizeSyncEmail(parsed?.userProfile?.email);
+    if (cleanEmail && storedEmail && storedEmail !== cleanEmail) {
+      return null;
+    }
+    if (!cleanEmail && storedEmail && !isPlaceholderIdentityEmail(storedEmail)) {
+      return null;
+    }
+    return parsed as Record<string, any>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Writes `stateObj` strictly into the active user's scoped `localStorage` key
+ * (`gym_state_<email>` for authenticated users, `gym_state_guest` for Guest Mode).
+ */
+export function writeScopedGymStateToStorage(
+  storage: Pick<Storage, 'setItem'> | null | undefined,
+  stateObj: Record<string, any>,
+  email?: string | null
+): string {
+  const cleanEmail = normalizeSyncEmail(email);
+  const key = resolveScopedGymStateStorageKey(cleanEmail);
+  if (!storage || typeof storage.setItem !== 'function') return key;
+  try {
+    storage.setItem(key, serializeStateForPersistence(stateObj));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return key;
+}
+
+/**
+ * Immediately clears all keys on the in-memory `targetState` object and replaces it with
+ * a fresh clean neutral default state for `nextEmail` (or Guest when signing out),
+ * preventing any cross-account in-memory or `localStorage` leakage.
+ */
+export function resetInMemoryStateForAccountTransition(
+  targetState: Record<string, any>,
+  nextEmail?: string | null
+): Record<string, any> {
+  const cleanNext = createNeutralDefaultGymState(nextEmail);
+  if (!targetState || typeof targetState !== 'object') {
+    return cleanNext;
+  }
+  for (const key of Object.keys(targetState)) {
+    delete targetState[key];
+  }
+  Object.assign(targetState, cleanNext);
+  return targetState;
+}
+
+export interface OnboardingSubmissionInput {
+  stateObj: Record<string, any>;
+  email?: string | null;
+  name?: string | null;
+  heightCm?: number | null;
+  heightUnit?: 'cm' | 'ft_in';
+  weightLbs?: number | null;
+  weightUnit?: 'lbs' | 'kg';
+  diet: string;
+  intolerances?: string[];
+  gymShoe?: {
+    brand?: string | null;
+    model?: string | null;
+    category?: string | null;
+    purchaseDate?: string | null;
+    photoDataUrl?: string | null;
+    aiNote?: string | null;
+  } | null;
+  workoutPlan?: any;
+  programWizardConfig?: Record<string, any> | null;
+  customDaySchedule?: any[];
+  weeklyWorkoutTarget?: number;
+  adhdFriendlyView?: boolean;
+  dyslexiaFriendlyView?: boolean;
+  storage?: Pick<Storage, 'setItem'> | null;
+  nowIso?: string;
+}
+
+/**
+ * Applies a user's completed first-time onboarding answers onto their state object
+ * and marks `onboardingCompleted: true` so it can be persisted to `user_<email>` in Supabase.
+ */
+export function applyOnboardingSubmissionToState(
+  input: OnboardingSubmissionInput
+): Record<string, any> {
+  const nowIso = input.nowIso || new Date().toISOString();
+  const stateObj =
+    input.stateObj && typeof input.stateObj === 'object'
+      ? input.stateObj
+      : createNeutralDefaultGymState(input.email);
+
+  const cleanEmail = normalizeSyncEmail(input.email || stateObj?.userProfile?.email);
+  const isGuest = !cleanEmail;
+  const cleanName = String(input.name ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const cleanDiet = String(input.diet ?? '').trim();
+  const dietLower = cleanDiet.toLowerCase();
+  const dietId = dietLower.includes('keto')
+    ? 'keto'
+    : dietLower.includes('vegetarian')
+      ? 'vegetarian'
+      : dietLower.includes('omnivore') || dietLower === 'any'
+        ? 'any'
+        : dietLower.includes('vegan')
+          ? 'vegan'
+          : cleanDiet.toLowerCase();
+
+  const validHeight =
+    typeof input.heightCm === 'number' && Number.isFinite(input.heightCm) && input.heightCm > 0
+      ? Math.round(input.heightCm * 10) / 10
+      : null;
+  const validWeight =
+    typeof input.weightLbs === 'number' && Number.isFinite(input.weightLbs) && input.weightLbs > 0
+      ? Math.round(input.weightLbs * 10) / 10
+      : null;
+
+  if (!stateObj.userProfile || typeof stateObj.userProfile !== 'object') {
+    stateObj.userProfile = createNeutralUserProfile(cleanEmail);
+  }
+
+  stateObj.userProfile = {
+    ...stateObj.userProfile,
+    displayName: cleanName || stateObj.userProfile.displayName || '',
+    name: cleanName || stateObj.userProfile.displayName || (isGuest ? 'Guest' : 'Account'),
+    email: cleanEmail,
+    diet: cleanDiet,
+    height: validHeight,
+    heightCm: validHeight,
+    heightUnit: input.heightUnit || stateObj.userProfile.heightUnit || 'cm',
+    currentWeightLbs: validWeight,
+    startWeightLbs: stateObj.userProfile.startWeightLbs ?? validWeight,
+    unitPreference: input.weightUnit === 'kg' ? 'kg' : 'lbs',
+    isGuest,
+    explicitLoggedOut: false,
+    authProvider: isGuest
+      ? 'guest_local'
+      : stateObj.userProfile.authProvider && stateObj.userProfile.authProvider !== 'guest_local'
+        ? stateObj.userProfile.authProvider
+        : 'supabase_auth'
+  };
+
+  if (validWeight !== null && (!Array.isArray(stateObj.bodyWeightLogs) || stateObj.bodyWeightLogs.length === 0)) {
+    stateObj.bodyWeightLogs = [
+      {
+        date: nowIso.slice(0, 10),
+        weight: validWeight,
+        unit: input.weightUnit === 'kg' ? 'kg' : 'lbs',
+        note: 'Onboarding weigh-in'
+      }
+    ];
+  }
+
+  stateObj.isGuestMode = isGuest;
+  stateObj.isExplicitLoggedOutGuest = false;
+  stateObj.diet = cleanDiet;
+  stateObj.baseDiet = cleanDiet;
+  stateObj.selectedDiet = cleanDiet;
+  stateObj.dietPreference = dietId;
+  stateObj.intolerances = Array.isArray(input.intolerances) ? [...input.intolerances] : [];
+
+  const shoeBrand = String(input.gymShoe?.brand ?? '').trim();
+  const shoeModel = String(input.gymShoe?.model ?? '').trim();
+  const shoePhoto = String(input.gymShoe?.photoDataUrl ?? '').trim();
+  if (input.gymShoe && (shoeBrand || shoeModel || shoePhoto)) {
+    stateObj.gymShoe = {
+      brand: shoeBrand,
+      model: shoeModel,
+      category: String(input.gymShoe.category || 'cross_trainer'),
+      purchaseDate: String(input.gymShoe.purchaseDate || nowIso.slice(0, 10)),
+      photoDataUrl: shoePhoto,
+      aiNote: String(input.gymShoe.aiNote || '')
+    };
+  } else if (input.gymShoe === null || !stateObj.gymShoe) {
+    stateObj.gymShoe = null;
+  }
+
+  if (input.programWizardConfig) {
+    stateObj.programWizardConfig = { ...input.programWizardConfig, updatedAt: nowIso };
+  }
+  if (input.workoutPlan !== undefined) {
+    stateObj.workoutPlan = input.workoutPlan;
+  }
+  if (Array.isArray(input.customDaySchedule) && input.customDaySchedule.length > 0) {
+    const wKey = String(stateObj.selectedWeek || stateObj.currentWeek || 1);
+    stateObj.customDayScheduleByWeek = {
+      ...(stateObj.customDayScheduleByWeek || {}),
+      [wKey]: input.customDaySchedule
+    };
+    stateObj.manualScheduleOverrideByWeek = {
+      ...(stateObj.manualScheduleOverrideByWeek || {}),
+      [wKey]: true
+    };
+    if (input.workoutPlan === undefined) {
+      stateObj.workoutPlan = input.customDaySchedule;
+    }
+  }
+  if (typeof input.weeklyWorkoutTarget === 'number' && input.weeklyWorkoutTarget > 0) {
+    stateObj.weeklyWorkoutTarget = input.weeklyWorkoutTarget;
+  }
+
+  if (typeof input.adhdFriendlyView === 'boolean') {
+    stateObj.adhdFriendlyView = input.adhdFriendlyView;
+  }
+  if (typeof input.dyslexiaFriendlyView === 'boolean') {
+    stateObj.dyslexiaFriendlyView = input.dyslexiaFriendlyView;
+  }
+
+  stateObj.onboardingCompleted = true;
+  stateObj.onboardingComplete = true;
+  stateObj.userHasCompletedOnboarding = true;
+  stateObj.hasCompletedFirstSetup = true;
+  stateObj.updatedAt = nowIso;
+  stateObj.last_updated = nowIso;
+
+  if (input.storage) {
+    writeScopedGymStateToStorage(input.storage, stateObj, cleanEmail);
+  }
+
+  return stateObj;
+}
 
 export type AutoSyncTriggerReason =
   | 'set_logged'

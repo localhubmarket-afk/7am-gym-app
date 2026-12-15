@@ -3021,24 +3021,65 @@
     // =========================================================================
     // 1. SAFE LOCAL STORAGE & STATE INITIALIZATION
     // =========================================================================
-    const STORAGE_KEY = 'bws_vegan_7am_app_v1';
+    const GUEST_STORAGE_KEY = 'gym_state_guest';
+    const USER_STORAGE_KEY_PREFIX = 'gym_state_';
+    const LEGACY_SHARED_STORAGE_KEYS = ['bws_vegan_7am_app_v1', 'bws_5day_gym_state_v1'];
+    const STORAGE_KEY = GUEST_STORAGE_KEY;
     const TODAY_DAY_INDEX = (new Date().getDay() + 6) % 7; // 0 = Mon ... 3 = Thu ... 6 = Sun
 
+    function normalizeScopedAccountEmailInline(rawEmail) {
+      if (typeof window !== 'undefined' && typeof window.normalizeSyncEmail === 'function') {
+        return window.normalizeSyncEmail(rawEmail);
+      }
+      const s = String(rawEmail || '').trim().toLowerCase();
+      if (!s || s === 'default' || s === 'guest' || s === 'guest_local' || s === 'anonymous') return '';
+      const stripped = s.startsWith('user_') ? s.slice(5).trim() : s;
+      if (!stripped.includes('@') || /@7amgym\.app$/i.test(stripped)) return '';
+      return stripped;
+    }
+
+    function resolveScopedStorageKeyForEmailInline(rawEmail) {
+      if (typeof window !== 'undefined' && typeof window.resolveScopedGymStateStorageKey === 'function') {
+        return window.resolveScopedGymStateStorageKey(rawEmail);
+      }
+      const cleanEmail = normalizeScopedAccountEmailInline(rawEmail);
+      return cleanEmail ? (USER_STORAGE_KEY_PREFIX + cleanEmail) : GUEST_STORAGE_KEY;
+    }
+
+    function getActiveAuthenticatedEmailInline() {
+      const sessEmail = normalizeScopedAccountEmailInline(
+        typeof window !== 'undefined' &&
+        window.__liveSupabaseSession &&
+        window.__liveSupabaseSession.user &&
+        window.__liveSupabaseSession.user.email
+      );
+      return sessEmail;
+    }
+
+    function getActiveScopedStorageKeyLocal(emailOverride) {
+      if (emailOverride !== undefined) {
+        return resolveScopedStorageKeyForEmailInline(emailOverride);
+      }
+      return resolveScopedStorageKeyForEmailInline(getActiveAuthenticatedEmailInline());
+    }
+
     /*__BAKED_STATE_START__*/
-    // No hardcoded owner/demo identity: a clean boot is an unauthenticated, local-only guest (no email, no name, no seeded logs).
+    // No hardcoded owner/demo identity or personal stats: a clean boot starts with strictly neutral empty defaults.
     const GUEST_DEFAULT_PROFILE = {
       "name": "",
+      "displayName": "",
       "email": "",
       "phone": "",
-      "goal": "6-Pack Recomp",
-      "goalType": "Recomp / Lean Mass",
-      "diet": "100% Plant-Based ($5.55/day)",
+      "goal": "",
+      "goalType": "",
+      "diet": "",
       "gymTime": "07:00",
-      "heightCm": 178,
+      "height": null,
+      "heightCm": null,
       "heightUnit": "cm",
-      "startWeightLbs": 172.0,
-      "currentWeightLbs": 168.5,
-      "targetWeightLbs": 162.0,
+      "startWeightLbs": null,
+      "currentWeightLbs": null,
+      "targetWeightLbs": null,
       "unitPreference": "lbs",
       "isHsaFsaEligible": false,
       "isCorporateWellnessSponsored": false,
@@ -3050,7 +3091,7 @@
     const LEGACY_PULLUP_LOGS_KEY = ['u', 's', 'm', 'c', 'Logs'].join('');
 
     const DEFAULT_STATE = {
-      selectedDayIndex: 0, // Opens directly on Day 1 so Week 1 progress is immediately visible
+      selectedDayIndex: 0,
       weightUnit: 'lbs',
       crunchDays: [0, 1, 2, 3, 4, 5, 6],
       pullupTrainingSetReps: 3,
@@ -3105,33 +3146,31 @@
       gymScheduleByDay: {},
       wakeUpTimeByDay: {},
       historyExerciseSwaps: {},
-      selectedDiet: 'Vegan',
-      baseDiet: 'Vegan',
+      selectedDiet: '',
+      baseDiet: '',
       intolerances: [],
-      dietPreference: 'vegan',
+      dietPreference: '',
       dismissedChronoAlertsByDay: {},
       flexMealOverridesByDay: {},
       quickAddCaloriesByDay: {},
       exerciseHistory: {},
       gymLocker: { pin: '', photoDataUrl: '', updatedAt: null },
+      gymShoe: null,
+      shoeTracker: null,
+      workoutPlan: null,
       restDayCarbMode: 'match',
       oatsBatchPortions: 4,
       riceBatchPortions: 4,
       customDayExercises: {},
       cardioLogs: {},
       cardioUiModeByEx: {},
+      onboardingCompleted: false,
+      onboardingComplete: false,
       userHasCompletedOnboarding: false,
       hasCompletedFirstSetup: false,
       dismissedOvertrainingAlertKey: '',
       selectedOneRmChartLift: 'bench',
-      programWizardConfig: {
-        daysPerWeek: 5,
-        primaryFocus: 'balanced',
-        difficulty: 'medium',
-        diet: 'vegan',
-        baseDiet: 'Vegan',
-        intolerances: []
-      },
+      programWizardConfig: null,
       checkedEssentials: {},
       checkedGroceries: {},
       customShoppingItems: [],
@@ -3163,8 +3202,8 @@
       collapsedShopAisles: {},
       currentWeek: 1,
       selectedWeek: 1,
-      maxUnlockedWeek: 2,
-      completedWeeks: { 1: true },
+      maxUnlockedWeek: 1,
+      completedWeeks: {},
       weeklyRestDays: { default: [5, 6] },
       customDayScheduleByWeek: {},
       manualScheduleOverrideByWeek: {},
@@ -3207,9 +3246,7 @@
       riceCooldownPhaseCompleted: false,
       riceTimerAlertBanner: '',
       exerciseUnitPrefs: {},
-      barbellConfig: {
-        sat_hip_thrust: { barLbs: 45, sideLbs: 55 }
-      },
+      barbellConfig: {},
       autoCollapseDone: false,
       exerciseSetCountOverrides: {},
       arrivalChecklistByDay: {},
@@ -3236,7 +3273,6 @@
       pausedLoopDemoByEx: {},
       defaultAllHidden: true,
       smartLoginPromptShown: true,
-      francoisWeek1RestoredV2: true,
       geminiModel: 'gemini-3.8-flash',
       geminiApiKeyLocal: '',
       userProfile: JSON.parse(JSON.stringify(GUEST_DEFAULT_PROFILE)),
@@ -3249,10 +3285,11 @@
       convertedExercises: {},
       workoutLogs: {},
       pullupLogs: {},
-      diet: 'Vegan',
+      diet: '',
       shopBrandOverrides: {},
       forceShowRiceTimerInKeto: false,
       cloudDbUrl: '',
+      updatedAt: null,
       last_updated: null
     };
     /*__BAKED_STATE_END__*/
@@ -3469,28 +3506,147 @@
       }
     }
 
-    function loadState() {
+    function inferOnboardingCompletedInline(candidate, allowLegacyInference) {
+      if (!candidate || typeof candidate !== 'object') return false;
+      if (allowLegacyInference && typeof window !== 'undefined' && typeof window.inferOnboardingCompletedFromCloudState === 'function') {
+        return window.inferOnboardingCompletedFromCloudState(candidate);
+      }
+      if (
+        candidate.onboardingCompleted === false &&
+        candidate.onboardingComplete !== true &&
+        candidate.userHasCompletedOnboarding !== true &&
+        candidate.hasCompletedFirstSetup !== true
+      ) {
+        return false;
+      }
+      if (
+        candidate.onboardingCompleted === true ||
+        candidate.onboardingComplete === true ||
+        candidate.userHasCompletedOnboarding === true ||
+        candidate.hasCompletedFirstSetup === true
+      ) {
+        return true;
+      }
+      if (!allowLegacyInference) return false;
+      const hasEntries = (obj) => Boolean(obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).length > 0);
+      if (
+        hasEntries(candidate.workoutLogs) ||
+        hasEntries(candidate.pullupLogs) ||
+        hasEntries(candidate.cardioLogs) ||
+        hasEntries(candidate.warmupLogs) ||
+        hasEntries(candidate.exerciseHistory) ||
+        hasEntries(candidate.checkedMeals) ||
+        hasEntries(candidate.fuelLogs) ||
+        hasEntries(candidate.checkedGroceries) ||
+        hasEntries(candidate.customDayScheduleByWeek)
+      ) {
+        return true;
+      }
+      if (
+        (Array.isArray(candidate.bodyWeightLogs) && candidate.bodyWeightLogs.length > 0) ||
+        (Array.isArray(candidate.progressPhotos) && candidate.progressPhotos.length > 0) ||
+        Number(candidate.currentWeek) > 1 ||
+        Number(candidate.selectedWeek) > 1 ||
+        Number(candidate.maxUnlockedWeek) > 1
+      ) {
+        return true;
+      }
+      if (
+        (typeof candidate.diet === 'string' && candidate.diet.trim() !== '') ||
+        (typeof candidate.baseDiet === 'string' && candidate.baseDiet.trim() !== '') ||
+        (typeof candidate.selectedDiet === 'string' && candidate.selectedDiet.trim() !== '') ||
+        (candidate.workoutPlan && typeof candidate.workoutPlan === 'object') ||
+        (candidate.programWizardConfig && typeof candidate.programWizardConfig === 'object') ||
+        (candidate.gymShoe && typeof candidate.gymShoe === 'object') ||
+        (candidate.shoeTracker && typeof candidate.shoeTracker === 'object')
+      ) {
+        return true;
+      }
+      const prof = candidate.userProfile;
+      if (
+        prof &&
+        typeof prof === 'object' &&
+        ((typeof prof.displayName === 'string' && prof.displayName.trim() !== '') ||
+          (typeof prof.heightCm === 'number' && prof.heightCm > 0) ||
+          (typeof prof.height === 'number' && prof.height > 0) ||
+          (typeof prof.currentWeightLbs === 'number' && prof.currentWeightLbs > 0))
+      ) {
+        return true;
+      }
+      return false;
+    }
+
+    function isStateOnboardingCompletedInline(targetState) {
+      return inferOnboardingCompletedInline(targetState || state, false);
+    }
+
+    function readScopedStateFromStorageInline(emailOverride) {
+      const cleanEmail = normalizeScopedAccountEmailInline(
+        emailOverride !== undefined ? emailOverride : getActiveAuthenticatedEmailInline()
+      );
+      const scopedKey = resolveScopedStorageKeyForEmailInline(cleanEmail);
+      try {
+        if (typeof window !== 'undefined' && typeof window.readScopedGymStateFromStorage === 'function') {
+          const viaBridge = window.readScopedGymStateFromStorage(localStorage, cleanEmail);
+          if (viaBridge) return viaBridge;
+        } else {
+          const raw = localStorage.getItem(scopedKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const storedEmail = normalizeScopedAccountEmailInline(parsed.userProfile && parsed.userProfile.email);
+              if (cleanEmail && storedEmail && storedEmail !== cleanEmail) {
+                return null;
+              }
+              if (!cleanEmail && storedEmail) {
+                return null;
+              }
+              return parsed;
+            }
+          }
+        }
+      } catch (_e) {}
+      if (!isOAuthCallbackPendingInline()) {
+        try {
+          const prefix = 'BWS_STATE:' + scopedKey + ':';
+          if (window.name && window.name.startsWith(prefix)) {
+            const parsedWin = JSON.parse(window.name.slice(prefix.length));
+            if (parsedWin && typeof parsedWin === 'object' && !Array.isArray(parsedWin)) {
+              return parsedWin;
+            }
+          }
+        } catch (_e) {}
+      }
+      return null;
+    }
+
+    function buildNeutralStateForEmailInline(rawEmail) {
+      const cleanEmail = normalizeScopedAccountEmailInline(rawEmail);
+      const base = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      if (cleanEmail) {
+        base.isGuestMode = false;
+        base.isExplicitLoggedOutGuest = false;
+        base.userProfile = Object.assign({}, JSON.parse(JSON.stringify(GUEST_DEFAULT_PROFILE)), {
+          email: cleanEmail,
+          isGuest: false,
+          explicitLoggedOut: false,
+          authProvider: 'supabase_auth'
+        });
+      }
+      return normalizeLoadedStateShape(base, { runSeedCheck: false, isHydratingExistingCloudRow: false });
+    }
+
+    function loadState(emailOverride) {
       // Always strip stale #state=... URL hashes on boot so desktop never replays old Week 1-2 snapshots
       stripStaleStateUrlHashInline();
-      const base = JSON.parse(JSON.stringify(DEFAULT_STATE));
-      let loaded = null;
-      // Layer 1: Try localStorage first (most up-to-date, no URL length cap)
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          loaded = JSON.parse(raw);
-        }
-      } catch (e) {}
-      // Layer 2: Try window.name (survives iframe reloads within the same tab when no OAuth redirect is pending)
-      if (!loaded && !isOAuthCallbackPendingInline()) {
-        try {
-          if (window.name && window.name.startsWith('BWS_STATE:')) {
-            loaded = JSON.parse(window.name.slice(10));
-          }
-        } catch (e) {}
+      const targetEmail = emailOverride !== undefined ? emailOverride : getActiveAuthenticatedEmailInline();
+      const base = buildNeutralStateForEmailInline(targetEmail);
+      const loaded = readScopedStateFromStorageInline(targetEmail);
+      if (!loaded) {
+        return base;
       }
-      const merged = Object.assign({}, base, loaded || {});
-      return normalizeLoadedStateShape(merged, { runSeedCheck: true });
+      const merged = Object.assign({}, base, loaded);
+      return normalizeLoadedStateShape(merged, { runSeedCheck: true, isHydratingExistingCloudRow: false });
     }
 
     function canParseUrlInline(rawUrl, base) {
@@ -3652,7 +3808,7 @@
           } catch (_e) {}
         });
 
-        [STORAGE_KEY, 'bws_5day_gym_state_v1'].forEach((sKey) => {
+        [getActiveScopedStorageKeyLocal(), GUEST_STORAGE_KEY].concat(LEGACY_SHARED_STORAGE_KEYS).forEach((sKey) => {
           try {
             const storedRaw = localStorage.getItem(sKey);
             if (storedRaw) {
@@ -3813,26 +3969,48 @@
         merged.historyExerciseSwaps = {};
       }
       if (!merged.programWizardConfig || typeof merged.programWizardConfig !== 'object') {
-        merged.programWizardConfig = { daysPerWeek: 5, primaryFocus: 'balanced', difficulty: 'medium', diet: 'vegan', baseDiet: 'Vegan', intolerances: [] };
+        merged.programWizardConfig = null;
       }
-      if (!merged.dietPreference || typeof merged.dietPreference !== 'string') {
-        merged.dietPreference = (merged.programWizardConfig && merged.programWizardConfig.diet) || 'vegan';
+      if (merged.workoutPlan === undefined) {
+        merged.workoutPlan = null;
       }
-      if (!merged.baseDiet || typeof merged.baseDiet !== 'string') {
-        const rawLegacyDiet = String(merged.diet || merged.dietPreference || 'Vegan').toLowerCase().trim();
-        if (rawLegacyDiet.includes('keto')) merged.baseDiet = 'Keto';
+      const rawDietCandidate = String(
+        merged.baseDiet ||
+        merged.selectedDiet ||
+        merged.diet ||
+        merged.dietPreference ||
+        (merged.programWizardConfig && (merged.programWizardConfig.baseDiet || merged.programWizardConfig.diet)) ||
+        ''
+      ).trim();
+      if (rawDietCandidate) {
+        const rawLegacyDiet = rawDietCandidate.toLowerCase();
+        if (rawLegacyDiet.includes('keto') || rawLegacyDiet.includes('low carb')) merged.baseDiet = 'Keto';
         else if (rawLegacyDiet.includes('vegetarian') || rawLegacyDiet === 'veggie') merged.baseDiet = 'Vegetarian';
         else if (rawLegacyDiet === 'any' || rawLegacyDiet.includes('omnivore') || rawLegacyDiet.includes('cheapest')) merged.baseDiet = 'Omnivore (Cheapest)';
-        else merged.baseDiet = 'Vegan';
+        else if (rawLegacyDiet.includes('vegan') || rawLegacyDiet.includes('plant')) merged.baseDiet = 'Vegan';
+        else merged.baseDiet = rawDietCandidate;
+        merged.diet = merged.baseDiet;
+        merged.selectedDiet = merged.baseDiet;
+        if (!merged.dietPreference || typeof merged.dietPreference !== 'string') {
+          merged.dietPreference = merged.baseDiet === 'Keto'
+            ? 'keto'
+            : (merged.baseDiet === 'Vegetarian'
+                ? 'vegetarian'
+                : (merged.baseDiet === 'Omnivore (Cheapest)' ? 'any' : 'vegan'));
+        }
+      } else {
+        merged.baseDiet = '';
+        merged.diet = '';
+        merged.selectedDiet = '';
+        merged.dietPreference = '';
       }
       if (!Array.isArray(merged.intolerances)) {
-        const legStr = String(merged.diet || merged.dietPreference || '').toLowerCase();
+        const legStr = rawDietCandidate.toLowerCase();
         merged.intolerances = legStr.includes('gluten') ? ['Gluten-Free'] : [];
       } else {
         const allowedInts = ['Gluten-Free', 'Nut-Free', 'Soy-Free'];
         merged.intolerances = allowedInts.filter(opt => merged.intolerances.includes(opt));
       }
-      merged.diet = merged.baseDiet;
       if (!merged.dismissedChronoAlertsByDay || typeof merged.dismissedChronoAlertsByDay !== 'object') {
         merged.dismissedChronoAlertsByDay = {};
       }
@@ -3872,8 +4050,8 @@
       if (!merged.openSaladRecipeDrawers || typeof merged.openSaladRecipeDrawers !== 'object') {
         merged.openSaladRecipeDrawers = {};
       }
-      if (typeof merged.selectedDiet !== 'string' || !merged.selectedDiet.trim()) {
-        merged.selectedDiet = merged.baseDiet || merged.diet || 'Vegan';
+      if (typeof merged.selectedDiet !== 'string') {
+        merged.selectedDiet = merged.baseDiet || merged.diet || '';
       }
       if (!merged.cableLogModeByEx || typeof merged.cableLogModeByEx !== 'object') {
         merged.cableLogModeByEx = {};
@@ -3936,7 +4114,9 @@
       if (!merged.cardioUiModeByEx || typeof merged.cardioUiModeByEx !== 'object') {
         merged.cardioUiModeByEx = {};
       }
-      const onboardingCompleted = Boolean(merged.onboardingComplete || merged.userHasCompletedOnboarding || merged.hasCompletedFirstSetup);
+      const allowCloudLegacyInference = Boolean(opts && opts.isHydratingExistingCloudRow);
+      const onboardingCompleted = inferOnboardingCompletedInline(merged, allowCloudLegacyInference);
+      merged.onboardingCompleted = onboardingCompleted;
       merged.onboardingComplete = onboardingCompleted;
       merged.userHasCompletedOnboarding = onboardingCompleted;
       merged.hasCompletedFirstSetup = onboardingCompleted;
@@ -4047,16 +4227,33 @@
       merged.startRestBpm = null;
       merged.bleDeviceName = '';
       merged.hrRecoveryForcePreview = false;
+      if (!merged.gymShoe || typeof merged.gymShoe !== 'object') {
+        merged.gymShoe = null;
+      }
+      if (!merged.shoeTracker || typeof merged.shoeTracker !== 'object') {
+        merged.shoeTracker = null;
+      }
       if (!merged.userProfile || typeof merged.userProfile !== 'object') {
         merged.userProfile = JSON.parse(JSON.stringify(GUEST_DEFAULT_PROFILE));
       } else {
-        if (!merged.userProfile.heightCm) merged.userProfile.heightCm = 178;
+        if (merged.userProfile.name === undefined) merged.userProfile.name = '';
+        if (merged.userProfile.displayName === undefined) merged.userProfile.displayName = '';
+        if (merged.userProfile.diet === undefined) merged.userProfile.diet = '';
+        if (merged.userProfile.goal === undefined) merged.userProfile.goal = '';
+        if (merged.userProfile.goalType === undefined) merged.userProfile.goalType = '';
+        const resolvedHeight =
+          typeof merged.userProfile.heightCm === 'number' && Number.isFinite(merged.userProfile.heightCm) && merged.userProfile.heightCm > 0
+            ? merged.userProfile.heightCm
+            : (typeof merged.userProfile.height === 'number' && Number.isFinite(merged.userProfile.height) && merged.userProfile.height > 0
+                ? merged.userProfile.height
+                : null);
+        merged.userProfile.heightCm = resolvedHeight;
+        merged.userProfile.height = resolvedHeight;
         if (!merged.userProfile.heightUnit) merged.userProfile.heightUnit = 'cm';
-        if (!merged.userProfile.startWeightLbs) merged.userProfile.startWeightLbs = 172.0;
-        if (!merged.userProfile.currentWeightLbs) merged.userProfile.currentWeightLbs = 168.5;
-        if (!merged.userProfile.targetWeightLbs) merged.userProfile.targetWeightLbs = 162.0;
+        if (merged.userProfile.startWeightLbs === undefined) merged.userProfile.startWeightLbs = null;
+        if (merged.userProfile.currentWeightLbs === undefined) merged.userProfile.currentWeightLbs = null;
+        if (merged.userProfile.targetWeightLbs === undefined) merged.userProfile.targetWeightLbs = null;
         if (!merged.userProfile.unitPreference) merged.userProfile.unitPreference = 'lbs';
-        if (!merged.userProfile.goalType) merged.userProfile.goalType = 'Recomp / Lean Mass';
       }
       if (!Array.isArray(merged.bodyWeightLogs)) merged.bodyWeightLogs = [];
       if (!Array.isArray(merged.progressPhotos)) merged.progressPhotos = [];
@@ -4276,7 +4473,7 @@
           prodFallbackOrigin: PROD_CLOUD_API_ORIGIN,
           isNativePlatform: isNativeCapacitor,
           storage: typeof localStorage !== 'undefined' ? localStorage : null,
-          storageKey: STORAGE_KEY
+          storageKey: getActiveScopedStorageKeyLocal()
         });
       }
 
@@ -4434,9 +4631,16 @@
 
     function queueStateToSyncOutboxLocal(actionType, meta) {
       const acctMeta = resolveActiveSyncAccountMetaLocal();
+      const activeStorageKey = getActiveScopedStorageKeyLocal(acctMeta.email || '');
       if (!acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default') {
         try {
-          localStorage.setItem(STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state));
+          localStorage.setItem(GUEST_STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state));
+        } catch (_e) {}
+        return Promise.resolve(null);
+      }
+      if (!isStateOnboardingCompletedInline(state) && actionType !== 'onboarding_completed') {
+        try {
+          localStorage.setItem(activeStorageKey, serializeStateWithoutUndoBackupLocal(state));
         } catch (_e) {}
         return Promise.resolve(null);
       }
@@ -4450,7 +4654,7 @@
           endpoint,
           setKey,
           exerciseId,
-          localStateStorageKey: STORAGE_KEY
+          localStateStorageKey: activeStorageKey
         }).catch(() => null);
       }
       // Inline FIFO fallback into localStorage['sync_outbox'] if ES module bridge has not hydrated yet
@@ -4460,7 +4664,7 @@
         const nowIso = new Date(createdAtMs).toISOString();
         stampStateTimestampLocal(nowIso);
         const payloadJson = serializeStateWithoutUndoBackupLocal(state);
-        localStorage.setItem(STORAGE_KEY, payloadJson);
+        localStorage.setItem(activeStorageKey, payloadJson);
         const existingRaw = localStorage.getItem('sync_outbox');
         const existing = existingRaw ? JSON.parse(existingRaw) : [];
         const list = Array.isArray(existing) ? existing : [];
@@ -4488,9 +4692,13 @@
       // Guest mode (no authenticated session email): persist strictly in localStorage; no outbox, no `/api/state`.
       const guestSyncMeta = resolveActiveSyncAccountMetaLocal();
       if (!guestSyncMeta.endpoint || guestSyncMeta.accountKey === 'guest_local') {
-        try { localStorage.setItem(STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state)); } catch (_guestSaveErr) {}
+        try { localStorage.setItem(GUEST_STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state)); } catch (_guestSaveErr) {}
         updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         return Promise.resolve({ synced: false, guestLocalOnly: true, queuedToOutbox: false, blockedByUndoGuard: false, blockedByEmptyStateGuard: false, reason: syncReason });
+      }
+      if (!isStateOnboardingCompletedInline(state) && syncReason !== 'onboarding_completed' && syncReason !== 'start_fresh_reset' && syncReason !== 'delete_all_weeks') {
+        try { localStorage.setItem(getActiveScopedStorageKeyLocal(guestSyncMeta.email), serializeStateWithoutUndoBackupLocal(state)); } catch (_unonboardedSaveErr) {}
+        return Promise.resolve({ synced: false, pendingOnboarding: true, queuedToOutbox: false, blockedByUndoGuard: false, blockedByEmptyStateGuard: false, reason: syncReason });
       }
       const isDestructiveReset =
         syncReason === 'start_fresh_reset' ||
@@ -4673,6 +4881,14 @@
         updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         return Promise.resolve({ saved: false, guestLocalOnly: true });
       }
+      if (
+        !isStateOnboardingCompletedInline(state) &&
+        pushReason !== 'onboarding_completed' &&
+        pushReason !== 'start_fresh_reset' &&
+        pushReason !== 'delete_all_weeks'
+      ) {
+        return Promise.resolve({ saved: false, pendingOnboarding: true });
+      }
       const url = sanitizeSyncUrlInline(acctMeta.endpoint);
       if (
         isDestructiveCloudPushDelayedLocal() &&
@@ -4759,7 +4975,7 @@
         if (serverTs) {
           stampStateTimestampLocal(serverTs);
           try {
-            localStorage.setItem(STORAGE_KEY, serializeStateWithoutUndoBackupLocal(state));
+            localStorage.setItem(getActiveScopedStorageKeyLocal(acctMeta.email), serializeStateWithoutUndoBackupLocal(state));
           } catch (_lsErr) {}
         }
         const eng = getAutoSupabaseSyncEngineLocal();
@@ -5217,6 +5433,16 @@
             return appliedManual;
           }
 
+          // Brand-new signed-in user with no existing cloud row (`data: null`) and `onboardingCompleted === false`:
+          // Never upload default/cached state to Supabase prematurely — enforce clean neutral state & trigger onboarding!
+          if (!remote && acctMeta.email && !isStateOnboardingCompletedInline(state)) {
+            if (typeof window.openFirstTimeUserOnboardingIfNeededLocal === 'function') {
+              window.openFirstTimeUserOnboardingIfNeededLocal(window.__liveSupabaseSession && window.__liveSupabaseSession.user);
+            }
+            updateCloudSyncBadgeUI('synced', 'Synced', 'Complete onboarding to save your profile.');
+            return false;
+          }
+
           // Strict Timestamped Conflict Resolution: Newer `updatedAt` wins on load over stale localStorage!
           const resolution = resolveTimestampedConflictInline(state, res);
 
@@ -5230,7 +5456,7 @@
             return applied;
           }
 
-          if (resolution.shouldPushLocal) {
+          if (resolution.shouldPushLocal && isStateOnboardingCompletedInline(state)) {
             if (!isDestructiveCloudPushDelayedLocal()) {
               isPullingCloudTruth = false;
               pushStateToCloud('local_newer_sync');
@@ -5264,28 +5490,13 @@
         ? state.cloudDbUrl.trim()
         : '';
       const currentOpenPanels = state.openImagePanels || {};
-      const localProfile = (state.userProfile && state.userProfile.email && !/@7amgym\.app$/i.test(String(state.userProfile.email).trim()))
+      const activeSessionEmail = getActiveAuthenticatedEmailInline();
+      const localProfileEmail = normalizeScopedAccountEmailInline(state.userProfile && state.userProfile.email);
+      const localProfile = (localProfileEmail && (!activeSessionEmail || localProfileEmail === activeSessionEmail))
         ? JSON.parse(JSON.stringify(state.userProfile))
         : null;
-      const cleanedLocalLeads = Array.isArray(state.capturedLeads)
-        ? state.capturedLeads.filter((l) => l && l.email && !/@7amgym\.app$/i.test(String(l.email).trim()))
-        : [];
-      const localLeads = cleanedLocalLeads.length > 0
-        ? JSON.parse(JSON.stringify(cleanedLocalLeads))
-        : null;
-      const localAccounts = (() => {
-        if (!state.accountsByEmail || typeof state.accountsByEmail !== 'object') return null;
-        const copy = {};
-        Object.keys(state.accountsByEmail).forEach((k) => {
-          const entry = state.accountsByEmail[k];
-          if (!/@7amgym\.app$/i.test(String(k || '').trim()) && !(entry && entry.profile && /@7amgym\.app$/i.test(String(entry.profile.email || '').trim()))) {
-            copy[k] = entry;
-          }
-        });
-        return Object.keys(copy).length > 0 ? JSON.parse(JSON.stringify(copy)) : null;
-      })();
 
-      // Strict Single Source of Truth: overwrite local state & localStorage with authoritative Supabase gym_state
+      // Strict Single Source of Truth: overwrite local state & scoped localStorage with authoritative Supabase gym_state
       const nextState = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_STATE)), authoritativeRemote, {
         cloudDbUrl: keepUrl,
         openImagePanels: currentOpenPanels,
@@ -5296,7 +5507,7 @@
 
       // Sync currentWeek & selectedWeek from remote authoritatively so Week 3 never falls back to Week 1
       const remoteWeekNum = parseInt(authoritativeRemote.selectedWeek || authoritativeRemote.currentWeek || 0, 10);
-      if (remoteWeekNum >= 1 && remoteWeekNum <= 12) {
+      if (remoteWeekNum >= 1 && remoteWeekNum <= 52) {
         nextState.selectedWeek = remoteWeekNum;
         nextState.currentWeek = remoteWeekNum;
         nextState.maxUnlockedWeek = Math.max(parseInt(nextState.maxUnlockedWeek, 10) || 1, remoteWeekNum);
@@ -5308,6 +5519,12 @@
         : '';
       if (localProfile && (!nextState.userProfile || !nextState.userProfile.email)) {
         nextState.userProfile = localProfile;
+      }
+      if (activeSessionEmail) {
+        if (!nextState.userProfile || typeof nextState.userProfile !== 'object') {
+          nextState.userProfile = JSON.parse(JSON.stringify(GUEST_DEFAULT_PROFILE));
+        }
+        nextState.userProfile.email = activeSessionEmail;
       }
       if (nextState.userProfile && typeof nextState.userProfile === 'object') {
         if (remoteDisplayName) {
@@ -5323,26 +5540,20 @@
           nextState.isGuestMode = false;
         }
       }
-      if (localLeads) {
-        nextState.capturedLeads = Array.isArray(nextState.capturedLeads) && nextState.capturedLeads.length > 0
-          ? nextState.capturedLeads
-          : localLeads;
-      }
-      if (localAccounts) {
-        nextState.accountsByEmail = Object.assign({}, localAccounts, nextState.accountsByEmail || {});
-      }
 
-      // Returning cloud profiles with existing logged data automatically satisfy onboarding
-      if (nextState.userProfile && nextState.userProfile.email && (nextState.onboardingComplete || nextState.userHasCompletedOnboarding || nextState.hasCompletedFirstSetup || nextState.maxUnlockedWeek >= 2 || Object.keys(nextState.workoutLogs || {}).length > 0)) {
-        nextState.onboardingComplete = true;
-        nextState.userHasCompletedOnboarding = true;
-        nextState.hasCompletedFirstSetup = true;
+      // Returning cloud profiles with existing saved data automatically satisfy onboarding (backward compatibility)
+      const remoteOnboardingDone = inferOnboardingCompletedInline(authoritativeRemote, true);
+      nextState.onboardingCompleted = remoteOnboardingDone;
+      nextState.onboardingComplete = remoteOnboardingDone;
+      nextState.userHasCompletedOnboarding = remoteOnboardingDone;
+      nextState.hasCompletedFirstSetup = remoteOnboardingDone;
+      if (remoteOnboardingDone) {
         const wizModal = document.getElementById('program-setup-wizard-modal');
         if (wizModal) wizModal.classList.add('hidden');
       }
 
       // Normalize full state shape (intolerances, programWizardConfig, cardioLogs, gymLocker, etc.) so renderers never fail
-      state = normalizeLoadedStateShape(nextState, { runSeedCheck: false });
+      state = normalizeLoadedStateShape(nextState, { runSeedCheck: false, isHydratingExistingCloudRow: true });
       if (typeof restoreIndependentRestTimerIfRunning === 'function') {
         restoreIndependentRestTimerIfRunning();
       }
@@ -5408,31 +5619,38 @@
         clearTimeout(cloudSyncTimeout);
         cloudSyncTimeout = null;
       }
-      if (!effectiveSkipCloud) {
+      const acctMeta = resolveActiveSyncAccountMetaLocal();
+      const isGuestLocalOnly = !acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default';
+      const activeScopedKey = isGuestLocalOnly ? GUEST_STORAGE_KEY : resolveScopedStorageKeyForEmailInline(acctMeta.email);
+      const isAwaitingAuthenticatedOnboarding = !isGuestLocalOnly && !isStateOnboardingCompletedInline(state) && syncReason !== 'onboarding_completed';
+
+      if (!effectiveSkipCloud && !isAwaitingAuthenticatedOnboarding) {
         stampStateTimestampLocal();
       }
       const jsonStr = serializeStateWithoutUndoBackupLocal(state);
-      // Save to localStorage
+      // Save strictly to the per-user scoped localStorage key (`gym_state_<email>` or `gym_state_guest`)
       try {
-        localStorage.setItem(STORAGE_KEY, jsonStr);
+        localStorage.setItem(activeScopedKey, jsonStr);
       } catch (err) {}
-      // Save to window.name (works even when sandboxed iframe blocks localStorage)
+      // Save to window.name scoped strictly to activeScopedKey so accounts never share window.name state
       try {
-        window.name = 'BWS_STATE:' + jsonStr;
+        window.name = 'BWS_STATE:' + activeScopedKey + ':' + jsonStr;
       } catch (err) {}
       // Never write #state= hashes into window.location; strip any stale #state= hash if present
       stripStaleStateUrlHashInline();
-      // Offline-First Local Storage (IndexedDB immediate write + localStorage mirror):
-      // Write gym_state to IndexedDB immediately; push to Supabase in the background when online or on reconnect.
-      // Guest mode (no authenticated session email): persist strictly in localStorage; never touch `/api/state`, IndexedDB outbox, or shared `default` row.
-      const acctMeta = resolveActiveSyncAccountMetaLocal();
-      const isGuestLocalOnly = !acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default';
+      // Guest mode (no authenticated session email): persist strictly in `gym_state_guest`; never touch `/api/state`, IndexedDB outbox, or shared `default` row.
       if (isGuestLocalOnly) {
         clearTimeout(cloudSyncTimeout);
         cloudSyncTimeout = null;
         if (!effectiveSkipCloud) {
           updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         }
+        return;
+      }
+      // Do NOT push un-onboarded state to Supabase before a newly signed-in user finishes onboarding
+      if (isAwaitingAuthenticatedOnboarding) {
+        clearTimeout(cloudSyncTimeout);
+        cloudSyncTimeout = null;
         return;
       }
       const activeEndpoint = acctMeta.endpoint;
@@ -19057,8 +19275,8 @@
     function ensureGymShoeState() {
       if (!state.gymShoe || typeof state.gymShoe !== 'object') {
         state.gymShoe = {
-          brand: 'Nike',
-          model: 'Metcon 9',
+          brand: '',
+          model: '',
           category: 'cross_trainer',
           purchaseDate: getTodayIsoDateStr(),
           photoDataUrl: '',
@@ -19075,7 +19293,16 @@
     }
 
     function calculateShoeWearFromWorkoutRecord() {
-      const shoe = ensureGymShoeState();
+      const rawShoe = (state && state.gymShoe && typeof state.gymShoe === 'object') ? state.gymShoe : null;
+      const hasShoe = Boolean(rawShoe && (rawShoe.brand || rawShoe.model || rawShoe.photoDataUrl));
+      const shoe = rawShoe || {
+        brand: '',
+        model: '',
+        category: 'cross_trainer',
+        purchaseDate: getTodayIsoDateStr(),
+        photoDataUrl: '',
+        aiNote: ''
+      };
       const spec = SHOE_CATEGORY_SPECS[shoe.category] || SHOE_CATEGORY_SPECS.cross_trainer;
       const logs = state.workoutLogs || {};
 
@@ -19108,9 +19335,9 @@
       const lowerBodyWearRatio = heavyLowerBodySets / spec.maxHeavyLowerSets;
       const combinedWearPct = Math.min(100, Math.round((sessionWearRatio * 0.6 + lowerBodyWearRatio * 0.4) * 100));
 
-      const purchaseMs = Date.parse(shoe.purchaseDate + 'T00:00:00');
+      const purchaseMs = Date.parse((shoe.purchaseDate || getTodayIsoDateStr()) + 'T00:00:00');
       const nowMs = Date.now();
-      const elapsedDays = !isNaN(purchaseMs) ? Math.max(0, Math.floor((nowMs - purchaseMs) / 86400000)) : 0;
+      const elapsedDays = hasShoe && !isNaN(purchaseMs) ? Math.max(0, Math.floor((nowMs - purchaseMs) / 86400000)) : 0;
 
       const activeWeeksCount = Math.max(1, Object.keys(state.completedWeeks || {}).length);
       const userWeeklyFreq = Math.max(4.5, Math.min(7, loggedSessions / activeWeeksCount));
@@ -19121,13 +19348,14 @@
       const goodUntilStr = goodUntilDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
       const purchaseNiceStr = (!isNaN(purchaseMs) ? new Date(purchaseMs) : new Date()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-      const calendarWearPct = totalLifespanDays > 0 ? Math.min(100, Math.round((elapsedDays / totalLifespanDays) * 100)) : 0;
-      const effectiveWearPct = Math.max(combinedWearPct, calendarWearPct);
-      const healthPct = Math.max(0, 100 - effectiveWearPct);
+      const calendarWearPct = hasShoe && totalLifespanDays > 0 ? Math.min(100, Math.round((elapsedDays / totalLifespanDays) * 100)) : 0;
+      const effectiveWearPct = hasShoe ? Math.max(combinedWearPct, calendarWearPct) : 0;
+      const healthPct = hasShoe ? Math.max(0, 100 - effectiveWearPct) : 100;
       const daysRemaining = Math.max(0, Math.ceil((goodUntilMs - nowMs) / 86400000));
       const sessionsRemaining = Math.max(0, spec.maxSessions - Math.max(loggedSessions, Math.round((elapsedDays / 7) * userWeeklyFreq)));
 
       return {
+        hasShoe,
         shoe,
         spec,
         loggedSessions,
@@ -19146,7 +19374,7 @@
 
     function renderShoeTrackerUI() {
       const stats = calculateShoeWearFromWorkoutRecord();
-      const { shoe, spec } = stats;
+      const { hasShoe, shoe, spec } = stats;
 
       const hdrTitle = document.getElementById('shoe-header-title');
       const hdrSub = document.getElementById('shoe-header-subtitle');
@@ -19161,22 +19389,26 @@
       const modelInp = document.getElementById('shoe-model-input');
       const dashEl = document.getElementById('shoe-lifespan-dashboard');
 
-      const fullShoeName = `${shoe.brand || 'Gym'} ${shoe.model || 'Shoe'}`.trim();
+      const fullShoeName = hasShoe ? `${shoe.brand || ''} ${shoe.model || ''}`.trim() || 'Gym Shoe' : 'No Shoe Added Yet';
       if (hdrTitle) {
-        hdrTitle.textContent = ` Shoes: ${fullShoeName} • Good Until ${stats.goodUntilStr}`;
+        hdrTitle.textContent = hasShoe
+          ? ` Shoes: ${fullShoeName} • Good Until ${stats.goodUntilStr}`
+          : ' Shoes: Optional (Add your gym shoes below)';
       }
       if (hdrSub) {
-        hdrSub.textContent = `Bought ${stats.purchaseNiceStr} • ${stats.healthPct}% Sole Life (${stats.sessionsRemaining} workouts left)`;
+        hdrSub.textContent = hasShoe
+          ? `Bought ${stats.purchaseNiceStr} • ${stats.healthPct}% Sole Life (${stats.sessionsRemaining} workouts left)`
+          : 'Track midsole life automatically once you add a shoe.';
       }
       const bannerShoeReadout = document.getElementById('banner-shoe-health-readout');
       if (bannerShoeReadout) {
-        bannerShoeReadout.textContent = `${ shoe.brand || 'Shoe' } ${stats.healthPct}%`;
+        bannerShoeReadout.textContent = hasShoe ? `${shoe.brand || 'Shoe'} ${stats.healthPct}%` : 'Add Shoes';
       }
       const critBanner = document.getElementById('shoe-critical-wear-banner');
       const critTitle = document.getElementById('shoe-critical-wear-title');
       const critSub = document.getElementById('shoe-critical-wear-sub');
       if (critBanner) {
-        if (stats.healthPct <= 25) {
+        if (hasShoe && stats.healthPct <= 25) {
           critBanner.classList.remove('hidden');
           if (critTitle) critTitle.textContent = ` ${fullShoeName} at ${stats.healthPct}% Sole Health`;
           if (critSub) critSub.textContent = `Good until ${stats.goodUntilStr} (${stats.sessionsRemaining} workouts left) — tap to update.`;
@@ -19185,8 +19417,8 @@
         }
       }
       if (hdrPill) {
-        hdrPill.textContent = `${stats.healthPct}%`;
-        hdrPill.className = stats.healthPct >= 45
+        hdrPill.textContent = hasShoe ? `${stats.healthPct}%` : 'Optional';
+        hdrPill.className = (!hasShoe || stats.healthPct >= 45)
           ? 'text-[0.625rem] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-sky-300 border border-slate-700'
           : (stats.healthPct >= 20
               ? 'text-[0.625rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -19194,7 +19426,7 @@
       }
 
       if (previewImg && placeholderIcon) {
-        if (shoe.photoDataUrl) {
+        if (hasShoe && shoe.photoDataUrl) {
           previewImg.src = shoe.photoDataUrl;
           previewImg.classList.remove('hidden');
           placeholderIcon.classList.add('hidden');
@@ -19205,16 +19437,18 @@
       }
 
       if (detSummary) {
-        detSummary.textContent = shoe.photoDataUrl ? `${fullShoeName} (${spec.label})` : `Active Shoe: ${fullShoeName}`;
+        detSummary.textContent = !hasShoe
+          ? 'No Gym Shoe Added Yet (Optional)'
+          : (shoe.photoDataUrl ? `${fullShoeName} (${spec.label})` : `Active Shoe: ${fullShoeName}`);
       }
       if (detSub) {
-        detSub.textContent = shoe.aiNote || 'Take a photo of your shoes to auto-detect Brand & Model and set Purchase Date to Today.';
+        detSub.textContent = shoe.aiNote || 'Optional: enter your shoe brand/model, tap a preset, or snap a photo to track sole wear.';
       }
 
-      if (dateInp && document.activeElement !== dateInp) dateInp.value = shoe.purchaseDate;
-      if (catSel && document.activeElement !== catSel) catSel.value = shoe.category;
-      if (brandInp && document.activeElement !== brandInp) brandInp.value = shoe.brand || '';
-      if (modelInp && document.activeElement !== modelInp) modelInp.value = shoe.model || '';
+      if (dateInp && document.activeElement !== dateInp) dateInp.value = hasShoe ? shoe.purchaseDate : '';
+      if (catSel && document.activeElement !== catSel) catSel.value = shoe.category || 'cross_trainer';
+      if (brandInp && document.activeElement !== brandInp) brandInp.value = hasShoe ? (shoe.brand || '') : '';
+      if (modelInp && document.activeElement !== modelInp) modelInp.value = hasShoe ? (shoe.model || '') : '';
 
       if (dashEl) {
         const barColor = stats.healthPct >= 45
@@ -33660,48 +33894,26 @@
     function claimAllPreviousLocalAndCloudDataIntoProfile(claimOpts) {
       let totalRecovered = 0;
       const isStartupInit = Boolean(claimOpts && claimOpts.isStartupInit);
-      // Auto-restore userProfile ONLY when not in Guest Mode and a non-placeholder saved profile exists
-      if (!state.isGuestMode && !state.isExplicitLoggedOutGuest && (!state.userProfile || !state.userProfile.name || !state.userProfile.email)) {
-        if (Array.isArray(state.capturedLeads) && state.capturedLeads.length > 0) {
-          const validLeads = state.capturedLeads.filter(l => l && l.email && l.email !== 'member@gmail.com' && l.email !== 'athlete@gmail.com' && !/@7amgym\.app$/i.test(String(l.email).trim()));
-          if (validLeads.length > 0) {
-            const latest = validLeads[validLeads.length - 1];
-            state.userProfile = {
-              displayName: latest.displayName || '',
-              name: latest.displayName || latest.name || 'Account',
-              email: latest.email,
-              phone: latest.phone || '',
-              goal: latest.goal || '6-Pack Recomp',
-              diet: latest.diet || '100% Plant-Based ($5.55/day)',
-              gymTime: latest.gymTime || '07:00',
-              signedInAt: latest.capturedAt || new Date().toISOString()
-            };
-          }
-        } else if (state.accountsByEmail && typeof state.accountsByEmail === 'object') {
-          const keys = Object.keys(state.accountsByEmail).filter(k => k !== 'member@gmail.com' && k !== 'athlete@gmail.com' && !/@7amgym\.app$/i.test(String(k).trim()));
-          if (keys.length > 0) {
-            const acct = state.accountsByEmail[keys[keys.length - 1]];
-            if (acct && acct.profile && acct.profile.email && !/@7amgym\.app$/i.test(String(acct.profile.email).trim())) {
-              state.userProfile = JSON.parse(JSON.stringify(acct.profile));
-            }
-          }
+      const activeEmail = getActiveAuthenticatedEmailInline() || normalizeScopedAccountEmailInline(state.userProfile && state.userProfile.email);
+      // Strict per-account isolation: NEVER merge snapshots or profiles belonging to a different email!
+      if (activeEmail && state.accountsByEmail && typeof state.accountsByEmail === 'object') {
+        const ownAcct = state.accountsByEmail[activeEmail];
+        if (ownAcct && ownAcct.snapshot) {
+          totalRecovered += mergeWorkoutSnapshotsIntoCurrentState(ownAcct.snapshot);
         }
-      }
-      if (state.accountsByEmail && typeof state.accountsByEmail === 'object') {
-        Object.keys(state.accountsByEmail).forEach(em => {
-          const acct = state.accountsByEmail[em];
-          if (acct && acct.snapshot) {
-            totalRecovered += mergeWorkoutSnapshotsIntoCurrentState(acct.snapshot);
+        // Remove any other accounts from in-memory accountsByEmail so cross-account snapshots never leak
+        Object.keys(state.accountsByEmail).forEach((em) => {
+          if (normalizeScopedAccountEmailInline(em) !== activeEmail) {
+            delete state.accountsByEmail[em];
           }
         });
       }
-      // Note: Cross-device Supabase Single Source of Truth hydration runs via pullStateFromCloud({ forceRemoteTruth: false }),
-      // which compares local vs Supabase `last_updated` timestamps so the newest device always wins without resurrecting stale data.
-      if (state.userProfile && state.userProfile.email) {
-        if (!state.accountsByEmail) state.accountsByEmail = {};
-        state.accountsByEmail[state.userProfile.email.toLowerCase()] = {
-          profile: JSON.parse(JSON.stringify(state.userProfile)),
-          snapshot: getAccountSnapshotFromCurrentState()
+      if (activeEmail && state.userProfile && normalizeScopedAccountEmailInline(state.userProfile.email) === activeEmail) {
+        state.accountsByEmail = {
+          [activeEmail]: {
+            profile: JSON.parse(JSON.stringify(state.userProfile)),
+            snapshot: getAccountSnapshotFromCurrentState()
+          }
         };
       }
       saveState(isStartupInit);
@@ -33874,8 +34086,8 @@
         name: state.userProfile.name,
         email: nextEmail,
         phone: state.userProfile.phone || '',
-        goal: state.userProfile.goal || '6-Pack Recomp',
-        diet: state.userProfile.diet || '100% Plant-Based ($5.55/day)',
+        goal: state.userProfile.goal || '',
+        diet: state.userProfile.diet || '',
         gymTime: state.defaultGymStartTime || '07:00',
         capturedAt: state.userProfile.signedInAt
       };
@@ -34489,13 +34701,77 @@
       let wizardSelectedDays = (state.programWizardConfig && state.programWizardConfig.daysPerWeek) || 5;
       let wizardSelectedFocus = String((state.programWizardConfig && state.programWizardConfig.primaryFocus) || 'balanced').toLowerCase();
       let wizardSelectedDifficulty = String((state.programWizardConfig && state.programWizardConfig.difficulty) || 'medium').toLowerCase();
-      let wizardSelectedBaseDiet = normalizeAppBaseDiet(state.baseDiet || (state.programWizardConfig && state.programWizardConfig.baseDiet) || state.dietPreference || 'Vegan');
+      let wizardSelectedBaseDiet = String(
+        state.baseDiet ||
+        state.selectedDiet ||
+        state.diet ||
+        (state.programWizardConfig && state.programWizardConfig.baseDiet) ||
+        ''
+      ).trim();
+      if (wizardSelectedBaseDiet) {
+        wizardSelectedBaseDiet = normalizeAppBaseDiet(wizardSelectedBaseDiet);
+      }
       let wizardSelectedIntolerances = normalizeAppIntolerances(state.intolerances || (state.programWizardConfig && state.programWizardConfig.intolerances) || []);
+      let wizardSelectedShoeCategory = (state.gymShoe && state.gymShoe.category) || 'cross_trainer';
       let isWizardBlockingFirstOpen = false;
 
-      function syncProgramWizardFromState() {
-        wizardSelectedBaseDiet = normalizeAppBaseDiet(state.baseDiet || state.diet || state.dietPreference || 'Vegan');
+      function extractSuggestedGoogleNameInline(sessionUser) {
+        if (!sessionUser || !sessionUser.user_metadata) return '';
+        const meta = sessionUser.user_metadata;
+        const candidates = [meta.given_name, meta.full_name, meta.name];
+        for (let i = 0; i < candidates.length; i++) {
+          const raw = typeof candidates[i] === 'string' ? candidates[i].trim().replace(/\s+/g, ' ') : '';
+          if (raw && !raw.includes('@')) {
+            const first = raw.split(' ')[0] || '';
+            if (first && !/^(account|user|guest|login|signin)$/i.test(first)) {
+              return first;
+            }
+          }
+        }
+        return '';
+      }
+
+      function syncProgramWizardFromState(wizardOpts) {
+        const opts = wizardOpts || {};
+        const rawDietFromState = String(
+          state.baseDiet ||
+          state.selectedDiet ||
+          state.diet ||
+          (state.programWizardConfig && state.programWizardConfig.baseDiet) ||
+          ''
+        ).trim();
+        wizardSelectedBaseDiet = rawDietFromState ? normalizeAppBaseDiet(rawDietFromState) : '';
         wizardSelectedIntolerances = normalizeAppIntolerances(state.intolerances || []);
+        wizardSelectedDays = (state.programWizardConfig && state.programWizardConfig.daysPerWeek) || 5;
+        wizardSelectedFocus = String((state.programWizardConfig && state.programWizardConfig.primaryFocus) || 'balanced').toLowerCase();
+        wizardSelectedDifficulty = String((state.programWizardConfig && state.programWizardConfig.difficulty) || 'medium').toLowerCase();
+        wizardSelectedShoeCategory = (state.gymShoe && state.gymShoe.category) || 'cross_trainer';
+
+        const prof = (state && state.userProfile) || {};
+        const nameInp = document.getElementById('wizard-profile-name-input');
+        const heightInp = document.getElementById('wizard-height-cm-input');
+        const weightInp = document.getElementById('wizard-weight-input');
+        const shoeBrandInp = document.getElementById('wizard-shoe-brand-input');
+        const shoeModelInp = document.getElementById('wizard-shoe-model-input');
+        const shoeCatSel = document.getElementById('wizard-shoe-category-select');
+
+        if (nameInp) {
+          const existingCustomName = String(prof.displayName || (prof.name && prof.name !== 'Account' && prof.name !== 'Guest' ? prof.name : '') || '').trim();
+          nameInp.value = existingCustomName || String(opts.prefillName || '');
+        }
+        if (heightInp) {
+          const hVal = Number(prof.heightCm || prof.height);
+          heightInp.value = (Number.isFinite(hVal) && hVal > 0) ? String(hVal) : '';
+        }
+        if (weightInp) {
+          const wVal = Number(prof.currentWeightLbs || prof.startWeightLbs);
+          weightInp.value = (Number.isFinite(wVal) && wVal > 0) ? String(wVal) : '';
+        }
+        const curShoe = (state && state.gymShoe && typeof state.gymShoe === 'object') ? state.gymShoe : null;
+        if (shoeBrandInp) shoeBrandInp.value = curShoe && curShoe.brand ? String(curShoe.brand) : '';
+        if (shoeModelInp) shoeModelInp.value = curShoe && curShoe.model ? String(curShoe.model) : '';
+        if (shoeCatSel) shoeCatSel.value = wizardSelectedShoeCategory;
+
         syncProgramWizardPillsUI();
       }
 
@@ -34504,8 +34780,8 @@
           const v = parseInt(btn.getAttribute('data-wizard-days') || '5', 10);
           const active = v === wizardSelectedDays;
           btn.className = active
-            ? 'wizard-days-pill py-2 px-2 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm'
-            : 'wizard-days-pill py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
+            ? 'wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm'
+            : 'wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
         const wizardOtWarnEl = document.getElementById('program-wizard-overtraining-warning');
@@ -34521,32 +34797,32 @@
           const v = btn.getAttribute('data-wizard-focus') || 'balanced';
           const active = v === wizardSelectedFocus;
           btn.className = active
-            ? 'wizard-focus-pill py-2 px-2 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm'
-            : 'wizard-focus-pill py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
+            ? 'wizard-focus-pill min-h-[44px] py-2 px-2 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm'
+            : 'wizard-focus-pill min-h-[44px] py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700';
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
         document.querySelectorAll('.wizard-diff-pill').forEach(btn => {
           const v = btn.getAttribute('data-wizard-diff') || 'medium';
           const active = v === wizardSelectedDifficulty;
           btn.className = active
-            ? 'wizard-diff-pill py-2 px-3 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm text-left'
-            : 'wizard-diff-pill py-2 px-3 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700 text-left';
+            ? 'wizard-diff-pill min-h-[44px] py-2 px-3 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm text-left'
+            : 'wizard-diff-pill min-h-[44px] py-2 px-3 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700 text-left';
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
         document.querySelectorAll('.wizard-diet-pill').forEach(btn => {
-          const v = normalizeAppBaseDiet(btn.getAttribute('data-wizard-diet') || 'Vegan');
-          const active = v === wizardSelectedBaseDiet;
+          const v = normalizeAppBaseDiet(btn.getAttribute('data-wizard-diet') || '');
+          const active = Boolean(wizardSelectedBaseDiet) && v === wizardSelectedBaseDiet;
           btn.className = active
-            ? 'wizard-diet-pill py-2 px-2.5 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm text-center'
-            : 'wizard-diet-pill py-2 px-2.5 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700 text-center';
+            ? 'wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-extrabold transition bg-amber-600/25 text-amber-100 border-amber-500 shadow-sm text-center'
+            : 'wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700 text-center';
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
         document.querySelectorAll('.wizard-intol-pill').forEach(btn => {
           const v = btn.getAttribute('data-wizard-intol') || '';
           const checked = wizardSelectedIntolerances.includes(v);
           btn.className = checked
-            ? 'wizard-intol-pill py-2 px-2 rounded-xl border text-xs font-extrabold transition bg-emerald-600/25 text-emerald-100 border-emerald-400 shadow-sm inline-flex items-center justify-center gap-1'
-            : 'wizard-intol-pill py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-700 inline-flex items-center justify-center gap-1';
+            ? 'wizard-intol-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-extrabold transition bg-emerald-600/25 text-emerald-100 border-emerald-400 shadow-sm inline-flex items-center justify-center gap-1'
+            : 'wizard-intol-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-700 inline-flex items-center justify-center gap-1';
           btn.setAttribute('aria-pressed', checked ? 'true' : 'false');
           const boxEl = btn.querySelector('.intol-check-box');
           if (boxEl) boxEl.textContent = checked ? '✓' : '☐';
@@ -34554,7 +34830,9 @@
         const previewNoteEl = document.getElementById('program-wizard-rule-preview');
         if (previewNoteEl) {
           const diffLine = PROGRAM_WIZARD_DIFFICULTY_DIRECTIVES[wizardSelectedDifficulty] || PROGRAM_WIZARD_DIFFICULTY_DIRECTIVES.medium;
-          const dietLine = getWizardDietPromptLine(wizardSelectedBaseDiet, wizardSelectedIntolerances);
+          const dietLine = wizardSelectedBaseDiet
+            ? getWizardDietPromptLine(wizardSelectedBaseDiet, wizardSelectedIntolerances)
+            : 'Base Diet: [Choose a diet above].';
           previewNoteEl.textContent = `${diffLine} ${dietLine}`;
         }
       }
@@ -34635,22 +34913,74 @@
         });
       });
 
-      window.openProgramSetupWizardModal = function(isFirstOpenRequired, targetWeekOverride) {
+      document.querySelectorAll('.wizard-stat-step-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.getAttribute('data-wizard-step-target') || '';
+          const delta = parseFloat(btn.getAttribute('data-wizard-delta') || '0');
+          const fallbackStart = parseFloat(btn.getAttribute('data-wizard-start') || '170');
+          const minVal = parseFloat(btn.getAttribute('data-wizard-min') || '50');
+          const maxVal = parseFloat(btn.getAttribute('data-wizard-max') || '450');
+          const inp = targetId ? document.getElementById(targetId) : null;
+          if (!inp || !Number.isFinite(delta)) return;
+          const parsedCur = parseFloat(inp.value);
+          const nextRaw = Number.isFinite(parsedCur) && parsedCur > 0 ? (parsedCur + delta) : fallbackStart;
+          const clamped = Math.max(minVal, Math.min(maxVal, Math.round(nextRaw * 10) / 10));
+          inp.value = String(clamped);
+        });
+      });
+
+      const wizClearShoeBtn = document.getElementById('wizard-clear-shoe-btn');
+      if (wizClearShoeBtn) {
+        wizClearShoeBtn.addEventListener('click', () => {
+          const sb = document.getElementById('wizard-shoe-brand-input');
+          const sm = document.getElementById('wizard-shoe-model-input');
+          if (sb) sb.value = '';
+          if (sm) sm.value = '';
+        });
+      }
+
+      window.openProgramSetupWizardModal = function(isFirstOpenRequired, targetWeekOverride, wizardOpts) {
         if (syncSettingsModal) syncSettingsModal.classList.add('hidden');
         const continuityModal = document.getElementById('week-continuity-modal');
         if (continuityModal) continuityModal.classList.add('hidden');
         if (!programWizardModal) return;
         isWizardBlockingFirstOpen = Boolean(isFirstOpenRequired);
-        const activeWeekNum = Math.max(1, Math.min(12, Number(targetWeekOverride || state.selectedWeek || state.currentWeek || 1)));
+        const isAuthedNow = Boolean(getActiveAuthenticatedEmailInline());
+        const activeWeekNum = Math.max(1, Math.min(52, Number(targetWeekOverride || state.selectedWeek || state.currentWeek || 1)));
+        const titleEl = document.getElementById('program-wizard-title');
         const subtitleEl = document.getElementById('program-wizard-subtitle');
+        const skipRowEl = document.getElementById('wizard-skip-onboarding-row');
+        const returningRowEl = document.getElementById('wizard-returning-login-row');
+        const mainContentEl = document.getElementById('main-content-container');
+
+        if (titleEl) {
+          titleEl.textContent = (isWizardBlockingFirstOpen && isAuthedNow)
+            ? 'Welcome! Set Up Your Profile & Plan'
+            : 'Build Your Custom Plan';
+        }
         if (subtitleEl) {
-          subtitleEl.textContent = isWizardBlockingFirstOpen
-            ? 'Welcome! Pick your days, focus, difficulty, and diet to build Week 1.'
-            : `Pick your days, focus, difficulty, and diet for Week ${activeWeekNum}.`;
+          subtitleEl.textContent = (isWizardBlockingFirstOpen && isAuthedNow)
+            ? 'Enter your name, stats, diet, optional shoes, and workout plan to finish setting up your account.'
+            : (isWizardBlockingFirstOpen
+                ? 'Welcome! Pick your days, focus, difficulty, and diet to build Week 1.'
+                : `Pick your days, focus, difficulty, and diet for Week ${activeWeekNum}.`);
+        }
+        if (runProgramWizardSubmitBtn) {
+          runProgramWizardSubmitBtn.textContent = isAuthedNow ? 'Save Profile & Start My Plan' : 'Start My Free Plan';
+        }
+        if (returningRowEl) {
+          returningRowEl.classList.toggle('hidden', isAuthedNow);
+        }
+        if (skipRowEl) {
+          skipRowEl.classList.toggle('hidden', Boolean(isWizardBlockingFirstOpen && isAuthedNow));
         }
         if (isWizardBlockingFirstOpen) {
           programWizardModal.style.backgroundColor = '#0f172a';
           programWizardModal.style.zIndex = '70';
+          if (mainContentEl) {
+            mainContentEl.classList.add('hidden');
+            mainContentEl.setAttribute('aria-hidden', 'true');
+          }
         } else {
           programWizardModal.style.backgroundColor = 'rgba(15, 23, 42, 0.90)';
           programWizardModal.style.zIndex = '50';
@@ -34662,7 +34992,7 @@
             closeProgramWizardBtn.classList.remove('hidden');
           }
         }
-        syncProgramWizardFromState();
+        syncProgramWizardFromState(wizardOpts);
         if (typeof window.resetIkeaQuizToStep === 'function') {
           window.resetIkeaQuizToStep(0);
         }
@@ -34671,6 +35001,16 @@
           programWizardStatusEl.classList.add('hidden');
         }
         programWizardModal.classList.remove('hidden');
+      };
+
+      window.openFirstTimeUserOnboardingIfNeededLocal = function(sessionUserOverride) {
+        const liveUser = sessionUserOverride || (window.__liveSupabaseSession && window.__liveSupabaseSession.user) || null;
+        const activeEmail = normalizeScopedAccountEmailInline(liveUser && liveUser.email);
+        if (!activeEmail) return false;
+        if (isStateOnboardingCompletedInline(state)) return false;
+        const suggestedName = extractSuggestedGoogleNameInline(liveUser);
+        window.openProgramSetupWizardModal(true, 1, { prefillName: suggestedName });
+        return true;
       };
 
       if (openProgramWizardBtn) {
@@ -35106,6 +35446,19 @@
 
       async function runProgramSetupWizard() {
         const week = state.selectedWeek || state.currentWeek || 1;
+        if (!wizardSelectedBaseDiet) {
+          const dietStepEl = document.getElementById('wizard-diet-step');
+          const allSteps = Array.from(document.querySelectorAll('.ikea-quiz-step'));
+          const dietStepIdx = dietStepEl ? allSteps.indexOf(dietStepEl) : -1;
+          if (dietStepIdx >= 0 && typeof window.resetIkeaQuizToStep === 'function') {
+            window.resetIkeaQuizToStep(dietStepIdx);
+          }
+          if (programWizardStatusEl) {
+            programWizardStatusEl.textContent = 'Please choose your base diet preference so we can build your meal plan.';
+            programWizardStatusEl.classList.remove('hidden');
+          }
+          return;
+        }
         const rawWizardInput = {
           daysPerWeek: Number(wizardSelectedDays) || 5,
           primaryFocus: wizardSelectedFocus || 'balanced',
@@ -35278,7 +35631,9 @@
         if (!state.manualScheduleOverrideByWeek || typeof state.manualScheduleOverrideByWeek !== 'object') {
           state.manualScheduleOverrideByWeek = {};
         }
-        state.customDayScheduleByWeek[wKey] = cloneWeekScheduleIdenticallyLocal(builtSchedule);
+        const builtClone = cloneWeekScheduleIdenticallyLocal(builtSchedule);
+        state.customDayScheduleByWeek[wKey] = builtClone;
+        state.workoutPlan = builtClone;
         const restIndices = [];
         builtSchedule.forEach((slot, idx) => {
           if (slot === 5 || slot === 6) restIndices.push(idx);
@@ -35302,7 +35657,24 @@
         state.dyslexiaFriendlyView = dyslexiaPref;
         if (adhdPref) state.defaultAllHidden = true;
         if (dyslexiaPref) state.fontMode = 'opendyslexic';
-        state.programWizardConfig = {
+
+        const nameInpEl = document.getElementById('wizard-profile-name-input');
+        const heightInpEl = document.getElementById('wizard-height-cm-input');
+        const weightInpEl = document.getElementById('wizard-weight-input');
+        const shoeBrandInpEl = document.getElementById('wizard-shoe-brand-input');
+        const shoeModelInpEl = document.getElementById('wizard-shoe-model-input');
+        const shoeCatSelEl = document.getElementById('wizard-shoe-category-select');
+
+        const enteredName = nameInpEl ? String(nameInpEl.value || '').trim().replace(/\s+/g, ' ') : '';
+        const parsedHeight = heightInpEl ? parseFloat(heightInpEl.value) : NaN;
+        const enteredHeightCm = (Number.isFinite(parsedHeight) && parsedHeight >= 80 && parsedHeight <= 260) ? Math.round(parsedHeight * 10) / 10 : null;
+        const parsedWeight = weightInpEl ? parseFloat(weightInpEl.value) : NaN;
+        const enteredWeightLbs = (Number.isFinite(parsedWeight) && parsedWeight >= 40 && parsedWeight <= 700) ? Math.round(parsedWeight * 10) / 10 : null;
+        const enteredShoeBrand = shoeBrandInpEl ? String(shoeBrandInpEl.value || '').trim() : '';
+        const enteredShoeModel = shoeModelInpEl ? String(shoeModelInpEl.value || '').trim() : '';
+        const enteredShoeCat = (shoeCatSelEl && shoeCatSelEl.value) ? shoeCatSelEl.value : 'cross_trainer';
+
+        const wizardConfigObj = {
           daysPerWeek,
           primaryFocus,
           difficulty,
@@ -35316,29 +35688,92 @@
           dyslexiaFriendlyView: dyslexiaPref,
           updatedAt: new Date().toISOString()
         };
+        state.programWizardConfig = wizardConfigObj;
         state.weeklyWorkoutTarget = daysPerWeek;
-        state.onboardingComplete = true;
-        state.userHasCompletedOnboarding = true;
-        state.hasCompletedFirstSetup = true;
-        // Module 1: Drop new visitors directly into Guest Sandbox without mandatory login
-        if (state.isGuestMode || !state.userProfile || !state.userProfile.email || state.userProfile.isGuest || state.userProfile.authProvider === 'guest_local') {
-          state.isGuestMode = true;
-          state.userProfile = {
-            name: 'Guest',
-            email: '',
-            isGuest: true,
-            authProvider: 'guest_local',
-            signedInAt: new Date().toISOString(),
-            accessibilityPreferences: {
-              adhdFriendlyView: adhdPref,
-              dyslexiaFriendlyView: dyslexiaPref
-            }
-          };
+
+        const liveAuthedEmail = getActiveAuthenticatedEmailInline();
+        const isAuthenticatedAccount = Boolean(liveAuthedEmail);
+
+        if (typeof window.applyOnboardingSubmissionToState === 'function') {
+          window.applyOnboardingSubmissionToState({
+            stateObj: state,
+            email: liveAuthedEmail || '',
+            name: enteredName,
+            heightCm: enteredHeightCm,
+            weightLbs: enteredWeightLbs,
+            weightUnit: state.weightUnit === 'kg' ? 'kg' : 'lbs',
+            diet: baseDiet,
+            intolerances,
+            gymShoe: (enteredShoeBrand || enteredShoeModel)
+              ? {
+                  brand: enteredShoeBrand,
+                  model: enteredShoeModel,
+                  category: enteredShoeCat,
+                  purchaseDate: getTodayIsoDateStr()
+                }
+              : null,
+            workoutPlan: builtClone,
+            programWizardConfig: wizardConfigObj,
+            customDaySchedule: builtClone,
+            weeklyWorkoutTarget: daysPerWeek,
+            adhdFriendlyView: adhdPref,
+            dyslexiaFriendlyView: dyslexiaPref
+          });
         } else {
+          state.onboardingCompleted = true;
+          state.onboardingComplete = true;
+          state.userHasCompletedOnboarding = true;
+          state.hasCompletedFirstSetup = true;
+          if (!isAuthenticatedAccount) {
+            state.isGuestMode = true;
+            state.userProfile = Object.assign({}, JSON.parse(JSON.stringify(GUEST_DEFAULT_PROFILE)), {
+              displayName: enteredName,
+              name: enteredName || 'Guest',
+              email: '',
+              diet: baseDiet,
+              height: enteredHeightCm,
+              heightCm: enteredHeightCm,
+              currentWeightLbs: enteredWeightLbs,
+              startWeightLbs: enteredWeightLbs,
+              isGuest: true,
+              authProvider: 'guest_local',
+              signedInAt: new Date().toISOString()
+            });
+          } else {
+            state.isGuestMode = false;
+            if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = {};
+            state.userProfile.email = liveAuthedEmail;
+            state.userProfile.displayName = enteredName || state.userProfile.displayName || '';
+            state.userProfile.name = enteredName || state.userProfile.displayName || resolveHeaderDisplayNameInline(state.userProfile, window.__liveSupabaseSession && window.__liveSupabaseSession.user);
+            state.userProfile.diet = baseDiet;
+            state.userProfile.height = enteredHeightCm;
+            state.userProfile.heightCm = enteredHeightCm;
+            state.userProfile.currentWeightLbs = enteredWeightLbs;
+            state.userProfile.startWeightLbs = state.userProfile.startWeightLbs || enteredWeightLbs;
+            state.userProfile.isGuest = false;
+            state.userProfile.explicitLoggedOut = false;
+          }
+          if (enteredShoeBrand || enteredShoeModel) {
+            state.gymShoe = {
+              brand: enteredShoeBrand,
+              model: enteredShoeModel,
+              category: enteredShoeCat,
+              purchaseDate: getTodayIsoDateStr(),
+              photoDataUrl: '',
+              aiNote: ''
+            };
+          } else if (!state.gymShoe) {
+            state.gymShoe = null;
+          }
+        }
+        if (state.userProfile && typeof state.userProfile === 'object') {
           state.userProfile.accessibilityPreferences = {
             adhdFriendlyView: adhdPref,
             dyslexiaFriendlyView: dyslexiaPref
           };
+          if (isAuthenticatedAccount) {
+            state.userProfile.name = resolveHeaderDisplayNameInline(state.userProfile, window.__liveSupabaseSession && window.__liveSupabaseSession.user);
+          }
         }
         if (typeof window.__applyOnboardingAccessibilityPrefs === 'function') {
           window.__applyOnboardingAccessibilityPrefs(adhdPref, dyslexiaPref);
@@ -35349,21 +35784,41 @@
         if (programWizardModal) {
           programWizardModal.style.backgroundColor = 'rgba(15, 23, 42, 0.90)';
           programWizardModal.style.zIndex = '50';
+          programWizardModal.classList.add('hidden');
+        }
+        const mainContentEl = document.getElementById('main-content-container');
+        if (mainContentEl) {
+          mainContentEl.classList.remove('hidden');
+          mainContentEl.removeAttribute('aria-hidden');
+        }
+        const appHeaderEl = document.getElementById('sticky-app-header');
+        if (appHeaderEl) {
+          appHeaderEl.classList.remove('hidden');
+          appHeaderEl.removeAttribute('aria-hidden');
         }
         state.selectedDayIndex = 0;
-        saveState(false, 'setting_changed');
+        stampStateTimestampLocal();
+        saveState(true, 'onboarding_completed');
+        if (isAuthenticatedAccount) {
+          await pushStateToCloud('onboarding_completed');
+        }
+        syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
         renderWorkoutView();
         renderPullupView();
         renderRiceCookingTimerWidgets();
         renderVeganView();
         renderShoppingView();
+        renderShoeTrackerUI();
 
         if (runProgramWizardSubmitBtn) {
           runProgramWizardSubmitBtn.disabled = false;
-          runProgramWizardSubmitBtn.textContent = 'Start My Free Plan';
+          runProgramWizardSubmitBtn.textContent = isAuthenticatedAccount ? 'Save Profile & Start My Plan' : 'Start My Free Plan';
         }
-        if (programWizardModal) programWizardModal.classList.add('hidden');
-        showToast(`Week ${week} ready (${daysPerWeek} days/wk, ${dietSummaryLabel}). You are in Free Guest Mode — save an account anytime in Settings.`);
+        showToast(
+          isAuthenticatedAccount
+            ? `Profile & Week ${week} plan saved to your account (${daysPerWeek} days/wk, ${dietSummaryLabel})!`
+            : `Week ${week} ready (${daysPerWeek} days/wk, ${dietSummaryLabel}). Guest Mode active.`
+        );
       }
 
       if (runProgramWizardSubmitBtn) {
@@ -36937,23 +37392,63 @@
 
       let activeSignInReconciliationPromise = null;
       let lastReconciledSessionKey = '';
+      let activeInMemorySessionEmail = getActiveAuthenticatedEmailInline();
+
+      function clearInMemoryStateOnAccountChangeLocal(nextEmail) {
+        const cleanNext = normalizeScopedAccountEmailInline(nextEmail);
+        clearTimeout(cloudSyncTimeout);
+        cloudSyncTimeout = null;
+        cancelDelayedDestructiveCloudPushLocal();
+        try { window.name = ''; } catch (_e) {}
+        try {
+          localStorage.removeItem('sync_outbox');
+          localStorage.removeItem('budget_gym_offline_sync_queue_v1');
+          localStorage.removeItem('budget_gym_active_session_v1');
+        } catch (_e) {}
+        if (typeof window.clearAllGymIndexedDbStores === 'function') {
+          window.clearAllGymIndexedDbStores().catch(() => {});
+        }
+        const eng = getAutoSupabaseSyncEngineLocal();
+        if (eng && typeof eng.recordKnownCloudLoggedSetCount === 'function') {
+          eng.recordKnownCloudLoggedSetCount(0);
+        }
+        const fresh = buildNeutralStateForEmailInline(cleanNext);
+        if (state && typeof state === 'object') {
+          Object.keys(state).forEach((k) => { delete state[k]; });
+          Object.assign(state, fresh);
+        } else {
+          state = fresh;
+        }
+        return state;
+      }
 
       async function completeAuthenticatedSignInAndSyncLocal(session, opts) {
         const options = opts || {};
         if (!session || !session.user || !session.user.email) return null;
-        const cleanEmail = String(session.user.email || '').trim().toLowerCase();
-        if (!cleanEmail || /@7amgym\.app$/i.test(cleanEmail)) return null;
+        const cleanEmail = normalizeScopedAccountEmailInline(session.user.email);
+        if (!cleanEmail) return null;
 
-        const wasGuestBefore = options.wasGuestSession !== undefined
-          ? Boolean(options.wasGuestSession)
-          : Boolean(
-              hasAcceptedGuestModeInline() ||
-              !state ||
-              state.isGuestMode ||
-              !state.userProfile ||
-              state.userProfile.isGuest ||
-              !state.userProfile.email
+        const prevOwnerEmail = normalizeScopedAccountEmailInline(
+          activeInMemorySessionEmail || (state && state.userProfile && state.userProfile.email)
+        );
+        const wasExplicitGuestBefore = options.wasGuestSession !== undefined
+          ? Boolean(options.wasGuestSession && !prevOwnerEmail)
+          : Boolean(hasAcceptedGuestModeInline() && !prevOwnerEmail);
+
+        // Strict Cross-Account Isolation:
+        // Whenever switching accounts (or signing in without an explicit Guest Mode opt-in),
+        // wipe in-memory state immediately and load ONLY `gym_state_<cleanEmail>` (if previously cached for this exact user).
+        if ((prevOwnerEmail && prevOwnerEmail !== cleanEmail) || !wasExplicitGuestBefore) {
+          clearInMemoryStateOnAccountChangeLocal(cleanEmail);
+          const sameUserScopedCache = readScopedStateFromStorageInline(cleanEmail);
+          if (sameUserScopedCache) {
+            state = normalizeLoadedStateShape(
+              Object.assign({}, buildNeutralStateForEmailInline(cleanEmail), sameUserScopedCache),
+              { runSeedCheck: true, isHydratingExistingCloudRow: false }
             );
+          }
+        }
+        activeInMemorySessionEmail = cleanEmail;
 
         // 1. Confirm session, clear Guest opt-in, lift login gate immediately, and THEN strip OAuth URL params
         window.__oauthExchangeInFlight = false;
@@ -36965,7 +37460,7 @@
         stripOAuthUrlTokensAfterSessionHydratedLocal();
 
         if (!state.userProfile || typeof state.userProfile !== 'object') {
-          state.userProfile = {};
+          state.userProfile = JSON.parse(JSON.stringify(GUEST_DEFAULT_PROFILE));
         }
         state.userProfile.email = cleanEmail;
         if (session.user.id) state.userProfile.supabaseUserId = session.user.id;
@@ -36973,13 +37468,7 @@
         state.userProfile.explicitLoggedOut = false;
         state.isGuestMode = false;
         state.isExplicitLoggedOutGuest = false;
-        state.onboardingComplete = true;
-        state.userHasCompletedOnboarding = true;
-        state.hasCompletedFirstSetup = true;
-        const initialResolvedName = resolveHeaderDisplayNameInline(state.userProfile, session.user);
-        state.userProfile.name = initialResolvedName;
 
-        if (programWizardModal) programWizardModal.classList.add('hidden');
         syncFullScreenLoginGateLocal({ keepModalOpen: false });
         syncHeaderAuthButtonUI(session, false);
         syncSmartLoginFormUI(false);
@@ -36991,6 +37480,7 @@
         isPullingCloudTruth = true;
         updateCloudSyncBadgeUI('syncing', 'Syncing', 'Syncing your cloud workouts...');
 
+        let shouldOpenNewUserOnboarding = false;
         try {
           const acctMeta = resolveActiveSyncAccountMetaLocal();
           const rawEndpoint = acctMeta.endpoint;
@@ -37022,7 +37512,7 @@
               localState: state,
               cloudPayload: cloudEnvelope,
               sessionUser: session.user,
-              wasGuestSession: wasGuestBefore
+              wasGuestSession: wasExplicitGuestBefore
             });
 
             if (reconciled.winner === 'cloud' && cloudEnvelope && cloudEnvelope.data) {
@@ -37032,20 +37522,22 @@
                 'oauth_signin_reconcile'
               );
               await clearAllSyncOutboxesLocal();
+              shouldOpenNewUserOnboarding = !isStateOnboardingCompletedInline(state);
             } else {
               state = normalizeLoadedStateShape(
-                Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_STATE)), reconciled.reconciledState),
-                { runSeedCheck: false }
+                Object.assign({}, buildNeutralStateForEmailInline(cleanEmail), reconciled.reconciledState),
+                { runSeedCheck: false, isHydratingExistingCloudRow: false }
               );
               syncProgressiveWeekState(state);
+              shouldOpenNewUserOnboarding = Boolean(reconciled.requiresOnboarding || !isStateOnboardingCompletedInline(state));
               saveState(true);
-              if (reconciled.shouldPushToCloud && isOnlineNow) {
+              if (!shouldOpenNewUserOnboarding && reconciled.shouldPushToCloud && isOnlineNow) {
                 isPullingCloudTruth = false;
                 isLoginMergeInProgress = false;
                 await pushStateToCloud('guest_signin_timestamp_merge');
                 await clearAllSyncOutboxesLocal();
               } else {
-                updateCloudSyncBadgeUI('synced', 'Synced', 'Synced with Supabase');
+                updateCloudSyncBadgeUI('synced', 'Synced', shouldOpenNewUserOnboarding ? 'Set up your profile to begin' : 'Synced with Supabase');
               }
             }
           } else if (cloudEnvelope && cloudEnvelope.data) {
@@ -37054,24 +37546,38 @@
               cloudEnvelope.updatedAt || cloudEnvelope.last_updated || null,
               'oauth_signin_reconcile'
             );
+            shouldOpenNewUserOnboarding = !isStateOnboardingCompletedInline(state);
           } else {
+            // No existing cloud row in `/api/state`: initialize strictly from clean neutral default state
+            if (!isStateOnboardingCompletedInline(state)) {
+              clearInMemoryStateOnAccountChangeLocal(cleanEmail);
+              shouldOpenNewUserOnboarding = true;
+            }
             saveState(true);
-            updateCloudSyncBadgeUI('synced', 'Synced', 'Synced with Supabase');
+            updateCloudSyncBadgeUI('synced', 'Synced', shouldOpenNewUserOnboarding ? 'Set up your profile to begin' : 'Synced with Supabase');
           }
         } catch (_reconcileErr) {
+          shouldOpenNewUserOnboarding = !isStateOnboardingCompletedInline(state);
           updateCloudSyncBadgeUI('error', 'Sync Error: Unable to reach /api/state', 'Sync Error: Unable to reach /api/state');
         } finally {
           isPullingCloudTruth = false;
           isLoginMergeInProgress = false;
         }
 
-        // 3. Re-render header name, sync bar (`Synced | <user.email>`), Week/Day bar, and active workout
+        // 3. Re-render views, then enforce First-Time Onboarding Flow if this user has not completed onboarding yet
         syncHeaderAuthButtonUI(window.__liveSupabaseSession, false);
         syncSmartLoginFormUI(false);
         renderWorkoutView();
         renderPullupView();
         renderVeganView();
         renderShoppingView();
+
+        if (shouldOpenNewUserOnboarding || !isStateOnboardingCompletedInline(state)) {
+          window.openFirstTimeUserOnboardingIfNeededLocal(session.user);
+        } else if (programWizardModal) {
+          programWizardModal.classList.add('hidden');
+        }
+
         if (window.__gymRealtimeSyncManager && typeof window.__gymRealtimeSyncManager.subscribe === 'function') {
           try { window.__gymRealtimeSyncManager.subscribe(); } catch (_rtErr) {}
         }
@@ -37400,6 +37906,10 @@
             window.__liveSupabaseSession = null;
             lastInterceptedAuthEmail = '';
             lastReconciledSessionKey = '';
+            activeInMemorySessionEmail = '';
+            clearGuestModeAcceptanceInline();
+            clearInMemoryStateOnAccountChangeLocal('');
+            if (programWizardModal) programWizardModal.classList.add('hidden');
             syncHeaderAuthButtonUI(null, false);
             syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
             return;
@@ -37409,15 +37919,18 @@
             window.__oauthExchangeInFlight = false;
             window.__authHydrationInFlight = false;
             window.__isAuthLoading = false;
-            window.__liveSupabaseSession = session;
-            const signedEmail = String(session.user.email || '').trim().toLowerCase();
-            const currentEmail = String((state && state.userProfile && state.userProfile.email) || '').trim().toLowerCase();
-            const wasGuestBeforeLogin = Boolean(
-              hasAcceptedGuestModeInline() ||
-              !currentEmail ||
-              (state && state.isGuestMode) ||
-              (state && state.userProfile && state.userProfile.isGuest)
+            const signedEmail = normalizeScopedAccountEmailInline(session.user.email);
+            const currentEmail = normalizeScopedAccountEmailInline(
+              activeInMemorySessionEmail || (state && state.userProfile && state.userProfile.email)
             );
+            const wasGuestBeforeLogin = Boolean(
+              hasAcceptedGuestModeInline() && !currentEmail
+            );
+            // If authenticated user email changed without going through SIGNED_OUT, clear in-memory state immediately
+            if (signedEmail && currentEmail && currentEmail !== signedEmail) {
+              clearInMemoryStateOnAccountChangeLocal(signedEmail);
+            }
+            window.__liveSupabaseSession = session;
             const sessionKey = `${signedEmail}::${session.user.id || ''}`;
             if (signedEmail && lastReconciledSessionKey !== sessionKey) {
               lastReconciledSessionKey = sessionKey;
@@ -38087,7 +38600,7 @@
                 stateObj: state,
                 adminDeleteEndpoint: '/api/delete-account',
                 legacyStateEndpoint: endpointUrl,
-                storageKey: STORAGE_KEY
+                storageKey: getActiveScopedStorageKeyLocal(activeEmail)
               });
               remainingAccounts = Array.isArray(deletionRes && deletionRes.remainingAccounts)
                 ? deletionRes.remainingAccounts
@@ -38102,7 +38615,7 @@
                 activeUserId: activeEmail,
                 targetUserId: targetEmail,
                 stateObj: state,
-                storageKey: STORAGE_KEY
+                storageKey: getActiveScopedStorageKeyLocal(activeEmail)
               });
               remainingAccounts = Array.isArray(deletionRes && deletionRes.remainingAccounts)
                 ? deletionRes.remainingAccounts
@@ -38142,10 +38655,10 @@
                   delete state.accountsByEmail[validation.normalizedUserId];
                 }
                 state.capturedLeads = (state.capturedLeads || []).filter(l => !l.email || l.email.toLowerCase() !== validation.normalizedUserId);
-                state.userProfile = { name: '', email: '', phone: '', goal: '6-Pack Recomp', diet: '100% Plant-Based ($5.55/day)', gymTime: '07:00', signedInAt: null };
+                state.userProfile = { name: '', displayName: '', email: '', phone: '', goal: '', diet: '', height: null, heightCm: null, gymTime: '07:00', signedInAt: null };
                 try { sessionStorage.clear(); } catch (e) {}
                 if (remainingAccounts.length === 0) {
-                  try { localStorage.removeItem(STORAGE_KEY); localStorage.clear(); } catch (e) {}
+                    try { localStorage.removeItem(getActiveScopedStorageKeyLocal(validation.normalizedUserId)); } catch (e) {}
                 }
                 if (typeof caches !== 'undefined' && caches.keys) {
                   const cacheKeys = await caches.keys().catch(() => []);
@@ -38764,42 +39277,11 @@
             localStorage.removeItem('budget_gym_offline_sync_queue_v1');
             localStorage.removeItem('budget_gym_guest_accepted');
           } catch (_e) {}
-          state = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_STATE)), {
-            isGuestMode: true,
-            isExplicitLoggedOutGuest: true,
-            onboardingComplete: true,
-            userHasCompletedOnboarding: true,
-            hasCompletedFirstSetup: true,
-            francoisWeek1RestoredV2: true,
-            currentWeek: 1,
-            selectedWeek: 1,
-            maxUnlockedWeek: 1,
-            selectedDayIndex: 0,
-            completedWeeks: {},
-            workoutLogs: {},
-            pullupLogs: {},
-            cardioLogs: {},
-            warmupLogs: {},
-            checkedMeals: {},
-            checkedMealIngredients: {},
-            checkedGroceries: {},
-            fuelLogs: {},
-            sideSaladsByDay: {},
-            accountsByEmail: {},
-            capturedLeads: [],
-            bodyWeightLogs: [],
-            progressPhotos: [],
-            shoeTracker: null,
-            userProfile: {
-              name: '',
-              email: '',
-              phone: '',
-              authProvider: 'guest_local',
-              isGuest: true,
-              explicitLoggedOut: true,
-              signedInAt: null
-            }
-          });
+          activeInMemorySessionEmail = '';
+          if (programWizardModal) programWizardModal.classList.add('hidden');
+          clearInMemoryStateOnAccountChangeLocal('');
+          state.isGuestMode = true;
+          state.isExplicitLoggedOutGuest = true;
           saveState(true);
           if (logoutConfirmModalEl) logoutConfirmModalEl.classList.add('hidden');
           applyPostLogoutUiResetLocal(`Signed out of ${prevEmail || 'your account'}`);
@@ -41514,7 +41996,7 @@
     <div class="bg-slate-900 border border-amber-500/50 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl max-h-[94vh] overflow-y-auto text-slate-100">
       <div class="flex items-start justify-between gap-2 border-b border-slate-800 pb-2.5">
         <div class="min-w-0">
-          <div id="ikea-quiz-step-badge" class="text-[0.6875rem] font-extrabold text-emerald-300">Step 1 of 6 • Free Beta (No Account Needed)</div>
+          <div id="ikea-quiz-step-badge" class="text-[0.6875rem] font-extrabold text-emerald-300">Step 1 of 7 • Personal Setup</div>
           <h3 id="program-wizard-title" class="text-base font-extrabold text-white mt-0.5">Build Your Custom Plan</h3>
           <p id="program-wizard-subtitle" class="text-xs text-slate-300 mt-0.5">One simple choice per screen. Start right away in free Guest Mode.</p>
         </div>
@@ -41526,12 +42008,12 @@
         <div id="ikea-quiz-progress-fill" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: 17%;"></div>
       </div>
 
-      <!-- Quick Bypass Row: Start Lifting Now (Skip 6-Step Wizard) + Returning User Login -->
-      <div class="rounded-xl border-2 border-emerald-400/60 bg-emerald-500/15 p-3 space-y-2">
+      <!-- Quick Bypass Row: Start Lifting Now (Skip Wizard) + Returning User Login -->
+      <div id="wizard-skip-onboarding-row" class="rounded-xl border-2 border-emerald-400/60 bg-emerald-500/15 p-3 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-[10rem] flex-1 space-y-0.5">
             <div class="text-xs font-extrabold text-emerald-200">Want to start lifting right now?</div>
-            <p class="text-[0.6875rem] text-slate-200 leading-snug">Skip this 6-step quiz to load our default 5-day full-body plan. You can re-run setup anytime in Settings.</p>
+            <p class="text-[0.6875rem] text-slate-200 leading-snug">Skip setup to load a 5-day full-body plan. You can re-run setup anytime in Settings.</p>
           </div>
           <button
             type="button"
@@ -41545,16 +42027,93 @@
       </div>
 
       <!-- Task 5: Returning User Login Bypass Directly on Onboarding Quiz -->
-      <div class="rounded-xl border border-sky-400/50 bg-sky-500/10 p-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div id="wizard-returning-login-row" class="rounded-xl border border-sky-400/50 bg-sky-500/10 p-2.5 flex flex-wrap items-center justify-between gap-2">
         <span class="text-[0.6875rem] font-bold text-slate-200 flex-1 min-w-[10rem]">Returning user? Load your saved cloud profile.</span>
         <button type="button" id="wizard-returning-login-btn" class="min-h-[48px] py-2 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-extrabold whitespace-normal text-center shrink-0 max-w-full shadow transition">
           Already have an account? Log In
         </button>
       </div>
 
+      <!-- STEP 0: Profile Name, Basic Stats & Optional Gym Shoes -->
+      <div class="ikea-quiz-step space-y-3" data-step="0" id="wizard-profile-stats-step" data-testid="onboarding-profile-stats-step">
+        <div class="space-y-1">
+          <div class="text-sm font-extrabold text-white">1. Your Profile &amp; Basic Stats</div>
+          <p class="text-xs text-slate-300">Tell us a bit about you. Height, weight, and shoes are optional and editable anytime.</p>
+        </div>
+
+        <div class="space-y-1">
+          <label for="wizard-profile-name-input" class="block text-xs font-extrabold text-slate-200">Your First Name</label>
+          <input
+            type="text"
+            id="wizard-profile-name-input"
+            name="gym_nonauth_onboarding_name"
+            autocomplete="given-name"
+            data-non-auth-input="true"
+            maxlength="40"
+            placeholder="Enter your name"
+            class="min-h-[48px] w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-bold text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400"
+          />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label for="wizard-height-cm-input" class="block text-xs font-extrabold text-slate-200">Height (cm · optional)</label>
+            <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
+              <button type="button" data-wizard-step-target="wizard-height-cm-input" data-wizard-delta="-1" data-wizard-start="170" data-wizard-min="100" data-wizard-max="240" aria-label="Decrease height by 1 cm" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-base font-extrabold">−</button>
+              <input id="wizard-height-cm-input" type="number" step="1" min="100" max="240" placeholder="—" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white placeholder-slate-400 focus:outline-none" />
+              <button type="button" data-wizard-step-target="wizard-height-cm-input" data-wizard-delta="1" data-wizard-start="170" data-wizard-min="100" data-wizard-max="240" aria-label="Increase height by 1 cm" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-base font-extrabold">+</button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label for="wizard-weight-input" class="block text-xs font-extrabold text-slate-200">Body Weight (lbs · optional)</label>
+            <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
+              <button type="button" data-wizard-step-target="wizard-weight-input" data-wizard-delta="-1" data-wizard-start="160" data-wizard-min="60" data-wizard-max="500" aria-label="Decrease weight by 1 lb" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-base font-extrabold">−</button>
+              <input id="wizard-weight-input" type="number" step="0.5" min="60" max="500" placeholder="—" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white placeholder-slate-400 focus:outline-none" />
+              <button type="button" data-wizard-step-target="wizard-weight-input" data-wizard-delta="1" data-wizard-start="160" data-wizard-min="60" data-wizard-max="500" aria-label="Increase weight by 1 lb" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-base font-extrabold">+</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-700 bg-slate-950/90 p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-sky-200">Gym Shoes (Optional — leave blank to skip)</span>
+            <button type="button" id="wizard-clear-shoe-btn" class="min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[0.6875rem] font-bold text-slate-200">Clear</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input
+              id="wizard-shoe-brand-input"
+              name="gym_nonauth_wizard_shoe_brand"
+              type="text"
+              autocomplete="off"
+              data-non-auth-input="true"
+              placeholder="Brand (e.g. Reebok)"
+              aria-label="Optional gym shoe brand"
+              class="min-h-[44px] w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"
+            />
+            <input
+              id="wizard-shoe-model-input"
+              name="gym_nonauth_wizard_shoe_model"
+              type="text"
+              autocomplete="off"
+              data-non-auth-input="true"
+              placeholder="Model (optional)"
+              aria-label="Optional gym shoe model"
+              class="min-h-[44px] w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"
+            />
+          </div>
+          <select id="wizard-shoe-category-select" aria-label="Optional gym shoe sole type" class="min-h-[44px] w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200 focus:outline-none">
+            <option value="cross_trainer">Cross-Trainer / Hybrid Gym Shoe</option>
+            <option value="flat_lifter">Flat / Zero-Drop Lifter</option>
+            <option value="running_cushioned">Cushioned Running Shoe</option>
+            <option value="weightlifting_heel">Raised-Heel Weightlifting Shoe</option>
+          </select>
+        </div>
+      </div>
+
       <!-- STEP 1: Main Goal -->
-      <div class="ikea-quiz-step space-y-2" data-step="0">
-        <div class="text-sm font-extrabold text-white">1. What is your main goal?</div>
+      <div class="ikea-quiz-step hidden space-y-2" data-step="1">
+        <div class="text-sm font-extrabold text-white">2. What is your main goal?</div>
         <p class="text-xs text-slate-300">Pick one goal. We match your reps and focus automatically.</p>
         <div class="grid grid-cols-1 gap-2">
           <button type="button" data-wizard-goal="build_muscle" aria-pressed="true" class="wizard-goal-pill min-h-[46px] py-2.5 px-3 rounded-xl border-2 text-left text-xs font-extrabold bg-emerald-600/20 text-emerald-100 border-emerald-400">✓ Build Muscle (8–12 reps)</button>
@@ -41565,9 +42124,9 @@
       </div>
 
       <!-- STEP 2: Experience & Primary Focus -->
-      <div class="ikea-quiz-step hidden space-y-3" data-step="1">
+      <div class="ikea-quiz-step hidden space-y-3" data-step="2">
         <div class="space-y-1.5">
-          <div class="text-sm font-extrabold text-white">2. How long have you lifted weights?</div>
+          <div class="text-sm font-extrabold text-white">3. How long have you lifted weights?</div>
           <div class="grid grid-cols-1 gap-1.5">
             <button type="button" data-wizard-diff="easy" class="wizard-diff-pill min-h-[44px] py-2 px-3 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700 text-left">Easy (Beginner) — Machines &amp; Cables Only, Max 3 Sets</button>
             <button type="button" data-wizard-diff="medium" class="wizard-diff-pill min-h-[44px] py-2 px-3 rounded-xl border text-xs font-extrabold bg-amber-600/25 text-amber-100 border-amber-500 text-left">Medium (Standard) — Free Weights &amp; Machines, 3–4 Sets</button>
@@ -41586,8 +42145,8 @@
       </div>
 
       <!-- STEP 3: Equipment -->
-      <div class="ikea-quiz-step hidden space-y-2" data-step="2">
-        <div class="text-sm font-extrabold text-white">3. What gear can you use?</div>
+      <div class="ikea-quiz-step hidden space-y-2" data-step="3">
+        <div class="text-sm font-extrabold text-white">4. What gear can you use?</div>
         <p class="text-xs text-slate-300">We match exercises to the gear you actually have.</p>
         <div class="grid grid-cols-1 gap-2">
           <button type="button" data-wizard-equip="full_gym" aria-pressed="true" class="wizard-equip-pill min-h-[48px] py-2.5 px-3 rounded-xl border-2 text-left text-xs font-extrabold bg-emerald-600/20 text-emerald-100 border-emerald-400">✓ Full Gym (Barbells, Dumbbells, Cables, Machines)</button>
@@ -41598,8 +42157,8 @@
       </div>
 
       <!-- STEP 4: Weekly Schedule -->
-      <div class="ikea-quiz-step hidden space-y-2" data-step="3">
-        <div class="text-sm font-extrabold text-white">4. How many days per week?</div>
+      <div class="ikea-quiz-step hidden space-y-2" data-step="4">
+        <div class="text-sm font-extrabold text-white">5. How many days per week?</div>
         <p class="text-xs text-slate-300">Flexible weekly target. Missing a day will never punish you.</p>
         <div class="grid grid-cols-4 gap-1.5" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));">
           <button type="button" data-wizard-days="3" class="wizard-days-pill min-h-[48px] py-2 px-2 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">3 Days</button>
@@ -41613,12 +42172,12 @@
       </div>
 
         <!-- STEP 5: Diet & Intolerances -->
-      <div class="ikea-quiz-step hidden space-y-3" data-step="4">
+      <div class="ikea-quiz-step hidden space-y-3" data-step="5" id="wizard-diet-step">
         <div class="space-y-1.5">
-          <div class="text-sm font-extrabold text-white">5. What is your base diet?</div>
+          <div class="text-sm font-extrabold text-white">6. What is your diet preference?</div>
           <div class="grid grid-cols-2 gap-2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;" role="group" aria-label="Base Diet Selection">
             <button type="button" data-wizard-diet="Omnivore (Cheapest)" class="wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Omnivore (Cheapest)</button>
-            <button type="button" data-wizard-diet="Vegan" class="wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-extrabold bg-amber-600/25 text-amber-100 border-amber-500">Vegan</button>
+            <button type="button" data-wizard-diet="Vegan" class="wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Vegan</button>
             <button type="button" data-wizard-diet="Vegetarian" class="wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Vegetarian</button>
             <button type="button" data-wizard-diet="Keto" class="wizard-diet-pill min-h-[48px] py-2 px-2.5 rounded-xl border text-xs font-bold bg-slate-950 text-slate-200 border-slate-700">Keto</button>
           </div>
@@ -41633,12 +42192,12 @@
         </div>
         <div class="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-[0.6875rem] text-slate-300 leading-snug">
           <span class="font-extrabold text-slate-100">Active Rules: </span>
-          <span id="program-wizard-rule-preview">Difficulty: MEDIUM. Base Diet: [Vegan].</span>
+          <span id="program-wizard-rule-preview">Difficulty: MEDIUM. Base Diet: [Choose above].</span>
         </div>
       </div>
 
       <!-- STEP 6 (Task 2): Special Screen Layout Accessibility Customization -->
-      <div class="ikea-quiz-step hidden space-y-3" data-step="5" id="wizard-accessibility-step" data-testid="onboarding-accessibility-step">
+      <div class="ikea-quiz-step hidden space-y-3" data-step="6" id="wizard-accessibility-step" data-testid="onboarding-accessibility-step">
         <div class="space-y-1">
           <div id="wizard-accessibility-question" class="text-sm font-extrabold text-white">Do you need a special screen layout?</div>
           <p class="text-xs text-slate-300 leading-relaxed">
@@ -42997,11 +43556,19 @@
       if (typeof window.hydrateGymStateLocalFirst !== 'function') return;
       window.__offlineFirstIdbRuntimeBound = true;
 
-      // Hydrate latest local-first gym_state from IndexedDB (if newer than localStorage), then reconcile with cloud
+      // Hydrate latest local-first gym_state from IndexedDB ONLY if it belongs to the exact same active email (never leak across accounts)
       window.hydrateGymStateLocalFirst({ localStorageState: state }).then((res) => {
         if (res && res.source === 'indexeddb' && res.state && typeof res.state === 'object') {
           sanitizeStoredCustomSyncUrlInline(res.state);
           sanitizeStatePlaceholderIdentityInline(res.state);
+          const activeEmailNow = getActiveAuthenticatedEmailInline();
+          const idbEmail = normalizeScopedAccountEmailInline(res.state.userProfile && res.state.userProfile.email);
+          if (idbEmail !== activeEmailNow) {
+            return;
+          }
+          if (activeEmailNow && !inferOnboardingCompletedInline(res.state, false)) {
+            return;
+          }
           const idbMs = typeof window.parseTimestampMs === 'function'
             ? window.parseTimestampMs(res.state.updatedAt || res.state.last_updated)
             : 0;
@@ -43216,7 +43783,7 @@
             return 'user_' + sessEmail;
           },
           getApiEndpoint: () => getActiveCloudEndpoint(),
-          storageKey: STORAGE_KEY,
+          storageKey: () => getActiveScopedStorageKeyLocal(),
           debounceMs: typeof window.AUTO_SYNC_DEBOUNCE_MS === 'number' ? window.AUTO_SYNC_DEBOUNCE_MS : 2000,
           onRemoteStateApplied: (incomingState, incomingTs) => {
             if (isLoginMergeInProgress) return;
@@ -43541,7 +44108,7 @@
             } else if (typeof window.forcePullGymStateFromCloud === 'function') {
               const pullRes = await window.forcePullGymStateFromCloud({
                 userEmail: pullAcct.email,
-                storageKey: STORAGE_KEY,
+                storageKey: getActiveScopedStorageKeyLocal(pullAcct.email),
                 apiEndpoint: pullAcct.endpoint,
                 onStateOverwritten: (cloudState, effectiveTs) => {
                   applyAuthoritativeRemoteStateLocal(cloudState, effectiveTs, 'cloud_pull');
@@ -43645,7 +44212,7 @@
                 jsonText,
                 currentState: state,
                 preserveActiveAccountProfile: true,
-                storageKey: STORAGE_KEY,
+                storageKey: getActiveScopedStorageKeyLocal(),
                 onApplyLocalState: (migratedState) => {
                   applyAuthoritativeRemoteStateLocal(
                     migratedState,
@@ -44437,8 +45004,9 @@
         syncAuthModalIsolationLocal();
 
         function hasSavedWorkoutInLocalDbLocal() {
+          const activeKey = getActiveScopedStorageKeyLocal();
           if (typeof window.hasSavedWorkoutInLocalDatabase === 'function') {
-            return Boolean(window.hasSavedWorkoutInLocalDatabase(localStorage, STORAGE_KEY));
+            return Boolean(window.hasSavedWorkoutInLocalDatabase(localStorage, activeKey));
           }
           try {
             const rawSession = localStorage.getItem('budget_gym_active_session_v1');
@@ -44450,7 +45018,7 @@
             }
           } catch (_e) {}
           try {
-            const rawState = localStorage.getItem(STORAGE_KEY);
+            const rawState = localStorage.getItem(activeKey);
             if (!rawState) return false;
             const parsedState = JSON.parse(rawState);
             const logs = parsedState && typeof parsedState.workoutLogs === 'object' ? parsedState.workoutLogs : null;

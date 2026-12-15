@@ -48,13 +48,24 @@ import {
   validateProgramWizardConfig
 } from './utils/wizardValidation';
 import {
+  GUEST_GYM_STATE_STORAGE_KEY,
+  USER_GYM_STATE_STORAGE_KEY_PREFIX,
+  applyOnboardingSubmissionToState,
   countTotalLoggedSetsInState,
   createAutoSupabaseSyncEngine,
+  createNeutralDefaultGymState,
+  createNeutralUserProfile,
   fetchLatestCloudStateAsSingleSourceOfTruth,
   getStateLastUpdatedIso,
+  inferOnboardingCompletedFromCloudState,
   parseTimestampMs,
+  readScopedGymStateFromStorage,
+  resetInMemoryStateForAccountTransition,
+  resolveScopedGymStateStorageKey,
   resolveSingleSourceOfTruthState,
-  stampGymStateLastUpdated
+  shouldTriggerNewUserOnboarding,
+  stampGymStateLastUpdated,
+  writeScopedGymStateToStorage
 } from './utils/workoutSyncEngine';
 import {
   AVAILABLE_OAUTH_LOGIN_PROVIDERS,
@@ -1625,6 +1636,17 @@ declare global {
     getStateLastUpdatedIso?: typeof getStateLastUpdatedIso;
     parseTimestampMs?: typeof parseTimestampMs;
     stampGymStateLastUpdated?: typeof stampGymStateLastUpdated;
+    GUEST_GYM_STATE_STORAGE_KEY?: string;
+    USER_GYM_STATE_STORAGE_KEY_PREFIX?: string;
+    resolveScopedGymStateStorageKey?: typeof resolveScopedGymStateStorageKey;
+    createNeutralUserProfile?: typeof createNeutralUserProfile;
+    createNeutralDefaultGymState?: typeof createNeutralDefaultGymState;
+    inferOnboardingCompletedFromCloudState?: typeof inferOnboardingCompletedFromCloudState;
+    shouldTriggerNewUserOnboarding?: typeof shouldTriggerNewUserOnboarding;
+    readScopedGymStateFromStorage?: typeof readScopedGymStateFromStorage;
+    writeScopedGymStateToStorage?: typeof writeScopedGymStateToStorage;
+    resetInMemoryStateForAccountTransition?: typeof resetInMemoryStateForAccountTransition;
+    applyOnboardingSubmissionToState?: typeof applyOnboardingSubmissionToState;
     resolveDisplayUsername?: typeof resolveDisplayUsername;
     clearActiveDayWorkoutData?: typeof clearActiveDayWorkoutData;
     isBikingExercise?: typeof isBikingExercise;
@@ -2187,6 +2209,17 @@ if (typeof window !== 'undefined') {
   window.getStateLastUpdatedIso = getStateLastUpdatedIso;
   window.parseTimestampMs = parseTimestampMs;
   window.stampGymStateLastUpdated = stampGymStateLastUpdated;
+  window.GUEST_GYM_STATE_STORAGE_KEY = GUEST_GYM_STATE_STORAGE_KEY;
+  window.USER_GYM_STATE_STORAGE_KEY_PREFIX = USER_GYM_STATE_STORAGE_KEY_PREFIX;
+  window.resolveScopedGymStateStorageKey = resolveScopedGymStateStorageKey;
+  window.createNeutralUserProfile = createNeutralUserProfile;
+  window.createNeutralDefaultGymState = createNeutralDefaultGymState;
+  window.inferOnboardingCompletedFromCloudState = inferOnboardingCompletedFromCloudState;
+  window.shouldTriggerNewUserOnboarding = shouldTriggerNewUserOnboarding;
+  window.readScopedGymStateFromStorage = readScopedGymStateFromStorage;
+  window.writeScopedGymStateToStorage = writeScopedGymStateToStorage;
+  window.resetInMemoryStateForAccountTransition = resetInMemoryStateForAccountTransition;
+  window.applyOnboardingSubmissionToState = applyOnboardingSubmissionToState;
   window.resolveDisplayUsername = resolveDisplayUsername;
   window.clearActiveDayWorkoutData = clearActiveDayWorkoutData;
   window.isBikingExercise = isBikingExercise;

@@ -1,5 +1,9 @@
-import { isPlaceholderIdentityEmail } from './cloudDatabaseSync';
-import { parseTimestampMs } from './workoutSyncEngine';
+import { isPlaceholderIdentityEmail, normalizeSyncEmail } from './cloudDatabaseSync';
+import {
+  createNeutralDefaultGymState,
+  inferOnboardingCompletedFromCloudState,
+  parseTimestampMs
+} from './workoutSyncEngine';
 
 export const GUEST_ACCEPTED_STORAGE_KEY = 'budget_gym_guest_accepted';
 export const PLEASE_LOG_IN_HEADING = 'Please Log In';
@@ -1161,15 +1165,23 @@ function hasAnyTrackedUserActivity(stateObj?: Record<string, any> | null): boole
 export interface ReconcileSignInResult {
   winner: 'cloud' | 'local_guest_merged' | 'clean_new_account';
   shouldPushToCloud: boolean;
+  requiresOnboarding: boolean;
   reconciledState: Record<string, any>;
   resolvedDisplayName: string;
   resolvedEmail: string;
-  authoritativeUpdatedAt: string;
+  authoritativeUpdatedAt: string | null;
 }
 
 /**
  * Reconciles local guest workout changes with the authenticated `user_<email>` cloud row
  * strictly by newest `updated_at` (`updatedAt` / `last_updated`) timestamp.
+ *
+ * Security & Isolation Guarantees:
+ * - Never merges or retains `localState` belonging to a different authenticated email (`localOwnerEmail !== cleanEmail`).
+ * - When `/api/state` returns no existing cloud row (`!hasValidCloud`) for a newly signed-in user
+ *   (with no explicit active Guest Mode workouts), initializes strictly from `createNeutralDefaultGymState(cleanEmail)`
+ *   with `onboardingCompleted: false` and `requiresOnboarding: true`.
+ * - When hydrating an existing populated Supabase row, infers `onboardingCompleted: true` for backward compatibility.
  */
 export function reconcileGuestAndCloudStateByUpdatedAt(options: {
   localState?: Record<string, any> | null;
@@ -1179,12 +1191,19 @@ export function reconcileGuestAndCloudStateByUpdatedAt(options: {
   nowIso?: string;
 }): ReconcileSignInResult {
   const nowIso = options.nowIso || new Date().toISOString();
-  const cleanEmail = String(options.sessionUser?.email || '')
-    .trim()
-    .toLowerCase();
-  const local = options.localState && typeof options.localState === 'object'
-    ? JSON.parse(JSON.stringify(options.localState))
-    : {};
+  const cleanEmail = normalizeSyncEmail(options.sessionUser?.email);
+  const rawLocal =
+    options.localState && typeof options.localState === 'object'
+      ? JSON.parse(JSON.stringify(options.localState))
+      : null;
+
+  // Cross-Account Guard: NEVER copy or merge cached localStorage belonging to a different user!
+  const localOwnerEmail = normalizeSyncEmail(rawLocal?.userProfile?.email);
+  const isCrossAccountLocalCache = Boolean(localOwnerEmail && localOwnerEmail !== cleanEmail);
+  const local =
+    !rawLocal || isCrossAccountLocalCache
+      ? createNeutralDefaultGymState(cleanEmail)
+      : rawLocal;
 
   const envelope = options.cloudPayload;
   const cloudData =
@@ -1220,27 +1239,33 @@ export function reconcileGuestAndCloudStateByUpdatedAt(options: {
     (typeof local.last_updated === 'string' && local.last_updated) ||
     '';
   const localMs = parseTimestampMs(localIso);
+
+  // Only merge genuine Guest Mode edits (explicit `wasGuestSession === true`, no other account owner, and real logged activity)
   const localHasGuestEdits =
-    Boolean(options.wasGuestSession !== false) &&
+    !isCrossAccountLocalCache &&
+    !localOwnerEmail &&
+    options.wasGuestSession === true &&
     hasAnyTrackedUserActivity(local) &&
     localMs > 0;
 
   let winner: ReconcileSignInResult['winner'] = 'clean_new_account';
   let shouldPushToCloud = false;
   let mergedState: Record<string, any>;
-  let authoritativeUpdatedAt = nowIso;
+  let authoritativeUpdatedAt: string | null = nowIso;
+  let onboardingCompleted = false;
 
   if (hasValidCloud && (!localHasGuestEdits || cloudMs >= localMs)) {
-    // Cloud row is newer (or local guest workspace had no newer logged edits) -> Cloud wins
+    // Cloud row exists and is authoritative -> Cloud wins, infer `onboardingCompleted: true` for legacy populated rows
     winner = 'cloud';
     shouldPushToCloud = false;
     mergedState = cloudData;
     authoritativeUpdatedAt = cloudIso || nowIso;
+    onboardingCompleted = inferOnboardingCompletedFromCloudState(cloudData);
   } else if (localHasGuestEdits && (!hasValidCloud || localMs > cloudMs)) {
-    // Local guest workout changes have a newer `updated_at` -> Merge onto cloud base & push
+    // Genuine local guest workout changes have a newer `updated_at` -> Merge onto cloud base (or neutral base) & push
     winner = 'local_guest_merged';
     shouldPushToCloud = true;
-    const baseCloud = hasValidCloud ? cloudData : {};
+    const baseCloud = hasValidCloud ? cloudData : createNeutralDefaultGymState(cleanEmail);
     const cloudProf =
       baseCloud.userProfile && typeof baseCloud.userProfile === 'object'
         ? baseCloud.userProfile
@@ -1279,11 +1304,38 @@ export function reconcileGuestAndCloudStateByUpdatedAt(options: {
       }
     };
     authoritativeUpdatedAt = localIso || nowIso;
+    onboardingCompleted =
+      (hasValidCloud && inferOnboardingCompletedFromCloudState(cloudData)) ||
+      Boolean(
+        local.onboardingCompleted ||
+          local.onboardingComplete ||
+          local.userHasCompletedOnboarding ||
+          local.hasCompletedFirstSetup
+      );
   } else {
+    // Brand-new account with no existing cloud row in `/api/state`:
+    // Initialize STRICTLY from clean neutral defaults (never from leftover browser cache of a prior account)!
     winner = 'clean_new_account';
     shouldPushToCloud = false;
-    mergedState = hasValidCloud ? cloudData : local;
-    authoritativeUpdatedAt = cloudIso || localIso || nowIso;
+    const sameUserCached =
+      !isCrossAccountLocalCache &&
+      localOwnerEmail === cleanEmail &&
+      cleanEmail !== '' &&
+      Boolean(
+        local.onboardingCompleted ||
+          local.onboardingComplete ||
+          local.userHasCompletedOnboarding ||
+          local.hasCompletedFirstSetup
+      );
+    if (sameUserCached) {
+      mergedState = local;
+      authoritativeUpdatedAt = localIso || nowIso;
+      onboardingCompleted = true;
+    } else {
+      mergedState = createNeutralDefaultGymState(cleanEmail);
+      authoritativeUpdatedAt = null;
+      onboardingCompleted = false;
+    }
   }
 
   const existingProfile =
@@ -1308,34 +1360,44 @@ export function reconcileGuestAndCloudStateByUpdatedAt(options: {
     (typeof meta?.avatar_url === 'string' && meta.avatar_url.trim()) ||
     (typeof meta?.picture === 'string' && meta.picture.trim()) ||
     existingProfile.avatarUrl ||
-    null;
+    '';
+
+  // For a brand-new un-onboarded account, keep `userProfile.name` neutral (`""` or custom displayName)
+  // until onboarding collects/confirms their name, while `resolvedDisplayName` stays available for header/prefill.
+  const profileNameToStore = onboardingCompleted
+    ? preservedDisplayName ||
+      (isUsableCustomDisplayName(existingProfile.name) ? existingProfile.name.trim() : resolvedDisplayName)
+    : preservedDisplayName || '';
 
   mergedState.userProfile = {
     ...existingProfile,
     displayName: preservedDisplayName,
-    name: resolvedDisplayName,
+    name: profileNameToStore,
     email: cleanEmail,
-    supabaseUserId: options.sessionUser?.id || existingProfile.supabaseUserId || null,
+    supabaseUserId: options.sessionUser?.id || existingProfile.supabaseUserId || '',
     avatarUrl,
     authProvider:
       options.sessionUser?.app_metadata?.provider ||
-      existingProfile.authProvider ||
-      'supabase_auth',
+      (existingProfile.authProvider && existingProfile.authProvider !== 'guest_local'
+        ? existingProfile.authProvider
+        : 'supabase_auth'),
     oauthVerified: true,
     isGuest: false,
     explicitLoggedOut: false
   };
   mergedState.isGuestMode = false;
   mergedState.isExplicitLoggedOutGuest = false;
-  mergedState.onboardingComplete = true;
-  mergedState.userHasCompletedOnboarding = true;
-  mergedState.hasCompletedFirstSetup = true;
+  mergedState.onboardingCompleted = onboardingCompleted;
+  mergedState.onboardingComplete = onboardingCompleted;
+  mergedState.userHasCompletedOnboarding = onboardingCompleted;
+  mergedState.hasCompletedFirstSetup = onboardingCompleted;
   mergedState.updatedAt = authoritativeUpdatedAt;
   mergedState.last_updated = authoritativeUpdatedAt;
 
   return {
     winner,
     shouldPushToCloud,
+    requiresOnboarding: !onboardingCompleted,
     reconciledState: mergedState,
     resolvedDisplayName,
     resolvedEmail: cleanEmail,

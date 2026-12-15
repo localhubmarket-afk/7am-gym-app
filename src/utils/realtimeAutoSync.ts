@@ -279,7 +279,7 @@ export interface RealtimeSyncManagerOptions<T extends GymStateTimestamped = GymS
   getLocalState: () => T;
   getRecordId: () => string;
   getApiEndpoint: () => string;
-  storageKey?: string;
+  storageKey?: string | (() => string);
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
   debounceMs?: number;
   supabaseClient?: SupabaseClientLike | SupabaseClient | null;
@@ -331,7 +331,15 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
   options: RealtimeSyncManagerOptions<T>
 ): SupabaseRealtimeSyncManager<T> {
   const storage = options.storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  const storageKey = options.storageKey || 'bws_vegan_7am_app_v1';
+  const resolveStorageKey = (): string => {
+    if (typeof options.storageKey === 'function') {
+      const dynamicKey = String(options.storageKey() || '').trim();
+      if (dynamicKey) return dynamicKey;
+    } else if (typeof options.storageKey === 'string' && options.storageKey.trim()) {
+      return options.storageKey.trim();
+    }
+    return 'bws_vegan_7am_app_v1';
+  };
   const resolveFetch = (): typeof fetch | null =>
     options.fetchImpl || (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
   const checkOnline =
@@ -361,7 +369,7 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     sanitizeStateSyncUrlFields(nextState as Record<string, any>);
     if (!storage) return;
     try {
-      storage.setItem(storageKey, serializeStateForPersistence(nextState));
+      storage.setItem(resolveStorageKey(), serializeStateForPersistence(nextState));
     } catch {
       // Ignore storage quota issues
     }
@@ -416,7 +424,7 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
     }
 
     // 2. Fallback to existing /api/state endpoint (handles server-side Supabase credentials on Vercel)
-    sanitizeStoredCustomSyncUrl(stamped as Record<string, any>, { storage, storageKey });
+    sanitizeStoredCustomSyncUrl(stamped as Record<string, any>, { storage, storageKey: resolveStorageKey() });
     const rawEndpoint = String(options.getApiEndpoint() || '').trim();
     const endpoint = rawEndpoint ? sanitizeSyncUrl(rawEndpoint) : '';
     const activeFetch = resolveFetch();
@@ -764,13 +772,14 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
       };
     }
 
-    sanitizeStoredCustomSyncUrl(localState as Record<string, any>, { storage, storageKey });
+    const activeStorageKey = resolveStorageKey();
+    sanitizeStoredCustomSyncUrl(localState as Record<string, any>, { storage, storageKey: activeStorageKey });
     const rawPullEndpoint = String(options.getApiEndpoint() || '').trim();
     const pullResult = await forcePullGymStateFromCloud<T>({
       userId: overrideUserId || null,
       userEmail: localState?.userProfile?.email || null,
       recordId,
-      storageKey,
+      storageKey: activeStorageKey,
       storage,
       apiEndpoint: rawPullEndpoint ? sanitizeSyncUrl(rawPullEndpoint) : '',
       supabaseClient: resolveClient(),
