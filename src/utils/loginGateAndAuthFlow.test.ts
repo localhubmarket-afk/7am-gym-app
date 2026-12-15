@@ -13,11 +13,17 @@ import {
   MAGIC_LINK_SECONDARY_LABEL,
   PLEASE_LOG_IN_HEADING,
   PLEASE_LOG_IN_SUBTITLE,
+  SIGNING_YOU_IN_HEADING,
+  SIGNING_YOU_IN_SUBTITLE,
   acceptGuestMode,
   applyCustomDisplayNameUpdate,
-  clearGuestModeAcceptance,
+  cleanOAuthCallbackUrlAfterSession,
+  completeSupabaseOAuthRedirectExchange,
   evaluateLoginGateState,
+  extractOAuthCallbackError,
   hasAcceptedGuestMode,
+  hasOAuthUrlParameters,
+  hasStoredSupabaseSessionHint,
   isOAuthRedirectCallbackUrl,
   reconcileGuestAndCloudStateByUpdatedAt,
   resolveAuthenticatedDisplayName,
@@ -125,7 +131,8 @@ function createMockGateDom() {
     'guest-sync-login-cta-btn': makeEl([]),
     'cloud-sync-account-pill': makeEl(['hidden'], 'Guest'),
     'cloud-sync-status-text': makeEl([], ''),
-    'header-login-label': makeEl([], 'Log In')
+    'header-login-label': makeEl([], 'Log In'),
+    'lead-auth-error-msg': makeEl(['hidden'], '')
   };
 
   const doc = {
@@ -746,4 +753,289 @@ test('(g) Strict GoTrueClient ES6 class `this`-binding regression: Google OAuth,
       `Expected bound GoTrueClient.${expectedMethod} call to succeed`
     );
   }
+});
+
+test('(h) OAuth redirect boot protection: #access_token=... and ?code=... are NEVER stripped before session exchange, and show "Signing you in..." mid-handshake', () => {
+  const implicitWin = {
+    location: {
+      pathname: '/',
+      search: '',
+      hash: '#access_token=eyJhbGciOi&refresh_token=rt_123&expires_in=3600&token_type=bearer'
+    },
+    history: {
+      replaceState: () => {
+        throw new Error('Boot must NOT strip #access_token=... before Supabase exchanges session');
+      }
+    }
+  };
+  assert.equal(hasOAuthUrlParameters(implicitWin.location), true);
+  assert.equal(isOAuthRedirectCallbackUrl(implicitWin.location), true);
+  assert.deepEqual(stripStaleStateUrlHash(implicitWin), { stripped: false, nextUrl: null });
+
+  const pkceWin = {
+    location: {
+      pathname: '/',
+      search: '?code=pkce_oauth_code_987',
+      hash: '#state=legacy_stale_snapshot'
+    },
+    history: {
+      replaceState: () => {
+        throw new Error('Boot must NOT call replaceState while ?code=... OAuth param is present');
+      }
+    }
+  };
+  assert.equal(hasOAuthUrlParameters(pkceWin.location), true);
+  assert.equal(isOAuthRedirectCallbackUrl(pkceWin.location), true);
+  assert.deepEqual(stripStaleStateUrlHash(pkceWin), { stripped: false, nextUrl: null });
+
+  // While OAuth redirect exchange is in flight, gate shows "Signing you in..." instead of locking onto "Please Log In"
+  const { elements, doc } = createMockGateDom();
+  const handshakeDom = syncFullScreenLoginGateDom({
+    doc,
+    isAuthenticated: false,
+    isGuestAccepted: false,
+    isOAuthCallbackPending: true,
+    isAuthLoading: true
+  });
+
+  assert.equal(handshakeDom.gateBlocking, true);
+  assert.equal(handshakeDom.isSigningInHandshake, true);
+  assert.equal(elements['smart-login-modal'].getAttribute('data-login-gate'), 'signing-in');
+  assert.equal(elements['smart-login-modal-title'].textContent, SIGNING_YOU_IN_HEADING);
+  assert.equal(elements['smart-login-modal-sub'].textContent, SIGNING_YOU_IN_SUBTITLE);
+  assert.equal(elements['new-account-form-wrap'].classList.contains('hidden'), true);
+  assert.equal(elements['continue-as-guest-login-btn'].classList.contains('hidden'), true);
+
+  // Verify boot-self-heal in index.html snapshots OAuth params and triggers ensureSupabaseClientAsync on redirect
+  assert.match(indexHtml, /__initialBootOAuthSnapshot/);
+  assert.match(indexHtml, /ensureSupabaseClientAsync/);
+});
+
+test('(i) Stale #state=... hash is safely stripped on normal boot, and OAuth params are cleaned ONLY after session completion', () => {
+  const bootReplaceCalls: string[] = [];
+  const staleStateWin = {
+    location: {
+      pathname: '/',
+      search: '?autostart=1',
+      hash: '#state=eyJjdXJyZW50V2VlayI6Mn0='
+    },
+    history: {
+      replaceState: (_d: any, _u: string, url?: string | URL | null) => {
+        bootReplaceCalls.push(String(url));
+      }
+    }
+  };
+
+  const stateRes = stripStaleStateUrlHash(staleStateWin);
+  assert.equal(stateRes.stripped, true);
+  assert.equal(stateRes.nextUrl, '/?autostart=1');
+  assert.deepEqual(bootReplaceCalls, ['/?autostart=1']);
+
+  // Post-session cleanup removes ?code= and #access_token= while preserving unrelated query params (?autostart=1)
+  const postSessionCalls: string[] = [];
+  const completedPkceWin = {
+    location: {
+      pathname: '/',
+      search: '?code=pkce_done_123&autostart=1',
+      hash: '#access_token=jwt_done&refresh_token=rt_done'
+    },
+    history: {
+      replaceState: (_d: any, _u: string, url?: string | URL | null) => {
+        postSessionCalls.push(String(url));
+      }
+    }
+  };
+  const cleaned = cleanOAuthCallbackUrlAfterSession(completedPkceWin);
+  assert.equal(cleaned.cleaned, true);
+  assert.equal(cleaned.nextUrl, '/?autostart=1');
+  assert.deepEqual(postSessionCalls, ['/?autostart=1']);
+
+  //Stored session hint detects sb-*-auth-token keys in localStorage
+  const sessionStore = createInMemoryStorage({
+    'sb-xyz123-auth-token': '{"access_token":"jwt"}'
+  });
+  assert.equal(hasStoredSupabaseSessionHint(sessionStore), true);
+  assert.equal(hasStoredSupabaseSessionHint(createInMemoryStorage()), false);
+});
+
+test('(j) Completing ?code= / #access_token= OAuth exchange and receiving SIGNED_IN session unlocks "Please Log In" gate and loads user state', async () => {
+  class StrictPkceAuthMock {
+    public exchangedCode: string | null = null;
+    public setSessionTokens: { access_token: string; refresh_token: string } | null = null;
+
+    private _assertThis(method: string) {
+      if (!(this instanceof StrictPkceAuthMock)) {
+        throw new TypeError(`Detached GoTrueClient.${method} call`);
+      }
+    }
+
+    async getSession() {
+      this._assertThis('getSession');
+      return { data: { session: null }, error: null };
+    }
+
+    async exchangeCodeForSession(code: string) {
+      this._assertThis('exchangeCodeForSession');
+      this.exchangedCode = code;
+      return {
+        data: {
+          session: {
+            access_token: 'pkce-jwt-1',
+            user: {
+              id: 'supa-google-1',
+              email: 'bergeretforestier.francois@gmail.com',
+              user_metadata: { given_name: 'François', full_name: 'François Bergeret' },
+              app_metadata: { provider: 'google' }
+            }
+          }
+        },
+        error: null
+      };
+    }
+
+    async setSession(tokens: { access_token: string; refresh_token: string }) {
+      this._assertThis('setSession');
+      this.setSessionTokens = tokens;
+      return {
+        data: {
+          session: {
+            access_token: tokens.access_token,
+            user: {
+              id: 'supa-google-2',
+              email: 'bergeretforestier.francois@gmail.com',
+              user_metadata: { given_name: 'François' },
+              app_metadata: { provider: 'google' }
+            }
+          }
+        },
+        error: null
+      };
+    }
+  }
+
+  const pkceAuth = new StrictPkceAuthMock();
+  const pkceExchange = await completeSupabaseOAuthRedirectExchange({
+    supabaseClient: { auth: pkceAuth },
+    locationLike: { search: '?code=google_oauth_code_abc', hash: '' }
+  });
+  assert.equal(pkceExchange.status, 'authenticated');
+  assert.equal(pkceExchange.errorMessage, null);
+  assert.equal(pkceAuth.exchangedCode, 'google_oauth_code_abc');
+  assert.equal(pkceExchange.session?.user?.email, 'bergeretforestier.francois@gmail.com');
+
+  const implicitAuth = new StrictPkceAuthMock();
+  const implicitExchange = await completeSupabaseOAuthRedirectExchange({
+    supabaseClient: { auth: implicitAuth },
+    locationLike: {
+      search: '',
+      hash: '#access_token=imp_jwt_99&refresh_token=imp_rt_99&token_type=bearer'
+    }
+  });
+  assert.equal(implicitExchange.status, 'authenticated');
+  assert.deepEqual(implicitAuth.setSessionTokens, {
+    access_token: 'imp_jwt_99',
+    refresh_token: 'imp_rt_99'
+  });
+
+  // Transition from "Signing you in..." -> SIGNED_IN unlocks the gate and reveals main workspace
+  const { elements, doc } = createMockGateDom();
+  syncFullScreenLoginGateDom({
+    doc,
+    isAuthenticated: false,
+    isGuestAccepted: false,
+    isOAuthCallbackPending: true,
+    isAuthLoading: true
+  });
+  assert.equal(elements['smart-login-modal'].classList.contains('hidden'), false);
+  assert.equal(elements['main-content-container'].classList.contains('hidden'), true);
+
+  const unlockedDom = syncFullScreenLoginGateDom({
+    doc,
+    isAuthenticated: true,
+    isGuestAccepted: false,
+    isOAuthCallbackPending: false,
+    isAuthLoading: false
+  });
+  assert.equal(unlockedDom.gateBlocking, false);
+  assert.equal(unlockedDom.isSigningInHandshake, false);
+  assert.equal(unlockedDom.workspaceHidden, false);
+  assert.equal(elements['smart-login-modal'].classList.contains('hidden'), true);
+  assert.equal(elements['smart-login-modal'].getAttribute('data-login-gate'), null);
+  assert.equal(elements['main-content-container'].classList.contains('hidden'), false);
+
+  // Authoritative user_<email> state reconciles and resolves Google display name ("François")
+  const syncResult = reconcileGuestAndCloudStateByUpdatedAt({
+    localState: { currentWeek: 1, workoutLogs: {} },
+    cloudPayload: {
+      configured: true,
+      updatedAt: '2026-12-14T15:00:00.000Z',
+      data: {
+        currentWeek: 3,
+        selectedWeek: 3,
+        workoutLogs: { w3_0_mon_bench_1: { weight: '165', reps: '8', done: true } }
+      }
+    },
+    sessionUser: pkceExchange.session.user,
+    wasGuestSession: false
+  });
+  assert.equal(syncResult.winner, 'cloud');
+  assert.equal(syncResult.resolvedDisplayName, 'François');
+  assert.equal(syncResult.reconciledState.currentWeek, 3);
+});
+
+test('(k) OAuth callback errors (#error_description=... and ?error_description=...) decode and display visibly in the login error banner', async () => {
+  const hashErrLoc = {
+    search: '',
+    hash: '#error=access_denied&error_code=otp_expired&error_description=Google+account+access+was+denied+by+user'
+  };
+  const queryErrLoc = {
+    search: '?error=server_error&error_description=Database%20error%20saving%20new%20user',
+    hash: ''
+  };
+
+  assert.equal(hasOAuthUrlParameters(hashErrLoc), true);
+  assert.equal(isOAuthRedirectCallbackUrl(hashErrLoc), false);
+  assert.equal(
+    extractOAuthCallbackError(hashErrLoc),
+    'Google account access was denied by user'
+  );
+  assert.equal(
+    extractOAuthCallbackError(queryErrLoc),
+    'Database error saving new user'
+  );
+
+  // Boot URL cleanup must NOT strip ?error_description=... or #error_description=... before error extraction
+  assert.equal(
+    stripStaleStateUrlHash({
+      location: { pathname: '/', ...queryErrLoc },
+      history: {
+        replaceState: () => {
+          throw new Error('Must not strip OAuth error URL before extracting error');
+        }
+      }
+    }).stripped,
+    false
+  );
+
+  const exchangeErr = await completeSupabaseOAuthRedirectExchange({
+    supabaseClient: { auth: {} },
+    locationLike: queryErrLoc
+  });
+  assert.equal(exchangeErr.status, 'oauth_error');
+  assert.equal(exchangeErr.errorMessage, 'Database error saving new user');
+
+  const { elements, doc } = createMockGateDom();
+  const gateWithErr = syncFullScreenLoginGateDom({
+    doc,
+    isAuthenticated: false,
+    isGuestAccepted: false,
+    oauthErrorMessage: exchangeErr.errorMessage
+  });
+  assert.equal(gateWithErr.gateBlocking, true);
+  assert.equal(elements['smart-login-modal'].classList.contains('hidden'), false);
+  assert.equal(elements['lead-auth-error-msg'].classList.contains('hidden'), false);
+  assert.equal(
+    elements['lead-auth-error-msg'].textContent,
+    'Database error saving new user'
+  );
 });

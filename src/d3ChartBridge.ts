@@ -647,12 +647,19 @@ import {
   MAGIC_LINK_SECONDARY_LABEL,
   PLEASE_LOG_IN_HEADING,
   PLEASE_LOG_IN_SUBTITLE,
+  SIGNING_YOU_IN_HEADING,
+  SIGNING_YOU_IN_SUBTITLE,
   UNAUTHENTICATED_HEADER_LABEL,
   acceptGuestMode,
   applyCustomDisplayNameUpdate,
+  cleanOAuthCallbackUrlAfterSession,
   clearGuestModeAcceptance,
+  completeSupabaseOAuthRedirectExchange,
   evaluateLoginGateState,
+  extractOAuthCallbackError,
   hasAcceptedGuestMode,
+  hasOAuthUrlParameters,
+  hasStoredSupabaseSessionHint,
   isOAuthRedirectCallbackUrl,
   reconcileGuestAndCloudStateByUpdatedAt,
   resolveAuthenticatedDisplayName,
@@ -2104,6 +2111,8 @@ declare global {
     GUEST_ACCEPTED_STORAGE_KEY?: typeof GUEST_ACCEPTED_STORAGE_KEY;
     PLEASE_LOG_IN_HEADING?: typeof PLEASE_LOG_IN_HEADING;
     PLEASE_LOG_IN_SUBTITLE?: typeof PLEASE_LOG_IN_SUBTITLE;
+    SIGNING_YOU_IN_HEADING?: typeof SIGNING_YOU_IN_HEADING;
+    SIGNING_YOU_IN_SUBTITLE?: typeof SIGNING_YOU_IN_SUBTITLE;
     CONTINUE_WITH_GOOGLE_LABEL?: typeof CONTINUE_WITH_GOOGLE_LABEL;
     AUTH_EMAIL_DIVIDER_LABEL?: typeof AUTH_EMAIL_DIVIDER_LABEL;
     MAGIC_LINK_SECONDARY_LABEL?: typeof MAGIC_LINK_SECONDARY_LABEL;
@@ -2115,6 +2124,11 @@ declare global {
     resolveAuthenticatedDisplayName?: typeof resolveAuthenticatedDisplayName;
     applyCustomDisplayNameUpdate?: typeof applyCustomDisplayNameUpdate;
     hasAcceptedGuestMode?: typeof hasAcceptedGuestMode;
+    hasOAuthUrlParameters?: typeof hasOAuthUrlParameters;
+    hasStoredSupabaseSessionHint?: typeof hasStoredSupabaseSessionHint;
+    extractOAuthCallbackError?: typeof extractOAuthCallbackError;
+    cleanOAuthCallbackUrlAfterSession?: typeof cleanOAuthCallbackUrlAfterSession;
+    completeSupabaseOAuthRedirectExchange?: typeof completeSupabaseOAuthRedirectExchange;
     acceptGuestMode?: typeof acceptGuestMode;
     clearGuestModeAcceptance?: typeof clearGuestModeAcceptance;
     isOAuthRedirectCallbackUrl?: typeof isOAuthRedirectCallbackUrl;
@@ -2735,6 +2749,8 @@ if (typeof window !== 'undefined') {
   window.GUEST_ACCEPTED_STORAGE_KEY = GUEST_ACCEPTED_STORAGE_KEY;
   window.PLEASE_LOG_IN_HEADING = PLEASE_LOG_IN_HEADING;
   window.PLEASE_LOG_IN_SUBTITLE = PLEASE_LOG_IN_SUBTITLE;
+  window.SIGNING_YOU_IN_HEADING = SIGNING_YOU_IN_HEADING;
+  window.SIGNING_YOU_IN_SUBTITLE = SIGNING_YOU_IN_SUBTITLE;
   window.CONTINUE_WITH_GOOGLE_LABEL = CONTINUE_WITH_GOOGLE_LABEL;
   window.AUTH_EMAIL_DIVIDER_LABEL = AUTH_EMAIL_DIVIDER_LABEL;
   window.MAGIC_LINK_SECONDARY_LABEL = MAGIC_LINK_SECONDARY_LABEL;
@@ -2746,6 +2762,11 @@ if (typeof window !== 'undefined') {
   window.resolveAuthenticatedDisplayName = resolveAuthenticatedDisplayName;
   window.applyCustomDisplayNameUpdate = applyCustomDisplayNameUpdate;
   window.hasAcceptedGuestMode = hasAcceptedGuestMode;
+  window.hasOAuthUrlParameters = hasOAuthUrlParameters;
+  window.hasStoredSupabaseSessionHint = hasStoredSupabaseSessionHint;
+  window.extractOAuthCallbackError = extractOAuthCallbackError;
+  window.cleanOAuthCallbackUrlAfterSession = cleanOAuthCallbackUrlAfterSession;
+  window.completeSupabaseOAuthRedirectExchange = completeSupabaseOAuthRedirectExchange;
   window.acceptGuestMode = acceptGuestMode;
   window.clearGuestModeAcceptance = clearGuestModeAcceptance;
   window.isOAuthRedirectCallbackUrl = isOAuthRedirectCallbackUrl;

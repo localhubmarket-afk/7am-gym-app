@@ -294,9 +294,20 @@
         } catch (_e) {}
 
         try {
-          if (window.location && typeof window.location.hash === 'string' && /^#state=/i.test(window.location.hash)) {
+          if (window.location) {
+            window.__initialBootOAuthSnapshot = {
+              hash: String(window.location.hash || ''),
+              search: String(window.location.search || '')
+            };
+          }
+          var bootHash = (window.location && typeof window.location.hash === 'string') ? window.location.hash : '';
+          var bootSearch = (window.location && typeof window.location.search === 'string') ? window.location.search : '';
+          var hasBootOAuthParams =
+            /(?:^|[#&])(access_token|refresh_token|provider_token|id_token|error|error_description)=/i.test(bootHash) ||
+            /(?:^|[?&])(code|error|error_description)=/i.test(bootSearch);
+          if (!hasBootOAuthParams && /^#state=/i.test(bootHash)) {
             if (window.history && typeof window.history.replaceState === 'function') {
-              var cleanBootPath = (window.location.pathname || '/') + (window.location.search || '');
+              var cleanBootPath = (window.location.pathname || '/') + bootSearch;
               window.history.replaceState(null, '', cleanBootPath);
             }
           }
@@ -3320,11 +3331,69 @@
       return target;
     }
 
+    function hasOAuthUrlParamsInline(locOverride) {
+      const loc = locOverride || (typeof window !== 'undefined' ? window.location : null);
+      if (typeof window !== 'undefined' && typeof window.hasOAuthUrlParameters === 'function') {
+        return window.hasOAuthUrlParameters(loc);
+      }
+      if (!loc) return false;
+      const h = String(loc.hash || '');
+      const s = String(loc.search || '');
+      return (
+        /(?:^|[#&])(access_token|refresh_token|provider_token|id_token|error|error_description)=/i.test(h) ||
+        /(?:^|[?&])(code|error|error_description)=/i.test(s)
+      );
+    }
+
+    function extractOAuthCallbackErrorInline(locOverride) {
+      const loc = locOverride || (typeof window !== 'undefined' ? window.location : null);
+      if (typeof window !== 'undefined' && typeof window.extractOAuthCallbackError === 'function') {
+        return window.extractOAuthCallbackError(loc);
+      }
+      if (!loc) return null;
+      const sources = [
+        String(loc.search || '').replace(/^\?/, ''),
+        String(loc.hash || '').replace(/^#/, '')
+      ];
+      for (let i = 0; i < sources.length; i++) {
+        const raw = sources[i];
+        if (!raw || !/(?:^|&)(error|error_description)=/i.test(raw)) continue;
+        try {
+          const params = new URLSearchParams(raw);
+          const msg = String(params.get('error_description') || params.get('error') || '')
+            .replace(/\+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (msg) return msg;
+        } catch (_e) {}
+      }
+      return null;
+    }
+
+    function hasStoredSupabaseSessionHintInline() {
+      if (typeof window !== 'undefined' && typeof window.hasStoredSupabaseSessionHint === 'function') {
+        return window.hasStoredSupabaseSessionHint();
+      }
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (typeof k === 'string' && (/^sb-[a-z0-9_-]+-auth-token$/i.test(k) || k === 'supabase.auth.token')) {
+            const v = localStorage.getItem(k);
+            if (v && v.trim()) return true;
+          }
+        }
+      } catch (_e) {}
+      return false;
+    }
+
     function stripStaleStateUrlHashInline() {
       if (typeof window !== 'undefined' && typeof window.stripStaleStateUrlHash === 'function') {
         return window.stripStaleStateUrlHash(window);
       }
       try {
+        if (hasOAuthUrlParamsInline()) {
+          return { stripped: false, nextUrl: null };
+        }
         if (window.location && typeof window.location.hash === 'string' && /^#state=/i.test(window.location.hash)) {
           const cleanPath = (window.location.pathname || '/') + (window.location.search || '');
           if (window.history && typeof window.history.replaceState === 'function') {
@@ -3371,13 +3440,29 @@
       }
     }
 
+    function getEffectiveOAuthLocationInline() {
+      const liveHash = String((window.location && window.location.hash) || '');
+      const liveSearch = String((window.location && window.location.search) || '');
+      if (liveHash || liveSearch) {
+        return { hash: liveHash, search: liveSearch };
+      }
+      if (window.__initialBootOAuthSnapshot && !window.__oauthSnapshotConsumed) {
+        return window.__initialBootOAuthSnapshot;
+      }
+      return { hash: '', search: '' };
+    }
+
     function isOAuthCallbackPendingInline() {
+      if (extractOAuthCallbackErrorInline(getEffectiveOAuthLocationInline())) {
+        return false;
+      }
+      const loc = getEffectiveOAuthLocationInline();
       if (typeof window !== 'undefined' && typeof window.isOAuthRedirectCallbackUrl === 'function') {
-        return window.isOAuthRedirectCallbackUrl(window.location);
+        return window.isOAuthRedirectCallbackUrl(loc);
       }
       try {
-        const h = String((window.location && window.location.hash) || '');
-        const s = String((window.location && window.location.search) || '');
+        const h = String(loc.hash || '');
+        const s = String(loc.search || '');
         return /(?:^|[#&])(access_token|refresh_token|provider_token|id_token)=/i.test(h) || /(?:^|[?&])code=[^&\s]+/i.test(s);
       } catch (_e) {
         return false;
@@ -36758,12 +36843,17 @@
       }
 
       function stripOAuthUrlTokensAfterSessionHydratedLocal() {
+        window.__oauthSnapshotConsumed = true;
+        if (typeof window.cleanOAuthCallbackUrlAfterSession === 'function') {
+          window.cleanOAuthCallbackUrlAfterSession(window);
+          return;
+        }
         try {
           if (!window.location || !window.history || typeof window.history.replaceState !== 'function') return;
           const h = String(window.location.hash || '');
           const s = String(window.location.search || '');
-          const hasHashOAuth = /(?:^|[#&])(access_token|refresh_token|provider_token|id_token|state)=/i.test(h);
-          const hasQueryCode = /(?:^|[?&])code=[^&\s]+/i.test(s);
+          const hasHashOAuth = /(?:^|[#&])(access_token|refresh_token|provider_token|id_token|error|error_description|state)=/i.test(h);
+          const hasQueryCode = /(?:^|[?&])(code|error|error_description)=[^&\s]*/i.test(s);
           if (hasHashOAuth || hasQueryCode) {
             window.history.replaceState(null, '', window.location.pathname || '/');
           }
@@ -36774,21 +36864,26 @@
         const opts = options || {};
         const isAuthed = isUserCurrentlyAuthenticatedLocal();
         const isGuestAccepted = hasAcceptedGuestModeInline();
-        const isOAuthPending = Boolean(!isAuthed && isOAuthCallbackPendingInline() && window.__isAuthLoading);
+        const effectiveAuthLoading = Boolean(window.__isAuthLoading || window.__oauthExchangeInFlight);
+        const isOAuthPending = Boolean(!isAuthed && (isOAuthCallbackPendingInline() || window.__oauthExchangeInFlight) && effectiveAuthLoading);
+        if (opts.oauthErrorMessage) {
+          showLeadAuthError(opts.oauthErrorMessage);
+        }
         if (typeof window.syncFullScreenLoginGateDom === 'function') {
           return window.syncFullScreenLoginGateDom({
             doc: document,
             isAuthenticated: isAuthed,
             isGuestAccepted,
             isOAuthCallbackPending: isOAuthPending,
-            isAuthLoading: Boolean(window.__isAuthLoading),
-            keepModalOpenForVoluntaryLogin: Boolean(opts.keepModalOpenForVoluntaryLogin)
+            isAuthLoading: effectiveAuthLoading,
+            keepModalOpenForVoluntaryLogin: Boolean(opts.keepModalOpenForVoluntaryLogin),
+            oauthErrorMessage: opts.oauthErrorMessage || null
           });
         }
         const mainEl = document.getElementById('main-content-container');
         const headerEl = document.querySelector('header');
         const tabsBar = document.getElementById('athlete-hub-tabs-bar');
-        const shouldBlock = !isAuthed && !isGuestAccepted && !isOAuthPending;
+        const shouldBlock = !isAuthed && (!isGuestAccepted || isOAuthPending);
         if (shouldBlock) {
           if (programWizardModal) programWizardModal.classList.add('hidden');
           if (mainEl) {
@@ -36801,14 +36896,23 @@
           }
           if (smartLoginModal) {
             smartLoginModal.classList.remove('hidden');
-            smartLoginModal.setAttribute('data-login-gate', 'blocking');
+            smartLoginModal.setAttribute('data-login-gate', isOAuthPending ? 'signing-in' : 'blocking');
           }
           if (closeSmartLoginBtn) closeSmartLoginBtn.classList.add('hidden');
           if (tabsBar) tabsBar.classList.add('hidden');
           if (smartLoginBadge) smartLoginBadge.classList.add('hidden');
-          if (smartLoginTitle) smartLoginTitle.textContent = 'Please Log In';
-          if (smartLoginSub) smartLoginSub.textContent = 'Sign in to sync your workouts and nutrition across devices.';
-          return { gateBlocking: true, workspaceHidden: true, closeButtonHidden: true };
+          if (newAccountFormWrap) {
+            newAccountFormWrap.classList.toggle('hidden', isOAuthPending);
+          }
+          if (smartLoginTitle) {
+            smartLoginTitle.textContent = isOAuthPending ? 'Signing you in...' : 'Please Log In';
+          }
+          if (smartLoginSub) {
+            smartLoginSub.textContent = isOAuthPending
+              ? 'Completing your sign-in and syncing your workouts...'
+              : 'Sign in to sync your workouts and nutrition across devices.';
+          }
+          return { gateBlocking: true, isSigningInHandshake: isOAuthPending, workspaceHidden: true, closeButtonHidden: true };
         }
         if (mainEl) {
           mainEl.classList.remove('hidden');
@@ -36827,7 +36931,7 @@
         if (closeSmartLoginBtn) {
           closeSmartLoginBtn.classList.toggle('hidden', !isAuthed);
         }
-        return { gateBlocking: false, workspaceHidden: false, closeButtonHidden: !isAuthed };
+        return { gateBlocking: false, isSigningInHandshake: false, workspaceHidden: false, closeButtonHidden: !isAuthed };
       }
       window.syncFullScreenLoginGateLocal = syncFullScreenLoginGateLocal;
 
@@ -36851,12 +36955,14 @@
               !state.userProfile.email
             );
 
-        // 1. Strip stale #state= / OAuth callback hashes, clear Guest opt-in, and lift login gate immediately
-        stripStaleStateUrlHashInline();
-        stripOAuthUrlTokensAfterSessionHydratedLocal();
-        clearGuestModeAcceptanceInline();
+        // 1. Confirm session, clear Guest opt-in, lift login gate immediately, and THEN strip OAuth URL params
+        window.__oauthExchangeInFlight = false;
+        window.__authHydrationInFlight = false;
         window.__liveSupabaseSession = session;
         window.__isAuthLoading = false;
+        clearGuestModeAcceptanceInline();
+        stripStaleStateUrlHashInline();
+        stripOAuthUrlTokensAfterSessionHydratedLocal();
 
         if (!state.userProfile || typeof state.userProfile !== 'object') {
           state.userProfile = {};
@@ -37268,100 +37374,268 @@
         }, true);
       }
 
-      // Hydrate Supabase Auth sessions (`getSession()` + `onAuthStateChange`) reliably regardless of ES module load order
+      // Hydrate Supabase Auth sessions (`getSession()` + `exchangeCodeForSession()` + `onAuthStateChange`) reliably across sync & runtime public config
+      function attachSupabaseAuthListenersToClientLocal(sbClient) {
+        if (!sbClient || !sbClient.auth || window.__magicLinkAuthListenerBound) {
+          return;
+        }
+        window.__magicLinkAuthListenerBound = true;
+        const hasPendingOAuth = isOAuthCallbackPendingInline();
+        if (hasPendingOAuth) {
+          window.__oauthExchangeInFlight = true;
+        }
+        window.__authHydrationInFlight = true;
+        window.__isAuthLoading = true;
+        syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, true);
+        if (hasPendingOAuth) {
+          syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+        }
+
+        let lastInterceptedAuthEmail = '';
+        const handleAuthTransition = (authState, event, session) => {
+          if (event === 'SIGNED_OUT') {
+            window.__oauthExchangeInFlight = false;
+            window.__authHydrationInFlight = false;
+            window.__isAuthLoading = false;
+            window.__liveSupabaseSession = null;
+            lastInterceptedAuthEmail = '';
+            lastReconciledSessionKey = '';
+            syncHeaderAuthButtonUI(null, false);
+            syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+            return;
+          }
+
+          if (session && session.user && (session.user.email || session.user.id)) {
+            window.__oauthExchangeInFlight = false;
+            window.__authHydrationInFlight = false;
+            window.__isAuthLoading = false;
+            window.__liveSupabaseSession = session;
+            const signedEmail = String(session.user.email || '').trim().toLowerCase();
+            const currentEmail = String((state && state.userProfile && state.userProfile.email) || '').trim().toLowerCase();
+            const wasGuestBeforeLogin = Boolean(
+              hasAcceptedGuestModeInline() ||
+              !currentEmail ||
+              (state && state.isGuestMode) ||
+              (state && state.userProfile && state.userProfile.isGuest)
+            );
+            const sessionKey = `${signedEmail}::${session.user.id || ''}`;
+            if (signedEmail && lastReconciledSessionKey !== sessionKey) {
+              lastReconciledSessionKey = sessionKey;
+              lastInterceptedAuthEmail = signedEmail;
+              // Dismiss the "Please Log In" gate immediately on SIGNED_IN / INITIAL_SESSION before async cloud fetch
+              syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+              syncHeaderAuthButtonUI(session, false);
+              // Never await or run async network/Supabase work synchronously inside onAuthStateChange
+              setTimeout(() => {
+                activeSignInReconciliationPromise = completeAuthenticatedSignInAndSyncLocal(session, {
+                  wasGuestSession: wasGuestBeforeLogin
+                }).finally(() => {
+                  activeSignInReconciliationPromise = null;
+                });
+              }, 0);
+              return;
+            }
+          }
+
+          // While an explicit OAuth redirect handshake (?code= or #access_token=) is still exchanging,
+          // do NOT let an early null INITIAL_SESSION drop the UI onto "Please Log In" mid-handshake.
+          if (window.__oauthExchangeInFlight && !window.__liveSupabaseSession) {
+            window.__isAuthLoading = true;
+            syncHeaderAuthButtonUI(null, true);
+            syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+            return;
+          }
+
+          window.__isAuthLoading = Boolean(authState && authState.isAuthLoading);
+          if (!window.__isAuthLoading) {
+            window.__authHydrationInFlight = false;
+          }
+          syncHeaderAuthButtonUI(window.__liveSupabaseSession, window.__isAuthLoading);
+          if (!window.__isAuthLoading) {
+            syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+          }
+        };
+
+        if (typeof window.subscribeGlobalHeaderAuthState === 'function') {
+          window.__headerAuthSubscriptionHandle = window.subscribeGlobalHeaderAuthState({
+            supabaseClient: sbClient,
+            sessionTimeoutMs: STARTUP_NETWORK_TIMEOUT_MS_LOCAL,
+            getLocalProfile: () => (state && state.userProfile ? state.userProfile : null),
+            onAuthStateChange: handleAuthTransition
+          });
+        } else if (typeof sbClient.auth.onAuthStateChange === 'function') {
+          if (typeof sbClient.auth.getSession === 'function') {
+            let authTimeoutId = null;
+            const sessionTimeoutPromise = new Promise((resolve) => {
+              authTimeoutId = setTimeout(() => resolve({ timedOut: true, data: { session: null } }), STARTUP_NETWORK_TIMEOUT_MS_LOCAL);
+            });
+            Promise.race([sbClient.auth.getSession(), sessionTimeoutPromise])
+              .then((res) => {
+                const sess = res && res.data ? res.data.session : null;
+                handleAuthTransition({ isAuthLoading: false }, (res && res.timedOut) ? 'AUTH_TIMEOUT_FALLBACK' : 'SESSION_HYDRATED', sess);
+              })
+              .catch(() => {
+                handleAuthTransition({ isAuthLoading: false }, 'LOCAL_PROFILE_SYNC', null);
+              })
+              .finally(() => {
+                if (authTimeoutId !== null) clearTimeout(authTimeoutId);
+                if (!window.__oauthExchangeInFlight) {
+                  window.__authHydrationInFlight = false;
+                  window.__isAuthLoading = false;
+                  syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
+                }
+              });
+          }
+          sbClient.auth.onAuthStateChange((event, session) => {
+            setTimeout(() => {
+              handleAuthTransition({ isAuthLoading: false }, event, session);
+            }, 0);
+          });
+        }
+
+        // Explicitly complete any incoming OAuth callback (`?code=...` or `#access_token=...`)
+        if (hasPendingOAuth && typeof window.completeSupabaseOAuthRedirectExchange === 'function') {
+          const oauthLoc = getEffectiveOAuthLocationInline();
+          window.completeSupabaseOAuthRedirectExchange({
+            supabaseClient: sbClient,
+            locationLike: oauthLoc
+          })
+            .then((exchangeRes) => {
+              window.__oauthExchangeInFlight = false;
+              window.__authHydrationInFlight = false;
+              window.__isAuthLoading = false;
+              if (exchangeRes && exchangeRes.status === 'authenticated' && exchangeRes.session && exchangeRes.session.user) {
+                const sess = exchangeRes.session;
+                const signedEmail = String(sess.user.email || '').trim().toLowerCase();
+                const sessionKey = `${signedEmail}::${sess.user.id || ''}`;
+                if (signedEmail && lastReconciledSessionKey !== sessionKey) {
+                  lastReconciledSessionKey = sessionKey;
+                  activeSignInReconciliationPromise = completeAuthenticatedSignInAndSyncLocal(sess, {})
+                    .finally(() => {
+                      activeSignInReconciliationPromise = null;
+                    });
+                } else {
+                  window.__liveSupabaseSession = sess;
+                  stripOAuthUrlTokensAfterSessionHydratedLocal();
+                  syncHeaderAuthButtonUI(sess, false);
+                  syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+                }
+                return;
+              }
+              if (exchangeRes && exchangeRes.status === 'oauth_error' && exchangeRes.errorMessage) {
+                stripOAuthUrlTokensAfterSessionHydratedLocal();
+                syncHeaderAuthButtonUI(null, false);
+                syncSmartLoginFormUI(true);
+                syncFullScreenLoginGateLocal({
+                  keepModalOpenForVoluntaryLogin: false,
+                  oauthErrorMessage: exchangeRes.errorMessage
+                });
+                return;
+              }
+              syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
+              syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+            })
+            .catch((err) => {
+              window.__oauthExchangeInFlight = false;
+              window.__authHydrationInFlight = false;
+              window.__isAuthLoading = false;
+              const msg = (err && err.message) ? err.message : 'Unable to finish Google sign-in. Please try again.';
+              stripOAuthUrlTokensAfterSessionHydratedLocal();
+              syncHeaderAuthButtonUI(null, false);
+              syncSmartLoginFormUI(true);
+              syncFullScreenLoginGateLocal({
+                keepModalOpenForVoluntaryLogin: false,
+                oauthErrorMessage: msg
+              });
+            });
+        }
+      }
+
       function bindGlobalSupabaseAuthHeaderListener() {
         syncHeaderAuthButtonUI();
-        if (window.__magicLinkAuthListenerBound || typeof window.getSupabaseClient !== 'function') {
+        if (window.__magicLinkAuthListenerBound) {
+          return;
+        }
+        const bootOAuthErr = extractOAuthCallbackErrorInline(getEffectiveOAuthLocationInline());
+        if (bootOAuthErr) {
+          window.__oauthExchangeInFlight = false;
+          window.__authHydrationInFlight = false;
+          window.__isAuthLoading = false;
+          stripOAuthUrlTokensAfterSessionHydratedLocal();
+          syncHeaderAuthButtonUI(null, false);
+          syncSmartLoginFormUI(true);
+          syncFullScreenLoginGateLocal({
+            keepModalOpenForVoluntaryLogin: false,
+            oauthErrorMessage: bootOAuthErr
+          });
+          return;
+        }
+        if (typeof window.getSupabaseClient !== 'function' && typeof window.ensureSupabaseClientAsync !== 'function') {
           return;
         }
         try {
-          const sbClient = window.getSupabaseClient();
-          if (!sbClient || !sbClient.auth) {
-            window.__isAuthLoading = false;
-            syncHeaderAuthButtonUI(null, false);
+          const sbClient = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+          if (sbClient && sbClient.auth) {
+            attachSupabaseAuthListenersToClientLocal(sbClient);
             return;
           }
-          window.__magicLinkAuthListenerBound = true;
-          window.__isAuthLoading = Boolean(typeof sbClient.auth.getSession === 'function');
-          syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, window.__isAuthLoading);
 
-          let lastInterceptedAuthEmail = '';
-          const handleAuthTransition = (authState, event, session) => {
-            window.__isAuthLoading = Boolean(authState && authState.isAuthLoading);
-            window.__liveSupabaseSession = event === 'SIGNED_OUT' ? null : (session || null);
-            if (event === 'SIGNED_OUT') {
-              lastInterceptedAuthEmail = '';
-              lastReconciledSessionKey = '';
-              syncHeaderAuthButtonUI(null, false);
-              if (!window.__isAuthLoading) {
-                syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
-              }
-              return;
+          // When build-time VITE_SUPABASE_* was not inlined (runtime Vercel SUPABASE_URL / SUPABASE_ANON_KEY),
+          // hydrate the public Supabase client asynchronously whenever an OAuth callback or saved session exists!
+          const shouldHydrateRuntimeClient =
+            isOAuthCallbackPendingInline() || hasStoredSupabaseSessionHintInline();
+          if (
+            shouldHydrateRuntimeClient &&
+            typeof window.ensureSupabaseClientAsync === 'function' &&
+            !window.__bootSupabaseAsyncHydrating
+          ) {
+            window.__bootSupabaseAsyncHydrating = true;
+            window.__authHydrationInFlight = true;
+            if (isOAuthCallbackPendingInline()) {
+              window.__oauthExchangeInFlight = true;
             }
-            if (session && session.user && session.user.email) {
-              const signedEmail = String(session.user.email || '').trim().toLowerCase();
-              const currentEmail = String((state && state.userProfile && state.userProfile.email) || '').trim().toLowerCase();
-              const wasGuestBeforeLogin = Boolean(
-                hasAcceptedGuestModeInline() ||
-                !currentEmail ||
-                (state && state.isGuestMode) ||
-                (state && state.userProfile && state.userProfile.isGuest)
-              );
-              const sessionKey = `${signedEmail}::${session.user.id || ''}`;
-              if (signedEmail && lastReconciledSessionKey !== sessionKey) {
-                lastReconciledSessionKey = sessionKey;
-                lastInterceptedAuthEmail = signedEmail;
-                // Never await or run async network/Supabase work synchronously inside onAuthStateChange
-                setTimeout(() => {
-                  activeSignInReconciliationPromise = completeAuthenticatedSignInAndSyncLocal(session, {
-                    wasGuestSession: wasGuestBeforeLogin
-                  }).finally(() => {
-                    activeSignInReconciliationPromise = null;
-                  });
-                }, 0);
-                return;
-              }
-            }
-            syncHeaderAuthButtonUI(window.__liveSupabaseSession, window.__isAuthLoading);
-            if (!window.__isAuthLoading) {
-              syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
-            }
-          };
+            window.__isAuthLoading = true;
+            syncHeaderAuthButtonUI(null, true);
+            syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
 
-          if (typeof window.subscribeGlobalHeaderAuthState === 'function') {
-            window.__headerAuthSubscriptionHandle = window.subscribeGlobalHeaderAuthState({
-              supabaseClient: sbClient,
-              sessionTimeoutMs: STARTUP_NETWORK_TIMEOUT_MS_LOCAL,
-              getLocalProfile: () => (state && state.userProfile ? state.userProfile : null),
-              onAuthStateChange: handleAuthTransition
-            });
-          } else if (typeof sbClient.auth.onAuthStateChange === 'function') {
-            if (typeof sbClient.auth.getSession === 'function') {
-              let authTimeoutId = null;
-              const sessionTimeoutPromise = new Promise((resolve) => {
-                authTimeoutId = setTimeout(() => resolve({ timedOut: true, data: { session: null } }), STARTUP_NETWORK_TIMEOUT_MS_LOCAL);
-              });
-              Promise.race([sbClient.auth.getSession(), sessionTimeoutPromise])
-                .then((res) => {
-                  const sess = res && res.data ? res.data.session : null;
-                  handleAuthTransition({ isAuthLoading: false }, (res && res.timedOut) ? 'AUTH_TIMEOUT_FALLBACK' : 'SESSION_HYDRATED', sess);
-                })
-                .catch(() => {
-                  handleAuthTransition({ isAuthLoading: false }, 'LOCAL_PROFILE_SYNC', null);
-                })
-                .finally(() => {
-                  if (authTimeoutId !== null) clearTimeout(authTimeoutId);
-                  window.__isAuthLoading = false;
-                  syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
+            window.ensureSupabaseClientAsync()
+              .then((asyncClient) => {
+                window.__bootSupabaseAsyncHydrating = false;
+                if (asyncClient && asyncClient.auth) {
+                  attachSupabaseAuthListenersToClientLocal(asyncClient);
+                  return;
+                }
+                const noClientErr = isOAuthCallbackPendingInline()
+                  ? 'Google Sign-In could not finish because Supabase Auth is not configured.'
+                  : null;
+                window.__oauthExchangeInFlight = false;
+                window.__authHydrationInFlight = false;
+                window.__isAuthLoading = false;
+                if (noClientErr) stripOAuthUrlTokensAfterSessionHydratedLocal();
+                syncHeaderAuthButtonUI(null, false);
+                syncSmartLoginFormUI(true);
+                syncFullScreenLoginGateLocal({
+                  keepModalOpenForVoluntaryLogin: false,
+                  oauthErrorMessage: noClientErr
                 });
-            }
-            sbClient.auth.onAuthStateChange((event, session) => {
-              setTimeout(() => {
-                handleAuthTransition({ isAuthLoading: false }, event, session);
-              }, 0);
-            });
+              })
+              .catch(() => {
+                window.__bootSupabaseAsyncHydrating = false;
+                window.__oauthExchangeInFlight = false;
+                window.__authHydrationInFlight = false;
+                window.__isAuthLoading = false;
+                syncHeaderAuthButtonUI(null, false);
+                syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+              });
+            return;
           }
+
+          window.__authHydrationInFlight = false;
+          window.__isAuthLoading = false;
+          syncHeaderAuthButtonUI(null, false);
         } catch (_err) {
+          window.__oauthExchangeInFlight = false;
+          window.__authHydrationInFlight = false;
           window.__isAuthLoading = false;
           syncHeaderAuthButtonUI(null, false);
         }
@@ -40633,13 +40907,14 @@
       try { renderVeganView(); } catch (_e) {}
       try { renderShoppingView(); } catch (_e) {}
 
-      // Enforce Full-Screen "Please Log In" Gate on Boot Unless Authenticated or Explicitly Accepted Guest Mode
+      // Enforce Full-Screen "Please Log In" Gate on Boot Unless Authenticated, Exchanging OAuth, or Explicitly Accepted Guest Mode
       stripStaleStateUrlHashInline();
+      const bootOAuthErrorMsg = extractOAuthCallbackErrorInline(getEffectiveOAuthLocationInline());
       const isAutostart = /(?:^|[?&])autostart=1(?:&|$)/i.test(window.location.search || '');
       const hasCompletedOnboarding = Boolean(state.onboardingComplete || state.userHasCompletedOnboarding || state.hasCompletedFirstSetup);
       const isLiveAuthenticatedOnBoot = isUserCurrentlyAuthenticatedLocal();
       const hasExplicitGuestOptIn = hasAcceptedGuestModeInline();
-      const hasPendingOAuthRedirect = isOAuthCallbackPendingInline();
+      const hasPendingOAuthRedirect = Boolean(!bootOAuthErrorMsg && (isOAuthCallbackPendingInline() || window.__oauthExchangeInFlight));
 
       if (isLiveAuthenticatedOnBoot) {
         state.isGuestMode = false;
@@ -40657,21 +40932,31 @@
           authProvider: 'guest_local'
         };
         updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
-        if (hasExplicitGuestOptIn && !hasCompletedOnboarding && !isAutostart) {
+        if (hasExplicitGuestOptIn && !hasPendingOAuthRedirect && !hasCompletedOnboarding && !isAutostart) {
           window.openProgramSetupWizardModal(false, 1);
         }
       }
 
-      if (!hasPendingOAuthRedirect) {
+      if (bootOAuthErrorMsg) {
+        window.__oauthExchangeInFlight = false;
+        window.__authHydrationInFlight = false;
+        window.__isAuthLoading = false;
+        stripOAuthUrlTokensAfterSessionHydratedLocal();
+        showLeadAuthError(bootOAuthErrorMsg);
+      } else if (!hasPendingOAuthRedirect && !window.__authHydrationInFlight) {
         window.__isAuthLoading = false;
       }
+
       if (typeof updateHeaderProfileUI === 'function') {
         updateHeaderProfileUI();
       } else if (typeof syncHeaderAuthButtonUI === 'function') {
         syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, Boolean(window.__isAuthLoading));
       }
       syncSmartLoginFormUI(!isLiveAuthenticatedOnBoot);
-      syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
+      syncFullScreenLoginGateLocal({
+        keepModalOpenForVoluntaryLogin: false,
+        oauthErrorMessage: bootOAuthErrorMsg || null
+      });
 
       // Initial passive bootstrap is complete; active user inputs may now stamp `last_updated` and background-sync
       isBootstrappingApp = false;
@@ -40689,6 +40974,8 @@
       if (window.__startupBootWatchdogTimer) clearTimeout(window.__startupBootWatchdogTimer);
       window.__startupBootWatchdogTimer = setTimeout(() => {
         try {
+          window.__oauthExchangeInFlight = false;
+          window.__authHydrationInFlight = false;
           window.__isAuthLoading = false;
           const headerLblEl = document.getElementById('header-login-label');
           if (headerLblEl && /checking/i.test(String(headerLblEl.textContent || ''))) {

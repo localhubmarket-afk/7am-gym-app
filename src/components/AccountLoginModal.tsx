@@ -9,6 +9,7 @@ import {
   PLEASE_LOG_IN_HEADING,
   PLEASE_LOG_IN_SUBTITLE,
   acceptGuestMode,
+  extractOAuthCallbackError,
   resolveAuthenticatedDisplayName,
   triggerRealGoogleOAuth,
   type DisplayNameProfileLike,
@@ -145,6 +146,15 @@ export const AccountLoginModal: React.FC<AccountLoginModalProps> = ({
       setDisplayNameDraft(activeProfile.displayName);
     }
   }, [activeProfile?.displayName]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location) {
+      const oauthErr = extractOAuthCallbackError(window.location);
+      if (oauthErr) {
+        setErrorMessage(oauthErr);
+      }
+    }
+  }, []);
 
   if (!isOpen) return null;
 

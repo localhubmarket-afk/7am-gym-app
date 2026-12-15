@@ -5,6 +5,9 @@ export const GUEST_ACCEPTED_STORAGE_KEY = 'budget_gym_guest_accepted';
 export const PLEASE_LOG_IN_HEADING = 'Please Log In';
 export const PLEASE_LOG_IN_SUBTITLE =
   'Sign in to sync your workouts and nutrition across devices.';
+export const SIGNING_YOU_IN_HEADING = 'Signing you in...';
+export const SIGNING_YOU_IN_SUBTITLE =
+  'Completing your sign-in and syncing your workouts...';
 export const CONTINUE_WITH_GOOGLE_LABEL = 'Continue with Google';
 export const AUTH_EMAIL_DIVIDER_LABEL = 'or with email';
 export const MAGIC_LINK_SECONDARY_LABEL = 'Email me a sign-in link instead';
@@ -274,8 +277,91 @@ export function clearGuestModeAcceptance(
 }
 
 /**
+ * Detects whether the URL carries ANY OAuth callback or OAuth error parameters
+ * (`access_token`, `refresh_token`, `provider_token`, `id_token`, `code`, `error`, `error_description`).
+ * Boot URL cleanup MUST NEVER strip `search` or `hash` when this returns true.
+ */
+export function hasOAuthUrlParameters(
+  locationLike?: { hash?: string | null; search?: string | null } | null
+): boolean {
+  const loc =
+    locationLike !== undefined
+      ? locationLike
+      : typeof window !== 'undefined'
+        ? window.location
+        : null;
+  if (!loc) return false;
+  const hash = String(loc.hash || '');
+  const search = String(loc.search || '');
+  if (
+    /(?:^|[#&])(access_token|refresh_token|provider_token|id_token|error|error_description)=/i.test(
+      hash
+    )
+  ) {
+    return true;
+  }
+  if (/(?:^|[?&])(code|error|error_description)=[^&\s]*/i.test(search)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Extracts and decodes any OAuth error (`error_description` or `error`) from
+ * `window.location.search` or `window.location.hash` so OAuth failures are shown visibly.
+ */
+export function extractOAuthCallbackError(
+  locationLike?: { hash?: string | null; search?: string | null } | null
+): string | null {
+  const loc =
+    locationLike !== undefined
+      ? locationLike
+      : typeof window !== 'undefined'
+        ? window.location
+        : null;
+  if (!loc) return null;
+
+  const sources = [
+    String(loc.search || '').replace(/^\?/, ''),
+    String(loc.hash || '').replace(/^#/, '')
+  ];
+
+  for (const rawParams of sources) {
+    if (!rawParams || !/(?:^|&)(error|error_description)=/i.test(rawParams)) {
+      continue;
+    }
+    try {
+      const params = new URLSearchParams(rawParams);
+      const rawDesc = params.get('error_description');
+      const rawErr = params.get('error');
+      const message = String(rawDesc || rawErr || '')
+        .replace(/\+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (message) {
+        return message;
+      }
+    } catch {
+      // Fallback regex decode if malformed percent sequence appears in URL
+      const descMatch = rawParams.match(/(?:^|&)error_description=([^&]+)/i);
+      const errMatch = rawParams.match(/(?:^|&)error=([^&]+)/i);
+      const rawToken = (descMatch && descMatch[1]) || (errMatch && errMatch[1]) || '';
+      if (rawToken) {
+        try {
+          return decodeURIComponent(rawToken.replace(/\+/g, ' ')).trim();
+        } catch {
+          return rawToken.replace(/\+/g, ' ').trim();
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Detects whether the current URL carries an active Supabase OAuth / Magic Link redirect callback
- * (`#access_token=...`, `#refresh_token=...`, or `?code=...`).
+ * (`#access_token=...`, `#refresh_token=...`, or `?code=...`) without an explicit `error`.
  */
 export function isOAuthRedirectCallbackUrl(
   locationLike?: { hash?: string | null; search?: string | null } | null
@@ -287,6 +373,7 @@ export function isOAuthRedirectCallbackUrl(
         ? window.location
         : null;
   if (!loc) return false;
+  if (extractOAuthCallbackError(loc)) return false;
   const hash = String(loc.hash || '');
   const search = String(loc.search || '');
   if (/(?:^|[#&])(access_token|refresh_token|provider_token|id_token)=/i.test(hash)) {
@@ -299,9 +386,41 @@ export function isOAuthRedirectCallbackUrl(
 }
 
 /**
+ * Checks whether localStorage holds an existing Supabase Auth session key (`sb-*-auth-token`),
+ * indicating `ensureSupabaseClientAsync()` should hydrate the session on boot.
+ */
+export function hasStoredSupabaseSessionHint(
+  storage?: Pick<Storage, 'length' | 'key' | 'getItem'> | null
+): boolean {
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof localStorage !== 'undefined'
+        ? localStorage
+        : null;
+  if (!store) return false;
+  try {
+    const len = Number(store.length) || 0;
+    for (let i = 0; i < len; i += 1) {
+      const k = store.key(i);
+      if (
+        typeof k === 'string' &&
+        (/^sb-[a-z0-9_-]+-auth-token$/i.test(k) || k === 'supabase.auth.token')
+      ) {
+        const val = store.getItem(k);
+        if (val && val.trim()) return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/**
  * Strips stale `#state=...` URL hashes from `window.location` via
- * `history.replaceState(null, '', window.location.pathname)` (preserving safe query params if present)
- * while NEVER touching OAuth redirect hashes (`#access_token=...`).
+ * `history.replaceState(null, '', window.location.pathname + window.location.search)`
+ * while NEVER touching OAuth redirect parameters (`access_token`, `refresh_token`, `code`, `error`, `error_description`).
  */
 export function stripStaleStateUrlHash(
   win?: {
@@ -314,6 +433,10 @@ export function stripStaleStateUrlHash(
   const targetWin =
     win !== undefined ? win : typeof window !== 'undefined' ? window : null;
   if (!targetWin?.location) {
+    return { stripped: false, nextUrl: null };
+  }
+  // Strict OAuth protection: NEVER run replaceState on boot while any OAuth query/hash parameter is present
+  if (hasOAuthUrlParameters(targetWin.location)) {
     return { stripped: false, nextUrl: null };
   }
   const currentHash = String(targetWin.location.hash || '');
@@ -338,8 +461,74 @@ export function stripStaleStateUrlHash(
   return { stripped: true, nextUrl: cleanUrl };
 }
 
+/**
+ * Removes OAuth callback parameters (`#access_token=...`, `?code=...`, `?error=...`) ONLY AFTER
+ * `supabase.auth` has finished exchanging the session (or after an OAuth error was captured).
+ * Preserves unrelated query parameters (such as `?autostart=1`).
+ */
+export function cleanOAuthCallbackUrlAfterSession(
+  win?: {
+    location?: { hash?: string; pathname?: string; search?: string } | null;
+    history?: {
+      replaceState?: (data: any, unused: string, url?: string | URL | null) => void;
+    } | null;
+  } | null
+): { cleaned: boolean; nextUrl: string | null } {
+  const targetWin =
+    win !== undefined ? win : typeof window !== 'undefined' ? window : null;
+  if (!targetWin?.location) {
+    return { cleaned: false, nextUrl: null };
+  }
+  const rawHash = String(targetWin.location.hash || '');
+  const rawSearch = String(targetWin.location.search || '');
+  const hasOAuthHash =
+    /(?:^|[#&])(access_token|refresh_token|provider_token|id_token|expires_in|token_type|error|error_code|error_description)=/i.test(
+      rawHash
+    ) || /^#state=/i.test(rawHash);
+  const hasOAuthQuery = /(?:^|[?&])(code|error|error_code|error_description)=/i.test(
+    rawSearch
+  );
+
+  if (!hasOAuthHash && !hasOAuthQuery) {
+    return { cleaned: false, nextUrl: null };
+  }
+
+  let keptSearch = rawSearch;
+  if (hasOAuthQuery) {
+    try {
+      const params = new URLSearchParams(rawSearch.replace(/^\?/, ''));
+      for (const key of ['code', 'state', 'error', 'error_code', 'error_description']) {
+        params.delete(key);
+      }
+      const serialized = params.toString();
+      keptSearch = serialized ? `?${serialized}` : '';
+    } catch {
+      keptSearch = '';
+    }
+  }
+
+  const pathname = targetWin.location.pathname || '/';
+  const nextHash = hasOAuthHash ? '' : rawHash;
+  const cleanUrl = `${pathname}${keptSearch}${nextHash}`;
+  try {
+    if (targetWin.history && typeof targetWin.history.replaceState === 'function') {
+      targetWin.history.replaceState(null, '', cleanUrl);
+    }
+    try {
+      if (hasOAuthHash) (targetWin.location as { hash?: string }).hash = '';
+      if (hasOAuthQuery) (targetWin.location as { search?: string }).search = keptSearch;
+    } catch {
+      // Ignore read-only real browser Location mutation
+    }
+  } catch {
+    return { cleaned: false, nextUrl: null };
+  }
+  return { cleaned: true, nextUrl: cleanUrl };
+}
+
 export interface LoginGateEvaluation {
   shouldBlockDashboard: boolean;
+  isSigningInHandshake: boolean;
   isGuestModeActive: boolean;
   isOAuthCallbackPending: boolean;
   showCloseButton: boolean;
@@ -351,7 +540,8 @@ export interface LoginGateEvaluation {
 }
 
 /**
- * Evaluates whether the full-screen "Please Log In" gate must block the main dashboard.
+ * Evaluates whether the full-screen "Please Log In" gate (or "Signing you in..." OAuth handshake screen)
+ * must block the main dashboard.
  */
 export function evaluateLoginGateState(options: {
   isAuthenticated: boolean;
@@ -366,20 +556,20 @@ export function evaluateLoginGateState(options: {
       ? options.isGuestAccepted
       : hasAcceptedGuestMode(options.storage);
   const oauthPending = isOAuthRedirectCallbackUrl(options.locationLike);
-  const isLoadingWithOAuth = Boolean(options.isAuthLoading && oauthPending);
+  const isSigningInHandshake = Boolean(!isAuthenticated && options.isAuthLoading && oauthPending);
 
-  const shouldBlockDashboard =
-    !isAuthenticated && !guestAccepted && !isLoadingWithOAuth;
-  const isGuestModeActive = !isAuthenticated && guestAccepted;
+  const shouldBlockDashboard = !isAuthenticated && (!guestAccepted || isSigningInHandshake);
+  const isGuestModeActive = !isAuthenticated && guestAccepted && !isSigningInHandshake;
 
   return {
     shouldBlockDashboard,
+    isSigningInHandshake,
     isGuestModeActive,
     isOAuthCallbackPending: oauthPending,
     showCloseButton: isAuthenticated,
-    heading: PLEASE_LOG_IN_HEADING,
-    subtitle: PLEASE_LOG_IN_SUBTITLE,
-    headerButtonLabel: UNAUTHENTICATED_HEADER_LABEL,
+    heading: isSigningInHandshake ? SIGNING_YOU_IN_HEADING : PLEASE_LOG_IN_HEADING,
+    subtitle: isSigningInHandshake ? SIGNING_YOU_IN_SUBTITLE : PLEASE_LOG_IN_SUBTITLE,
+    headerButtonLabel: isSigningInHandshake ? 'Checking...' : UNAUTHENTICATED_HEADER_LABEL,
     guestBannerText: GUEST_MODE_BANNER_LABEL,
     guestBannerActionLabel: GUEST_MODE_LOGIN_TO_SYNC_LABEL
   };
@@ -387,7 +577,8 @@ export function evaluateLoginGateState(options: {
 
 /**
  * Synchronizes the live DOM to enforce the full-screen "Please Log In" gate when unauthenticated
- * without explicit Guest Mode opt-in, hiding personal dashboard content behind it and removing
+ * without explicit Guest Mode opt-in (or a "Signing you in..." screen while an OAuth callback
+ * is actively being exchanged), hiding personal dashboard content behind it and removing
  * the top-right `✕` dismiss button.
  */
 export function syncFullScreenLoginGateDom(options: {
@@ -397,8 +588,10 @@ export function syncFullScreenLoginGateDom(options: {
   isOAuthCallbackPending?: boolean;
   isAuthLoading?: boolean;
   keepModalOpenForVoluntaryLogin?: boolean;
+  oauthErrorMessage?: string | null;
 }): {
   gateBlocking: boolean;
+  isSigningInHandshake: boolean;
   workspaceHidden: boolean;
   closeButtonHidden: boolean;
 } {
@@ -420,6 +613,7 @@ export function syncFullScreenLoginGateDom(options: {
   if (!doc) {
     return {
       gateBlocking: gate.shouldBlockDashboard,
+      isSigningInHandshake: gate.isSigningInHandshake,
       workspaceHidden: gate.shouldBlockDashboard,
       closeButtonHidden: !gate.showCloseButton
     };
@@ -445,6 +639,12 @@ export function syncFullScreenLoginGateDom(options: {
   const syncAcctPill = doc.getElementById('cloud-sync-account-pill');
   const syncStatusText = doc.getElementById('cloud-sync-status-text');
   const headerLoginLabel = doc.getElementById('header-login-label');
+  const authErrorBanner = doc.getElementById('lead-auth-error-msg');
+
+  if (options.oauthErrorMessage && authErrorBanner) {
+    authErrorBanner.textContent = options.oauthErrorMessage;
+    authErrorBanner.classList?.remove('hidden');
+  }
 
   if (gate.shouldBlockDashboard) {
     if (wizardModal) wizardModal.classList.add('hidden');
@@ -458,7 +658,10 @@ export function syncFullScreenLoginGateDom(options: {
     }
     if (loginModal) {
       loginModal.classList.remove('hidden');
-      loginModal.setAttribute('data-login-gate', 'blocking');
+      loginModal.setAttribute(
+        'data-login-gate',
+        gate.isSigningInHandshake ? 'signing-in' : 'blocking'
+      );
     }
     if (closeBtn) closeBtn.classList.add('hidden');
     if (tabsBar) tabsBar.classList.add('hidden');
@@ -467,15 +670,28 @@ export function syncFullScreenLoginGateDom(options: {
     if (gearWrap) gearWrap.classList.add('hidden');
     if (acctWrap) acctWrap.classList.remove('hidden');
     if (activeAcctBox) activeAcctBox.classList.add('hidden');
-    if (newAcctForm) newAcctForm.classList.remove('hidden');
-    if (guestBtn) guestBtn.classList.remove('hidden');
+    if (newAcctForm) {
+      if (gate.isSigningInHandshake) {
+        newAcctForm.classList.add('hidden');
+      } else {
+        newAcctForm.classList.remove('hidden');
+      }
+    }
+    if (guestBtn) {
+      if (gate.isSigningInHandshake) {
+        guestBtn.classList.add('hidden');
+      } else {
+        guestBtn.classList.remove('hidden');
+      }
+    }
     if (modalBadge) modalBadge.classList.add('hidden');
-    if (modalTitle) modalTitle.textContent = PLEASE_LOG_IN_HEADING;
-    if (modalSub) modalSub.textContent = PLEASE_LOG_IN_SUBTITLE;
-    if (headerLoginLabel) headerLoginLabel.textContent = UNAUTHENTICATED_HEADER_LABEL;
+    if (modalTitle) modalTitle.textContent = gate.heading;
+    if (modalSub) modalSub.textContent = gate.subtitle;
+    if (headerLoginLabel) headerLoginLabel.textContent = gate.headerButtonLabel;
 
     return {
       gateBlocking: true,
+      isSigningInHandshake: gate.isSigningInHandshake,
       workspaceHidden: true,
       closeButtonHidden: true
     };
@@ -501,6 +717,8 @@ export function syncFullScreenLoginGateDom(options: {
     // Explicit Guest Mode
     if (closeBtn) closeBtn.classList.add('hidden');
     if (tabsBar) tabsBar.classList.add('hidden');
+    if (newAcctForm) newAcctForm.classList.remove('hidden');
+    if (guestBtn) guestBtn.classList.remove('hidden');
     if (modalBadge) modalBadge.classList.add('hidden');
     if (modalTitle) modalTitle.textContent = PLEASE_LOG_IN_HEADING;
     if (modalSub) modalSub.textContent = PLEASE_LOG_IN_SUBTITLE;
@@ -511,6 +729,7 @@ export function syncFullScreenLoginGateDom(options: {
 
     return {
       gateBlocking: false,
+      isSigningInHandshake: false,
       workspaceHidden: false,
       closeButtonHidden: true
     };
@@ -526,6 +745,7 @@ export function syncFullScreenLoginGateDom(options: {
 
   return {
     gateBlocking: false,
+    isSigningInHandshake: false,
     workspaceHidden: false,
     closeButtonHidden: false
   };
@@ -554,7 +774,208 @@ export interface SupabaseGoogleOAuthClientLike {
       data?: { session?: any; user?: any } | null;
       error?: { message?: string } | null;
     }>;
+    getSession?: () => Promise<{
+      data?: { session?: any | null } | null;
+      error?: { message?: string } | null;
+    }>;
+    exchangeCodeForSession?: (authCode: string) => Promise<{
+      data?: { session?: any | null; user?: any | null } | null;
+      error?: { message?: string } | null;
+    }>;
+    setSession?: (currentSession: {
+      access_token: string;
+      refresh_token: string;
+    }) => Promise<{
+      data?: { session?: any | null; user?: any | null } | null;
+      error?: { message?: string } | null;
+    }>;
   } | null;
+}
+
+export interface OAuthRedirectExchangeResult {
+  status: 'authenticated' | 'oauth_error' | 'signed_out' | 'no_client';
+  session: any | null;
+  errorMessage: string | null;
+}
+
+/**
+ * Completes an incoming Supabase OAuth callback (`?code=...` PKCE or `#access_token=...` implicit)
+ * with strict `this` binding on `supabaseClient.auth`, surfacing any OAuth error visibly.
+ */
+export async function completeSupabaseOAuthRedirectExchange(options: {
+  supabaseClient?: SupabaseGoogleOAuthClientLike | null;
+  locationLike?: { hash?: string | null; search?: string | null } | null;
+}): Promise<OAuthRedirectExchangeResult> {
+  const loc =
+    options.locationLike !== undefined
+      ? options.locationLike
+      : typeof window !== 'undefined'
+        ? window.location
+        : null;
+
+  const urlError = extractOAuthCallbackError(loc);
+  if (urlError) {
+    return {
+      status: 'oauth_error',
+      session: null,
+      errorMessage: urlError
+    };
+  }
+
+  const auth = options.supabaseClient?.auth;
+  if (!auth) {
+    return {
+      status: 'no_client',
+      session: null,
+      errorMessage: isOAuthRedirectCallbackUrl(loc)
+        ? 'Google Sign-In could not finish because Supabase Auth is not configured.'
+        : null
+    };
+  }
+
+  // 1. Check `auth.getSession()` first (handles detectSessionInUrl + persisted sessions)
+  if (typeof auth.getSession === 'function') {
+    try {
+      const sessRes = await auth.getSession();
+      const existingSession = sessRes?.data?.session ?? null;
+      if (existingSession?.user && (existingSession.user.id || existingSession.user.email)) {
+        return {
+          status: 'authenticated',
+          session: existingSession,
+          errorMessage: null
+        };
+      }
+      if (sessRes?.error && isOAuthRedirectCallbackUrl(loc)) {
+        return {
+          status: 'oauth_error',
+          session: null,
+          errorMessage:
+            String(sessRes.error.message || '').trim() ||
+            'Unable to verify your sign-in session.'
+        };
+      }
+    } catch (err) {
+      if (isOAuthRedirectCallbackUrl(loc)) {
+        return {
+          status: 'oauth_error',
+          session: null,
+          errorMessage:
+            err instanceof Error && err.message
+              ? err.message
+              : 'Unable to verify your sign-in session.'
+        };
+      }
+    }
+  }
+
+  // 2. Explicit PKCE `?code=...` exchange if `getSession()` did not already exchange it
+  const rawSearch = String(loc?.search || '').replace(/^\?/, '');
+  if (rawSearch && /(?:^|&)code=[^&\s]+/i.test(rawSearch)) {
+    let authCode = '';
+    try {
+      authCode = String(new URLSearchParams(rawSearch).get('code') || '').trim();
+    } catch {
+      const m = rawSearch.match(/(?:^|&)code=([^&\s]+)/i);
+      authCode = m ? decodeURIComponent(m[1]) : '';
+    }
+    if (authCode && typeof auth.exchangeCodeForSession === 'function') {
+      try {
+        const exRes = await auth.exchangeCodeForSession(authCode);
+        const exSession = exRes?.data?.session ?? null;
+        if (exSession?.user && (exSession.user.id || exSession.user.email)) {
+          return {
+            status: 'authenticated',
+            session: exSession,
+            errorMessage: null
+          };
+        }
+        if (exRes?.error) {
+          // Double-check `getSession()` in case internal detectSessionInUrl consumed the single-use code concurrently
+          if (typeof auth.getSession === 'function') {
+            const retryRes = await auth.getSession().catch(() => null);
+            const retrySess = retryRes?.data?.session ?? null;
+            if (retrySess?.user && (retrySess.user.id || retrySess.user.email)) {
+              return {
+                status: 'authenticated',
+                session: retrySess,
+                errorMessage: null
+              };
+            }
+          }
+          return {
+            status: 'oauth_error',
+            session: null,
+            errorMessage:
+              String(exRes.error.message || '').trim() ||
+              'Unable to exchange Google sign-in code for a session.'
+          };
+        }
+      } catch (err) {
+        return {
+          status: 'oauth_error',
+          session: null,
+          errorMessage:
+            err instanceof Error && err.message
+              ? err.message
+              : 'Unable to exchange Google sign-in code for a session.'
+        };
+      }
+    }
+  }
+
+  // 3. Explicit implicit `#access_token=...&refresh_token=...` hydration fallback
+  const rawHash = String(loc?.hash || '').replace(/^#/, '');
+  if (rawHash && /(?:^|&)access_token=[^&\s]+/i.test(rawHash) && typeof auth.setSession === 'function') {
+    let accessToken = '';
+    let refreshToken = '';
+    try {
+      const hashParams = new URLSearchParams(rawHash);
+      accessToken = String(hashParams.get('access_token') || '').trim();
+      refreshToken = String(hashParams.get('refresh_token') || '').trim();
+    } catch {
+      // Ignore malformed hash
+    }
+    if (accessToken && refreshToken) {
+      try {
+        const setRes = await auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken
+        });
+        const setSess = setRes?.data?.session ?? null;
+        if (setSess?.user && (setSess.user.id || setSess.user.email)) {
+          return {
+            status: 'authenticated',
+            session: setSess,
+            errorMessage: null
+          };
+        }
+        if (setRes?.error) {
+          return {
+            status: 'oauth_error',
+            session: null,
+            errorMessage:
+              String(setRes.error.message || '').trim() ||
+              'Unable to establish your Google sign-in session.'
+          };
+        }
+      } catch (err) {
+        return {
+          status: 'oauth_error',
+          session: null,
+          errorMessage:
+            err instanceof Error && err.message
+              ? err.message
+              : 'Unable to establish your Google sign-in session.'
+        };
+      }
+    }
+  }
+
+  return {
+    status: 'signed_out',
+    session: null,
+    errorMessage: null
+  };
 }
 
 export interface GoogleOAuthTriggerResult {
