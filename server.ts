@@ -13,6 +13,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
+function parseRequestBody(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw || '{}');
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -21,19 +33,19 @@ async function startServer() {
 
   // Mount server-side Gemini API endpoints (Plain-Language Coach, Low-Spoons Triage, General)
   app.post('/api/gemini/coach-explain', (req, res) => {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const body = parseRequestBody(req.body);
     req.body = { ...body, action: 'coach_explain' };
     return geminiHandler(req, res);
   });
 
   app.post('/api/gemini/low-spoons-triage', (req, res) => {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const body = parseRequestBody(req.body);
     req.body = { ...body, action: 'low_spoons_triage' };
     return geminiHandler(req, res);
   });
 
   app.post('/api/gemini/nutrition-plan', (req, res) => {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const body = parseRequestBody(req.body);
     req.body = { ...body, action: 'nutrition_plan' };
     return geminiHandler(req, res);
   });
@@ -46,24 +58,55 @@ async function startServer() {
   app.all('/api/delete-account', (req, res) => deleteAccountHandler(req, res));
   app.all('/api/import-plan', (req, res) => importPlanHandler(req, res));
 
+  let viteInstance: { close: () => Promise<void> } | null = null;
+
   if (!isProduction) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
-      appType: 'spa'
+    // Initialize Vite asynchronously while binding port 3000 immediately.
+    // Disabling ws prevents Vite 5 from binding a stray WebSocket server on port 24678.
+    const viteReadyPromise = import('vite')
+      .then(({ createServer: createViteServer }) =>
+        createViteServer({
+          server: { middlewareMode: true, hmr: false, ws: false },
+          appType: 'spa'
+        })
+      )
+      .then((vite) => {
+        viteInstance = vite;
+        return vite;
+      });
+
+    viteReadyPromise.catch((err) => {
+      console.error('Vite middleware initialization failed:', err);
     });
-    app.use(vite.middlewares);
+
+    app.use((req, res, next) => {
+      viteReadyPromise
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
+    });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use((_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`7AM Budget Gym server listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = () => {
+    server.close(() => {
+      if (viteInstance) {
+        viteInstance.close().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 startServer().catch((err) => {

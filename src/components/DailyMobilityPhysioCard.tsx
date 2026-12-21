@@ -177,6 +177,10 @@ export const DailyMobilityPhysioCard: React.FC<DailyMobilityPhysioCardProps> = (
   const handleToggleMute = () => {
     setIsMuted((prev) => {
       const next = !prev;
+      if (!next) {
+        // Synchronously unlock Web Audio inside user gesture when turning chime ON (iOS Safari)
+        getOrUnlockAudioContext(audioCtxRef);
+      }
       try {
         localStorage.setItem(MUTE_STORAGE_KEY, next ? '1' : '0');
       } catch {
@@ -236,7 +240,8 @@ export const DailyMobilityPhysioCard: React.FC<DailyMobilityPhysioCardProps> = (
   };
 
   const handleToggleDoneToday = (routineId: string) => {
-    const next = toggleMobilityCompletedForDate(safeRoutines, routineId, activeToday);
+    const localDateNow = todayIso || formatLocalIsoDate();
+    const next = toggleMobilityCompletedForDate(safeRoutines, routineId, localDateNow);
     onChangeRoutines(next, 'mobility_toggled_done');
   };
 
@@ -315,13 +320,13 @@ export const DailyMobilityPhysioCard: React.FC<DailyMobilityPhysioCardProps> = (
           className="min-h-[44px] flex-1 min-w-[180px] flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left hover:bg-slate-800/70 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
         >
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-baseline gap-2">
               <h2 className="text-sm font-extrabold text-white leading-snug">
                 Daily Mobility &amp; Physio
               </h2>
               {safeRoutines.length > 0 && (
-                <span className="rounded-md border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-[0.6875rem] font-extrabold text-teal-200 tabular-nums">
-                  {doneTodayCount}/{safeRoutines.length} today
+                <span className="text-xs font-bold text-teal-300 tabular-nums">
+                  · {doneTodayCount}/{safeRoutines.length} done today
                 </span>
               )}
             </div>
@@ -693,20 +698,17 @@ export const DailyMobilityPhysioCard: React.FC<DailyMobilityPhysioCardProps> = (
                   >
                     {/* Title + Done Toggle */}
                     <div className="flex items-start justify-between gap-2.5">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-md border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-[0.6875rem] font-extrabold text-teal-200">
-                            {item.timing}
-                          </span>
-                          <span className="text-[0.6875rem] font-bold text-slate-300 tabular-nums">
-                            {prescriptionParts.join(' · ')}
-                          </span>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold tabular-nums">
+                          <span className="text-teal-300 font-extrabold">{item.timing}</span>
+                          <span aria-hidden="true" className="text-slate-500">·</span>
+                          <span className="text-slate-300">{prescriptionParts.join(' · ')}</span>
                         </div>
                         <h3 className="text-sm font-extrabold text-white leading-snug">
                           {item.name}
                         </h3>
                         {item.notes && (
-                          <p className="rounded-lg border-l-2 border-teal-400 bg-slate-900/90 px-2.5 py-1.5 text-xs leading-relaxed text-slate-200">
+                          <p className="rounded-xl border border-teal-400/35 bg-slate-900/90 px-2.5 py-2 text-xs leading-relaxed text-slate-200">
                             {item.notes}
                           </p>
                         )}

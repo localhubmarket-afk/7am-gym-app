@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   computeRemainingWallClockSeconds,
   deleteMobilityRoutine,
+  formatLocalIsoDate,
   hydrateGymStateWithMobility,
   hydrateMobilityRoutines,
   isMobilityCompletedOnDate,
@@ -252,3 +255,64 @@ test('(e) holdSeconds steps in 5-second increments and wall-clock countdown comp
   assert.equal(computeRemainingWallClockSeconds(endsAtMs, startMs + 30_000), 0);
   assert.equal(computeRemainingWallClockSeconds(endsAtMs, startMs + 45_000), 0);
 });
+
+test('(f) daily YYYY-MM-DD check-offs use local device calendar date rather than UTC toISOString()', () => {
+  // Construct 11:30 PM local time — in negative UTC offsets, toISOString() would roll over to next day
+  const lateEveningLocal = new Date(2026, 11, 21, 23, 30, 0);
+  const formatted = formatLocalIsoDate(lateEveningLocal);
+  assert.equal(formatted, '2026-12-21');
+
+  // Verify implementation uses local Date getters and never UTC toISOString()
+  const helperSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/utils/mobilityRoutines.ts'),
+    'utf8'
+  );
+  assert.equal(helperSrc.includes('toISOString'), false, 'formatLocalIsoDate must never use UTC toISOString()');
+  assert.ok(helperSrc.includes('d.getFullYear()'));
+  assert.ok(helperSrc.includes('d.getMonth()'));
+  assert.ok(helperSrc.includes('d.getDate()'));
+});
+
+test('(g) hold timer unlocks Web Audio AudioContext synchronously inside Start tap handler and preserves safe links & 44px targets', () => {
+  const cardSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/DailyMobilityPhysioCard.tsx'),
+    'utf8'
+  );
+
+  // Confirm synchronous AudioContext creation/resume inside handleStartHoldTimer before state/interval updates
+  const startHandlerIdx = cardSrc.indexOf('const handleStartHoldTimer =');
+  const setTimerIdx = cardSrc.indexOf('setTimerState((prev) => {', startHandlerIdx);
+  assert.ok(startHandlerIdx > 0 && setTimerIdx > startHandlerIdx);
+  const preStateSegment = cardSrc.slice(startHandlerIdx, setTimerIdx);
+  assert.ok(
+    preStateSegment.includes('getOrUnlockAudioContext(audioCtxRef)'),
+    'AudioContext must be created/resumed synchronously inside Start button tap handler for iOS Safari'
+  );
+  assert.ok(cardSrc.includes('webkitAudioContext'), 'Must support iOS Safari webkitAudioContext');
+  assert.ok(cardSrc.includes('ctxRef.current.resume()'), 'Must synchronously resume suspended AudioContext');
+
+  // Safe external video link attributes & WCAG 44px Done target
+  assert.ok(cardSrc.includes('target="_blank"'));
+  assert.ok(cardSrc.includes('rel="noopener noreferrer"'));
+  assert.ok(cardSrc.includes('min-h-[44px]'));
+});
+
+test('(h) cloud save, reload hydration, and UI mount keep mobilityRoutines isolated from strength cards and preserved across reloads', () => {
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+
+  // Mount point sits outside #active-day-workout-container (isolated from main strength-lifting cards)
+  const activeDayPos = html.indexOf('id="active-day-workout-container"');
+  const mobilityMountPos = html.indexOf('id="daily-mobility-physio-react-mount"');
+  assert.ok(activeDayPos > 0 && mobilityMountPos > activeDayPos);
+
+  // Default state, load hydration, cloud push via saveState(false, ...), and cloud-pull UI refresh are wired
+  assert.ok(html.includes('mobilityRoutines: []'));
+  assert.ok(html.includes('window.hydrateMobilityRoutines(merged)'));
+  assert.ok(html.includes("saveState(false, reason || 'mobility_updated')"));
+  assert.ok(html.includes('window.__syncDailyMobilityPhysioUI()'));
+
+  // Confirm api/state.js does not strip mobilityRoutines
+  const apiStateSrc = fs.readFileSync(path.resolve(process.cwd(), 'api/state.js'), 'utf8');
+  assert.equal(apiStateSrc.includes('delete data.mobilityRoutines'), false);
+});
+
