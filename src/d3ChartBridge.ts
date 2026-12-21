@@ -405,7 +405,9 @@ import {
 import {
   ACTIVE_WORKOUT_SESSION_KEY,
   MAX_RESUME_SESSION_AGE_MS,
+  applyResumeWorkoutExpansionState,
   buildActiveWorkoutSessionSnapshot,
+  buildResumeWorkoutActionPlan,
   buildResumeWorkoutBannerCopy,
   clearActiveWorkoutSession,
   hasSavedWorkoutInLocalDatabase,
@@ -476,9 +478,11 @@ import {
   formatMmSs,
   inferMachineEquipmentFamily,
   isExerciseResolvedDone,
+  resolveActiveDayDefaultVisibility,
   resolveMachinePhotoAsset,
   resolveMostRecentSuccessfulWeight,
   resolveNextExercisePreviewName,
+  resolvePinnedTimerDefaultVisibility,
   validateMachinePhotoRegistry
 } from './utils/workoutInterfaceUpgrades';
 import {
@@ -1987,6 +1991,8 @@ declare global {
     loadActiveWorkoutSession?: typeof loadActiveWorkoutSession;
     clearActiveWorkoutSession?: typeof clearActiveWorkoutSession;
     buildResumeWorkoutBannerCopy?: typeof buildResumeWorkoutBannerCopy;
+    buildResumeWorkoutActionPlan?: typeof buildResumeWorkoutActionPlan;
+    applyResumeWorkoutExpansionState?: typeof applyResumeWorkoutExpansionState;
     parseHHMMMinutesSafe?: typeof parseHHMMMinutesSafe;
     formatMinutes12Hour?: typeof formatMinutes12Hour;
     formatMinutesHHMM?: typeof formatMinutesHHMM;
@@ -2038,6 +2044,8 @@ declare global {
     inferMachineEquipmentFamily?: typeof inferMachineEquipmentFamily;
     isExerciseResolvedDone?: typeof isExerciseResolvedDone;
     resolveMachinePhotoAsset?: typeof resolveMachinePhotoAsset;
+    resolvePinnedTimerDefaultVisibility?: typeof resolvePinnedTimerDefaultVisibility;
+    resolveActiveDayDefaultVisibility?: typeof resolveActiveDayDefaultVisibility;
     resolveMostRecentSuccessfulWeight?: typeof resolveMostRecentSuccessfulWeight;
     resolveNextExercisePreviewName?: typeof resolveNextExercisePreviewName;
     validateMachinePhotoRegistry?: typeof validateMachinePhotoRegistry;
@@ -2593,6 +2601,8 @@ if (typeof window !== 'undefined') {
   window.clearActiveWorkoutSession = clearActiveWorkoutSession;
   window.hasSavedWorkoutInLocalDatabase = hasSavedWorkoutInLocalDatabase;
   window.buildResumeWorkoutBannerCopy = buildResumeWorkoutBannerCopy;
+  window.buildResumeWorkoutActionPlan = buildResumeWorkoutActionPlan;
+  window.applyResumeWorkoutExpansionState = applyResumeWorkoutExpansionState;
   window.parseHHMMMinutesSafe = parseHHMMMinutesSafe;
   window.formatMinutes12Hour = formatMinutes12Hour;
   window.formatMinutesHHMM = formatMinutesHHMM;
@@ -2644,6 +2654,8 @@ if (typeof window !== 'undefined') {
   window.inferMachineEquipmentFamily = inferMachineEquipmentFamily;
   window.isExerciseResolvedDone = isExerciseResolvedDone;
   window.resolveMachinePhotoAsset = resolveMachinePhotoAsset;
+  window.resolvePinnedTimerDefaultVisibility = resolvePinnedTimerDefaultVisibility;
+  window.resolveActiveDayDefaultVisibility = resolveActiveDayDefaultVisibility;
   window.resolveMostRecentSuccessfulWeight = resolveMostRecentSuccessfulWeight;
   window.resolveNextExercisePreviewName = resolveNextExercisePreviewName;
   window.validateMachinePhotoRegistry = validateMachinePhotoRegistry;

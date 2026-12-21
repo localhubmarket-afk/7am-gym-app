@@ -8199,7 +8199,7 @@ export function getInitialCollapsedAccordionDefaults() {
     openDayWorkoutPicker: false,
     openRestDayDrawer: false,
     openWaterScheduleDrawer: false,
-    defaultAllHidden: true,
+    defaultAllHidden: false,
     activeFocusedExId: null
   };
 }

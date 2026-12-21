@@ -504,34 +504,44 @@ export function getCuratedMachineByKey(catalogKey: string): CuratedMachineProfil
  * (used both to ground the server-side Gemini vision prompt and to power the
  * calm 1-tap "Pick Another Machine" chip strip).
  */
+function matchesKeywordBoundary(haystack: string, keyword: string): boolean {
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  return new RegExp(`\\b${escaped}\\b`, 'i').test(haystack);
+}
+
 export function getCandidateMachinesForExercise(exercise: {
   id?: string;
   name?: string;
   equipType?: string;
 }): CuratedMachineProfile[] {
-  const haystack = `${String(exercise.id || '')} ${String(exercise.name || '')} ${String(exercise.equipType || '')}`.toLowerCase();
+  const haystack = `${String(exercise.id || '')} ${String(exercise.name || '')} ${String(exercise.equipType || '')}`
+    .replace(/_/g, ' ')
+    .toLowerCase();
+
+  const isHipThrustOrGlute = /\b(hip\s*thrust|glute\s*bridge|glute\s*drive|glute)\b/i.test(haystack);
+  const isStandaloneThruster = /\bthruster(s)?\b/i.test(haystack) && !isHipThrustOrGlute;
 
   const scored = CURATED_MACHINE_CATALOG.map((machine) => {
     let score = 0;
     for (const kw of machine.searchKeywords) {
-      if (haystack.includes(kw)) {
+      if (matchesKeywordBoundary(haystack, kw)) {
         score += kw.includes(' ') ? 4 : 2;
       }
     }
-    if (haystack.includes('incline') && machine.category === 'incline_press') score += 5;
-    if (haystack.includes('fly') && machine.category === 'chest_fly') score += 5;
-    if ((haystack.includes('bench') || haystack.includes('chest')) && machine.category === 'chest_press') score += 4;
-    if ((haystack.includes('ohp') || haystack.includes('shoulder') || haystack.includes('overhead')) && machine.category === 'shoulder_press') score += 5;
-    if ((haystack.includes('pulldown') || haystack.includes('pull-up') || haystack.includes('pullup')) && machine.category === 'lat_pulldown') score += 5;
-    if (haystack.includes('row') && machine.category === 'row') score += 5;
-    if ((haystack.includes('squat') || haystack.includes('leg press')) && (machine.category === 'leg_press' || machine.category === 'squat_machine')) score += 5;
-    if ((haystack.includes('rdl') || haystack.includes('hamstring') || haystack.includes('leg curl')) && machine.category === 'leg_curl') score += 5;
-    if (haystack.includes('calf') && machine.category === 'calf_machine') score += 6;
-    if ((haystack.includes('hip thrust') || haystack.includes('glute')) && machine.category === 'hip_glute') score += 6;
-    if ((haystack.includes('tricep') || haystack.includes('face pull') || haystack.includes('lateral')) && machine.category === 'triceps_cable') score += 5;
-    if (haystack.includes('bicep') && machine.category === 'biceps_curl') score += 5;
-    if ((haystack.includes('crunch') || haystack.includes('plank') || haystack.includes('core')) && machine.category === 'core_cable') score += 5;
-    if ((haystack.includes('bike') || haystack.includes('cardio') || haystack.includes('walk')) && machine.category === 'cardio_machine') score += 6;
+    if (matchesKeywordBoundary(haystack, 'incline') && machine.category === 'incline_press') score += 5;
+    if (matchesKeywordBoundary(haystack, 'fly') && machine.category === 'chest_fly') score += 5;
+    if ((matchesKeywordBoundary(haystack, 'bench') || matchesKeywordBoundary(haystack, 'chest')) && machine.category === 'chest_press') score += 4;
+    if ((matchesKeywordBoundary(haystack, 'ohp') || matchesKeywordBoundary(haystack, 'shoulder') || matchesKeywordBoundary(haystack, 'overhead') || isStandaloneThruster) && machine.category === 'shoulder_press') score += 5;
+    if ((matchesKeywordBoundary(haystack, 'pulldown') || matchesKeywordBoundary(haystack, 'pull-up') || matchesKeywordBoundary(haystack, 'pullup')) && machine.category === 'lat_pulldown') score += 5;
+    if (matchesKeywordBoundary(haystack, 'row') && machine.category === 'row') score += 5;
+    if ((matchesKeywordBoundary(haystack, 'squat') || matchesKeywordBoundary(haystack, 'leg press')) && (machine.category === 'leg_press' || machine.category === 'squat_machine')) score += 5;
+    if ((matchesKeywordBoundary(haystack, 'rdl') || matchesKeywordBoundary(haystack, 'hamstring') || matchesKeywordBoundary(haystack, 'leg curl')) && machine.category === 'leg_curl') score += 5;
+    if (matchesKeywordBoundary(haystack, 'calf') && machine.category === 'calf_machine') score += 6;
+    if (isHipThrustOrGlute && machine.category === 'hip_glute') score += 6;
+    if ((matchesKeywordBoundary(haystack, 'tricep') || matchesKeywordBoundary(haystack, 'face pull') || matchesKeywordBoundary(haystack, 'lateral')) && machine.category === 'triceps_cable') score += 5;
+    if (matchesKeywordBoundary(haystack, 'bicep') && machine.category === 'biceps_curl') score += 5;
+    if ((matchesKeywordBoundary(haystack, 'crunch') || matchesKeywordBoundary(haystack, 'plank') || matchesKeywordBoundary(haystack, 'core')) && machine.category === 'core_cable') score += 5;
+    if ((matchesKeywordBoundary(haystack, 'bike') || matchesKeywordBoundary(haystack, 'cardio') || matchesKeywordBoundary(haystack, 'walk')) && machine.category === 'cardio_machine') score += 6;
     return { machine, score };
   });
 

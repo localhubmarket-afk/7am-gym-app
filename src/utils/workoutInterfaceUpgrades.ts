@@ -444,7 +444,7 @@ export function resolveMostRecentSuccessfulWeight(
   };
 }
 
-export type MachineEquipmentFamily =
+export type VerifiedMachinePhotoFamily =
   | 'barbell_rack'
   | 'cable_pulldown'
   | 'leg_machine'
@@ -452,7 +452,14 @@ export type MachineEquipmentFamily =
   | 'pullup_station'
   | 'resistance_bands';
 
-export const MACHINE_PHOTO_PATHS: Record<MachineEquipmentFamily, string> = {
+export type MachineEquipmentFamily =
+  | VerifiedMachinePhotoFamily
+  | 'hip_thrust_illustration'
+  | 'thruster_illustration'
+  | 'free_weight_illustration'
+  | 'bodyweight_core_illustration';
+
+export const MACHINE_PHOTO_PATHS: Record<VerifiedMachinePhotoFamily, string> = {
   barbell_rack: '/assets/machines/barbell-bench-rack.jpg',
   cable_pulldown: '/assets/machines/cable-lat-pulldown.jpg',
   leg_machine: '/assets/machines/seated-leg-press-curl.jpg',
@@ -463,7 +470,8 @@ export const MACHINE_PHOTO_PATHS: Record<MachineEquipmentFamily, string> = {
 
 export interface MachinePhotoAsset {
   family: MachineEquipmentFamily;
-  photoUrl: string;
+  photoUrl: string | null;
+  hasExactPhotoMatch: boolean;
   offlineSvgFallback: string;
   alt: string;
   caption: string;
@@ -478,16 +486,24 @@ function escapeXmlAttr(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function isVerifiedMachinePhotoFamily(
+  family: MachineEquipmentFamily
+): family is VerifiedMachinePhotoFamily {
+  return Object.prototype.hasOwnProperty.call(MACHINE_PHOTO_PATHS, family);
+}
+
 /**
- * Generates a crisp, high-contrast built-in offline SVG machine diagram data URI.
- * Automatically displayed if the user is offline or an image asset fails to load.
+ * Generates a crisp, high-contrast built-in offline SVG diagram data URI.
+ * Automatically displayed when an exercise uses a clean custom illustration
+ * (to avoid mismatched machine photos) or if the user is offline.
  */
 export function buildOfflineMachineDiagramDataUri(
   family: MachineEquipmentFamily,
   label: string
 ): string {
-  const safeTitle = escapeXmlAttr(String(label || 'Gym Machine').slice(0, 38));
+  const safeTitle = escapeXmlAttr(String(label || 'Exercise Setup').slice(0, 38));
   let iconPaths = '';
+  let subtitleText = 'OFFLINE MACHINE DIAGRAM';
 
   if (family === 'barbell_rack') {
     iconPaths = `
@@ -532,6 +548,48 @@ export function buildOfflineMachineDiagramDataUri(
       <path d="M178 72 C226 62, 250 156, 198 166 C158 172, 152 82, 178 72 Z" fill="none" stroke="#38bdf8" stroke-width="9" stroke-linecap="round"/>
       <path d="M214 68 C258 62, 274 158, 228 168 C194 174, 188 78, 214 68 Z" fill="none" stroke="#fbbf24" stroke-width="7" stroke-linecap="round"/>
     `;
+  } else if (family === 'hip_thrust_illustration') {
+    subtitleText = 'HIP THRUST SETUP DIAGRAM';
+    iconPaths = `
+      <rect x="52" y="122" width="54" height="48" rx="6" fill="#334155" stroke="#94a3b8" stroke-width="4"/>
+      <line x1="106" y1="126" x2="188" y2="126" stroke="#e2e8f0" stroke-width="10" stroke-linecap="round"/>
+      <circle cx="96" cy="110" r="11" fill="#e2e8f0"/>
+      <line x1="188" y1="126" x2="218" y2="170" stroke="#38bdf8" stroke-width="9" stroke-linecap="round"/>
+      <line x1="212" y1="170" x2="240" y2="170" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="152" cy="122" r="16" fill="#10b981" stroke="#34d399" stroke-width="3"/>
+      <circle cx="152" cy="122" r="5" fill="#0f172a"/>
+      <path d="M152 94 L152 64 M142 74 L152 62 L162 74" fill="none" stroke="#fbbf24" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    `;
+  } else if (family === 'thruster_illustration') {
+    subtitleText = 'THRUSTER MOVEMENT DIAGRAM';
+    iconPaths = `
+      <circle cx="160" cy="68" r="11" fill="#e2e8f0"/>
+      <line x1="160" y1="80" x2="160" y2="130" stroke="#e2e8f0" stroke-width="8" stroke-linecap="round"/>
+      <path d="M160 130 L138 172 M160 130 L182 172" fill="none" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/>
+      <path d="M126 98 L142 94 L160 88 L178 94 L194 98" fill="none" stroke="#10b981" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="108" y="88" width="18" height="20" rx="4" fill="#10b981"/>
+      <rect x="194" y="88" width="18" height="20" rx="4" fill="#10b981"/>
+      <path d="M116 78 L116 48 M108 56 L116 46 L124 56" fill="none" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M204 78 L204 48 M196 56 L204 46 L212 56" fill="none" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    `;
+  } else if (family === 'free_weight_illustration') {
+    subtitleText = 'FREE-WEIGHT SETUP DIAGRAM';
+    iconPaths = `
+      <rect x="86" y="92" width="22" height="56" rx="5" fill="#10b981"/>
+      <rect x="110" y="102" width="14" height="36" rx="4" fill="#34d399"/>
+      <line x1="124" y1="120" x2="196" y2="120" stroke="#e2e8f0" stroke-width="10" stroke-linecap="round"/>
+      <rect x="196" y="102" width="14" height="36" rx="4" fill="#34d399"/>
+      <rect x="212" y="92" width="22" height="56" rx="5" fill="#10b981"/>
+    `;
+  } else if (family === 'bodyweight_core_illustration') {
+    subtitleText = 'BODYWEIGHT & CORE DIAGRAM';
+    iconPaths = `
+      <rect x="64" y="158" width="192" height="12" rx="6" fill="#334155" stroke="#38bdf8" stroke-width="2"/>
+      <circle cx="110" cy="112" r="12" fill="#e2e8f0"/>
+      <line x1="122" y1="118" x2="210" y2="132" stroke="#10b981" stroke-width="9" stroke-linecap="round"/>
+      <line x1="126" y1="122" x2="116" y2="156" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/>
+      <line x1="210" y1="132" x2="226" y2="156" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/>
+    `;
   } else {
     // press_machine
     iconPaths = `
@@ -542,7 +600,7 @@ export function buildOfflineMachineDiagramDataUri(
     `;
   }
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" role="img" aria-label="${safeTitle} offline equipment diagram"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="100%" stop-color="#1e293b"/></linearGradient></defs><rect width="320" height="240" rx="16" fill="url(#bg)"/><rect x="12" y="12" width="296" height="216" rx="12" fill="none" stroke="#334155" stroke-width="2"/>${iconPaths}<text x="160" y="206" text-anchor="middle" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700">${safeTitle}</text><text x="160" y="222" text-anchor="middle" fill="#38bdf8" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="700">OFFLINE MACHINE DIAGRAM</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" role="img" aria-label="${safeTitle} setup diagram"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="100%" stop-color="#1e293b"/></linearGradient></defs><rect width="320" height="240" rx="16" fill="url(#bg)"/><rect x="12" y="12" width="296" height="216" rx="12" fill="none" stroke="#334155" stroke-width="2"/>${iconPaths}<text x="160" y="206" text-anchor="middle" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700">${safeTitle}</text><text x="160" y="222" text-anchor="middle" fill="#38bdf8" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="700">${subtitleText}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -562,6 +620,17 @@ export function inferMachineEquipmentFamily(input: {
     .join(' ')
     .toLowerCase();
 
+  const isExplicitMachine =
+    Boolean(input.isSwappedMachine) ||
+    /\b(machine|smith\s+machine|selectorized|plate[- ]loaded|converging|hack\s+squat|leg\s+press|leg\s+ext(ension)?|leg\s+curl|hamstring\s+curl|pec\s+deck|chest\s+press\s+machine|shoulder\s+press\s+machine|incline\s+press\s+machine|row\s+machine|calf\s+machine)\b/i.test(
+      combined
+    );
+
+  const isExplicitCable = /\b(cable|pulley|lat\s+pulldown|lat_pulldown|face\s+pull|rope\s+pushdown|triceps?\s+pushdown|cable\s+crunch|cable_ab_crunch|cable\s+row|seated\s+cable)\b/i.test(
+    combined
+  );
+
+  // 1. Resistance Bands
   if (
     /\b(band|banded|mini_band|mini[- ]band|resistance\s+band|pull[- ]?apart|over[- ]and[- ]back)\b/i.test(
       combined
@@ -569,36 +638,83 @@ export function inferMachineEquipmentFamily(input: {
   ) {
     return 'resistance_bands';
   }
-  if (/\b(pull[- ]?up|chin[- ]?up|assisted\s+pull|dead\s+hang)\b/i.test(combined)) {
+
+  // 2. Pull-Up Station
+  if (/\b(pull[- ]?ups?|chin[- ]?ups?|assisted\s+pull|dead\s+hang|pullup_bar)\b/i.test(combined)) {
     return 'pullup_station';
   }
+
+  // 3. Dedicated Hip Thrust / Thruster Guard (NEVER show chest-shoulder-press or seated-leg-press-curl photo)
+  if (/\b(hip[\s_-]*thrust|glute[\s_-]*bridge|glute[\s_-]*drive|sat_hip_thrust)\b/i.test(combined)) {
+    return 'hip_thrust_illustration';
+  }
+  if (/\bthruster(s)?\b/i.test(combined)) {
+    return 'thruster_illustration';
+  }
+
+  // 4. Bodyweight & Core Floor Movements (Prevent cable/press machine photo collisions on Reverse Crunch, Plank, etc.)
   if (
-    /\b(leg\s+ext|leg\s+curl|leg\s+press|hack\s+squat|calf|hamstring|hip\s+abduct|glute\s+drive|rdl|lunge|split\s+squat)\b/i.test(
+    !isExplicitMachine &&
+    !isExplicitCable &&
+    /\b(plank|side\s+plank|dead\s+bug|reverse\s+crunch|hanging\s+leg\s+raise|ab\s+wheel|rollout|bird\s+dog|hollow\s+hold|push[- ]?up|dip|burpee|mountain\s+climber|sit[- ]?up|bicycle\s+crunch|bodyweight)\b/i.test(
+      combined
+    )
+  ) {
+    return 'bodyweight_core_illustration';
+  }
+
+  // 5. Strict Free-Weight Guard (Prevent machine photos on Dumbbell/Kettlebell/Lunge/Split Squat/RDL exercises)
+  if (
+    !isExplicitMachine &&
+    !isExplicitCable &&
+    /\b(dumbbell|\bdb\b|kettlebell|\bkb\b|goblet|bulgarian|split\s+squat|lunge|romanian\s+deadlift|\brdl\b|lateral\s+raise|bicep\s+curl|hammer\s+curl|preacher\s+curl|arnold\s+press|skull\s*crusher|farmer|swing|step[- ]?up)\b/i.test(
+      combined
+    )
+  ) {
+    return 'free_weight_illustration';
+  }
+
+  // 6. Verified Seated/Plate Leg Machines ONLY
+  if (
+    /\b(leg\s+ext(ension)?|leg_extension|leg\s+curl|leg_curl|hamstring\s+curl|leg\s+press|leg_press|hack\s+squat|seated\s+calf|calf\s+machine|hip\s+abduct(ion|or)\s+machine|adduct(ion|or)\s+machine)\b/i.test(
       combined
     )
   ) {
     return 'leg_machine';
   }
-  if (
-    /\b(lat\s+pulldown|cable|pulley|face\s+pull|rope|crunch|row\s+machine|pushdown)\b/i.test(
-      combined
-    )
-  ) {
+
+  // 7. Verified Cable / Pulldown Stations ONLY
+  if (isExplicitCable || /\b(row\s+machine|pushdown)\b/i.test(combined)) {
     return 'cable_pulldown';
   }
+
+  // 8. Verified Barbell Bench / Rack Lifts ONLY
   if (
-    !input.isSwappedMachine &&
-    /\b(barbell|rack|deadlift|squat|bench\s+press|ohp|overhead\s+press|hip\s+thrust)\b/i.test(
+    !isExplicitMachine &&
+    /\b(barbell\s+bench|flat\s+barbell\s+bench|incline\s+barbell|barbell_bench|barbell_rack|power\s+rack|barbell\s+back\s+squat|back\s+squat|front\s+squat|barbell\s+deadlift|conventional\s+deadlift|barbell\s+overhead\s+press|overhead\s+press|\bohp\b)\b/i.test(
       combined
     )
   ) {
     return 'barbell_rack';
   }
-  return 'press_machine';
+
+  // 9. Verified Chest / Shoulder Press Machines ONLY (Never a catch-all fallback!)
+  if (
+    (isExplicitMachine ||
+      /\b(chest\s+press|shoulder\s+press|incline\s+press|pec\s+deck|chest\s+fly)\b/i.test(combined)) &&
+    !/\b(dumbbell|\bdb\b|barbell|kettlebell|\bkb\b)\b/i.test(combined)
+  ) {
+    return 'press_machine';
+  }
+
+  // 10. Clean Neutral Fallback (Zero unrelated machine photo)
+  return 'free_weight_illustration';
 }
 
 /**
- * Resolves a verified local machine photo URL and a guaranteed offline SVG diagram fallback.
+ * Resolves a verified local machine photo URL when an exact equipment match exists,
+ * or returns `photoUrl: null` with a matching clean SVG setup illustration so an
+ * unrelated machine photo is NEVER shown.
  */
 export function resolveMachinePhotoAsset(input: {
   exerciseId?: string;
@@ -609,13 +725,87 @@ export function resolveMachinePhotoAsset(input: {
 }): MachinePhotoAsset {
   const family = inferMachineEquipmentFamily(input);
   const displayLabel =
-    String(input.equipLabel || input.exerciseName || 'Gym Machine').trim() || 'Gym Machine';
+    String(input.equipLabel || input.exerciseName || 'Exercise Setup').trim() || 'Exercise Setup';
+  const hasExactPhotoMatch = isVerifiedMachinePhotoFamily(family);
   return {
     family,
-    photoUrl: MACHINE_PHOTO_PATHS[family],
+    photoUrl: hasExactPhotoMatch ? MACHINE_PHOTO_PATHS[family] : null,
+    hasExactPhotoMatch,
     offlineSvgFallback: buildOfflineMachineDiagramDataUri(family, displayLabel),
-    alt: `${displayLabel} setup reference photo`,
+    alt: hasExactPhotoMatch
+      ? `${displayLabel} setup reference photo`
+      : `${displayLabel} setup illustration`,
     caption: displayLabel
+  };
+}
+
+export interface PinnedTimerDefaultVisibilityInput {
+  manualBarExpanded?: boolean | null;
+  manualOptionsOpen?: boolean | null;
+  timerRunning?: boolean;
+}
+
+export interface PinnedTimerDefaultVisibilityResult {
+  isTimerBarVisible: boolean;
+  isTimerOptionsOpen: boolean;
+  timerOptionsToggleLabel: string;
+}
+
+/**
+ * Fix 3: Main rest timer readout and Start / Pause / Reset controls are visible
+ * by default during a workout, while secondary options (presets, -15s/+15s,
+ * sound/mute, jump/full-timer links) stay collapsed behind "Timer Options".
+ */
+export function resolvePinnedTimerDefaultVisibility(
+  input: PinnedTimerDefaultVisibilityInput = {}
+): PinnedTimerDefaultVisibilityResult {
+  const isTimerRunning = Boolean(input.timerRunning);
+  const isTimerBarVisible =
+    input.manualBarExpanded === false && !isTimerRunning ? false : true;
+  const isTimerOptionsOpen = Boolean(input.manualOptionsOpen === true);
+  return {
+    isTimerBarVisible,
+    isTimerOptionsOpen,
+    timerOptionsToggleLabel: isTimerOptionsOpen ? 'Timer Options ▴' : 'Timer Options ▾'
+  };
+}
+
+export interface ActiveDayDefaultVisibilityInput {
+  defaultAllHidden?: boolean | null;
+  microStartActive?: boolean;
+  dayOptionsOpen?: boolean | null;
+  exerciseOptionsOpen?: boolean | null;
+  cardExplicitState?: 'expanded' | 'collapsed' | null;
+}
+
+export interface ActiveDayDefaultVisibilityResult {
+  areDayExercisesVisible: boolean;
+  isExerciseCardExpanded: boolean;
+  areDayOptionsOpen: boolean;
+  areExerciseOptionsOpen: boolean;
+}
+
+/**
+ * Fix 4: Active day exercises open by default so users can start logging right away,
+ * while secondary day and exercise options stay collapsed behind clean "Options" toggles.
+ */
+export function resolveActiveDayDefaultVisibility(
+  input: ActiveDayDefaultVisibilityInput = {}
+): ActiveDayDefaultVisibilityResult {
+  const areDayExercisesVisible = !Boolean(input.microStartActive);
+  let isExerciseCardExpanded = true;
+  if (input.cardExplicitState === 'collapsed') {
+    isExerciseCardExpanded = false;
+  } else if (input.cardExplicitState === 'expanded') {
+    isExerciseCardExpanded = true;
+  } else {
+    isExerciseCardExpanded = input.defaultAllHidden !== true;
+  }
+  return {
+    areDayExercisesVisible,
+    isExerciseCardExpanded,
+    areDayOptionsOpen: Boolean(input.dayOptionsOpen === true),
+    areExerciseOptionsOpen: Boolean(input.exerciseOptionsOpen === true)
   };
 }
 
@@ -626,8 +816,9 @@ export interface MachinePhotoValidationReport {
 }
 
 /**
- * Content Validation QA helper ensuring every exercise resolves to a valid verified local
- * machine photo URL and an offline-safe SVG diagram fallback (zero broken external links).
+ * Content Validation QA helper ensuring every exercise resolves either to a verified
+ * local machine photo URL (when an exact match exists) or to a clean null photoUrl +
+ * offline-safe SVG diagram illustration (zero broken links and zero mismatched photos).
  */
 export function validateMachinePhotoRegistry(
   exercises: Array<{ id: string; name: string; equipType?: string; equipLabel?: string }>
@@ -642,8 +833,15 @@ export function validateMachinePhotoRegistry(
       equipType: ex.equipType,
       equipLabel: ex.equipLabel
     });
-    if (!asset.photoUrl || !asset.photoUrl.startsWith('/assets/machines/') || !asset.photoUrl.endsWith('.jpg')) {
-      brokenItems.push({ exerciseId: ex.id, reason: `Invalid machine photo URL: ${asset.photoUrl}` });
+    if (asset.hasExactPhotoMatch) {
+      if (!asset.photoUrl || !asset.photoUrl.startsWith('/assets/machines/') || !asset.photoUrl.endsWith('.jpg')) {
+        brokenItems.push({ exerciseId: ex.id, reason: `Invalid machine photo URL: ${asset.photoUrl}` });
+      }
+    } else if (asset.photoUrl !== null) {
+      brokenItems.push({
+        exerciseId: ex.id,
+        reason: `Expected null photoUrl for non-machine fallback, received: ${asset.photoUrl}`
+      });
     }
     if (!asset.offlineSvgFallback || !asset.offlineSvgFallback.startsWith('data:image/svg+xml')) {
       brokenItems.push({ exerciseId: ex.id, reason: 'Missing offline SVG diagram fallback.' });

@@ -2130,7 +2130,7 @@ test('Subtest 34: Default-Closed Progressive Disclosure, ELI12 Fuel Summary, Str
   assert.equal(defaults.preFuelDetailsOpen, false);
   assert.equal(defaults.hideBulkSupplements, true);
   assert.equal(defaults.openShopCostBreakdown, false);
-  assert.equal(defaults.defaultAllHidden, true);
+  assert.equal(defaults.defaultAllHidden, false);
   assert.equal(defaults.activeFocusedExId, null);
 
   // 2. ELI12 Fuel Card Formatting

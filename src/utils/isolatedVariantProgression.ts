@@ -199,7 +199,7 @@ export function applyAiVerifiedMachineVariantToSlot(
     String(params.machinePhoto || '').trim() ||
     existingVariant?.machinePhoto ||
     defaultChild?.machinePhoto ||
-    '/assets/machines/chest-shoulder-press.jpg';
+    '';
 
   const badge: VariantVerificationAuditBadge =
     !v.matchesParentSlot && forceOverride ? 'mismatch_overridden' : 'ai_verified';

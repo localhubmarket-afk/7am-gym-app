@@ -23,9 +23,11 @@ export interface ActiveWorkoutSessionSnapshot {
   activeExerciseId: string | null;
   activeExerciseName: string | null;
   activeExerciseIndex: number;
+  activeSetIndex: number;
   nextExerciseId: string | null;
   nextExerciseName: string | null;
   nextExerciseIndex: number;
+  nextSetIndex: number;
   completedSets: number;
   totalSets: number;
   timerRunning: boolean;
@@ -43,6 +45,7 @@ export interface ComputeActiveExerciseInput {
   exercises: ExerciseSummaryLike[];
   workoutLogs?: Record<string, any> | null;
   lastTouchedExerciseId?: string | null;
+  lastTouchedSetIndex?: number | null;
   timerRunning?: boolean;
   timerRemainingSec?: number;
   timerEndTimestampMs?: number | null;
@@ -57,6 +60,39 @@ export interface ResumeWorkoutBannerCopy {
   ctaLabel: string;
   targetExerciseId: string | null;
   targetExerciseIndex: number;
+  targetSetIndex: number;
+}
+
+export interface ResumeWorkoutActionPlan {
+  canResume: boolean;
+  targetWeek: number;
+  targetDayIndex: number;
+  targetExerciseId: string | null;
+  targetSetIndex: number;
+  panelKey: string | null;
+  microGateKey: string;
+  cardDomId: string | null;
+  setFocusDomId: string | null;
+}
+
+function isSetDoneInLogs(
+  workoutLogs: Record<string, any>,
+  week: number,
+  dayIndex: number,
+  exerciseId: string,
+  setIndex: number
+): boolean {
+  const candidates = [
+    `w${week}_d${dayIndex}_${exerciseId}_s${setIndex}`,
+    `w${week}_${dayIndex}_${exerciseId}_${setIndex}`
+  ];
+  for (const key of candidates) {
+    const entry = workoutLogs[key];
+    if (entry && (entry.done === true || entry.isLogged === true)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -71,9 +107,7 @@ function countDoneSetsForExercise(
 ): number {
   let done = 0;
   for (let s = 1; s <= totalSets; s += 1) {
-    const key = `w${week}_d${dayIndex}_${exerciseId}_s${s}`;
-    const entry = workoutLogs[key];
-    if (entry && (entry.done === true || entry.isLogged === true)) {
+    if (isSetDoneInLogs(workoutLogs, week, dayIndex, exerciseId, s)) {
       done += 1;
     }
   }
@@ -81,8 +115,28 @@ function countDoneSetsForExercise(
 }
 
 /**
- * Computes the active in-progress exercise and the next incomplete exercise
- * so reopening the app after screen lock or refresh lands right where the user left off.
+ * Returns the 1-based index of the exact next incomplete set for an exercise.
+ */
+function findNextIncompleteSetIndex(
+  workoutLogs: Record<string, any>,
+  week: number,
+  dayIndex: number,
+  exerciseId: string,
+  totalSets: number
+): number {
+  const clampedTotal = Math.max(1, Math.round(Number(totalSets) || 1));
+  for (let s = 1; s <= clampedTotal; s += 1) {
+    if (!isSetDoneInLogs(workoutLogs, week, dayIndex, exerciseId, s)) {
+      return s;
+    }
+  }
+  return clampedTotal;
+}
+
+/**
+ * Computes the active in-progress exercise, the next incomplete exercise,
+ * and the exact next incomplete set (1-based) so reopening the app after screen
+ * lock or refresh opens the active card and lands right on the exact set.
  */
 export function buildActiveWorkoutSessionSnapshot(
   input: ComputeActiveExerciseInput
@@ -137,6 +191,24 @@ export function buildActiveWorkoutSessionSnapshot(
   const activeEx = targetIdx >= 0 ? exercises[targetIdx] : null;
   const nextEx = firstIncompleteIdx >= 0 ? exercises[firstIncompleteIdx] : activeEx;
 
+  const computedActiveSetIndex = activeEx
+    ? findNextIncompleteSetIndex(logs, week, dayIndex, activeEx.id, activeEx.sets)
+    : 1;
+  const requestedSetIdx =
+    typeof input.lastTouchedSetIndex === 'number' &&
+    Number.isFinite(input.lastTouchedSetIndex) &&
+    activeEx &&
+    input.lastTouchedExerciseId === activeEx.id
+      ? Math.max(1, Math.min(Math.max(1, Math.round(Number(activeEx.sets) || 1)), Math.round(input.lastTouchedSetIndex)))
+      : null;
+  const activeSetIndex =
+    requestedSetIdx && activeEx && !isSetDoneInLogs(logs, week, dayIndex, activeEx.id, requestedSetIdx)
+      ? requestedSetIdx
+      : computedActiveSetIndex;
+  const nextSetIndex = nextEx
+    ? findNextIncompleteSetIndex(logs, week, dayIndex, nextEx.id, nextEx.sets)
+    : 1;
+
   return {
     week,
     dayIndex,
@@ -144,9 +216,11 @@ export function buildActiveWorkoutSessionSnapshot(
     activeExerciseId: activeEx ? activeEx.id : null,
     activeExerciseName: activeEx ? activeEx.name : null,
     activeExerciseIndex: targetIdx >= 0 ? targetIdx : 0,
+    activeSetIndex,
     nextExerciseId: nextEx ? nextEx.id : null,
     nextExerciseName: nextEx ? nextEx.name : null,
     nextExerciseIndex: firstIncompleteIdx >= 0 ? firstIncompleteIdx : 0,
+    nextSetIndex,
     completedSets,
     totalSets,
     timerRunning: Boolean(input.timerRunning),
@@ -219,9 +293,11 @@ export function loadActiveWorkoutSession(
       activeExerciseId: parsed.activeExerciseId || null,
       activeExerciseName: parsed.activeExerciseName || null,
       activeExerciseIndex: Math.max(0, Math.round(Number(parsed.activeExerciseIndex) || 0)),
+      activeSetIndex: Math.max(1, Math.round(Number(parsed.activeSetIndex) || 1)),
       nextExerciseId: parsed.nextExerciseId || null,
       nextExerciseName: parsed.nextExerciseName || null,
       nextExerciseIndex: Math.max(0, Math.round(Number(parsed.nextExerciseIndex) || 0)),
+      nextSetIndex: Math.max(1, Math.round(Number(parsed.nextSetIndex) || 1)),
       completedSets: Math.max(0, Math.round(Number(parsed.completedSets) || 0)),
       totalSets: Math.max(0, Math.round(Number(parsed.totalSets) || 0)),
       timerRunning,
@@ -302,7 +378,8 @@ export function buildResumeWorkoutBannerCopy(
       detail: '',
       ctaLabel: 'Jump to Exercise',
       targetExerciseId: null,
-      targetExerciseIndex: 0
+      targetExerciseIndex: 0,
+      targetSetIndex: 1
     };
   }
 
@@ -316,11 +393,13 @@ export function buildResumeWorkoutBannerCopy(
       detail: '',
       ctaLabel: 'View Workout',
       targetExerciseId: null,
-      targetExerciseIndex: 0
+      targetExerciseIndex: 0,
+      targetSetIndex: 1
     };
   }
 
   const exerciseNum = snapshot.activeExerciseIndex + 1;
+  const targetSetIndex = Math.max(1, Math.round(Number(snapshot.activeSetIndex) || 1));
   const setsProgress = `${completed}/${total} sets done`;
   const timerNote =
     snapshot.timerRunning && snapshot.timerRemainingSec > 0
@@ -329,10 +408,74 @@ export function buildResumeWorkoutBannerCopy(
 
   return {
     visible: true,
-    headline: `Welcome back! Pick up at #${exerciseNum}: ${snapshot.activeExerciseName || 'Next Exercise'}`,
+    headline: `Welcome back! Pick up at #${exerciseNum}: ${snapshot.activeExerciseName || 'Next Exercise'} (Set ${targetSetIndex})`,
     detail: `${snapshot.dayLabel} (${setsProgress}${timerNote}). No login needed.`,
     ctaLabel: `Resume #${exerciseNum}`,
     targetExerciseId: snapshot.activeExerciseId,
-    targetExerciseIndex: snapshot.activeExerciseIndex
+    targetExerciseIndex: snapshot.activeExerciseIndex,
+    targetSetIndex
   };
+}
+
+/**
+ * Computes the exact expansion & scroll/focus targets for clicking Resume so the
+ * active workout day and exercise card always open and highlight the exact next incomplete set.
+ */
+export function buildResumeWorkoutActionPlan(
+  snapshot: Partial<ActiveWorkoutSessionSnapshot> | null
+): ResumeWorkoutActionPlan {
+  const targetWeek = Math.max(1, Math.round(Number(snapshot?.week) || 1));
+  const targetDayIndex = Math.max(0, Math.min(6, Math.round(Number(snapshot?.dayIndex) || 0)));
+  const targetExerciseId = snapshot?.activeExerciseId ? String(snapshot.activeExerciseId).trim() : null;
+  const targetSetIndex = Math.max(1, Math.round(Number(snapshot?.activeSetIndex) || 1));
+  const microGateKey = `w${targetWeek}_d${targetDayIndex}`;
+  const panelKey = targetExerciseId ? `${targetDayIndex}_${targetExerciseId}` : null;
+
+  return {
+    canResume: Boolean(targetExerciseId),
+    targetWeek,
+    targetDayIndex,
+    targetExerciseId,
+    targetSetIndex,
+    panelKey,
+    microGateKey,
+    cardDomId: targetExerciseId ? `ex-card-${targetExerciseId}` : null,
+    setFocusDomId: targetExerciseId ? `${targetExerciseId}_${targetSetIndex}` : null
+  };
+}
+
+/**
+ * Mutates/returns app state so clicking Resume expands the active workout day,
+ * exits any micro-start collapse gate, expands the target exercise card via
+ * `cardCollapsedState[panelKey] = 'expanded'`, and stores the exact active set target.
+ */
+export function applyResumeWorkoutExpansionState<T extends Record<string, any>>(
+  stateObj: T,
+  plan: ResumeWorkoutActionPlan
+): T {
+  if (!stateObj || typeof stateObj !== 'object' || !plan) return stateObj;
+  stateObj.selectedWeek = plan.targetWeek;
+  stateObj.currentWeek = plan.targetWeek;
+  stateObj.selectedDayIndex = plan.targetDayIndex;
+  stateObj.microStartActive = false;
+
+  if (!stateObj.fullWorkoutUnlockedByDay || typeof stateObj.fullWorkoutUnlockedByDay !== 'object') {
+    stateObj.fullWorkoutUnlockedByDay = {};
+  }
+  stateObj.fullWorkoutUnlockedByDay[plan.microGateKey] = true;
+
+  if (!stateObj.cardCollapsedState || typeof stateObj.cardCollapsedState !== 'object') {
+    stateObj.cardCollapsedState = {};
+  }
+  if (!stateObj.openExerciseCards || typeof stateObj.openExerciseCards !== 'object') {
+    stateObj.openExerciseCards = {};
+  }
+  if (plan.targetExerciseId && plan.panelKey) {
+    stateObj.cardCollapsedState[plan.panelKey] = 'expanded';
+    stateObj.openExerciseCards[plan.targetExerciseId] = true;
+    stateObj.activeFocusedExId = plan.targetExerciseId;
+    stateObj.activeFocusedSetIndex = plan.targetSetIndex;
+    stateObj.resumeHighlightedSetKey = plan.setFocusDomId;
+  }
+  return stateObj;
 }
