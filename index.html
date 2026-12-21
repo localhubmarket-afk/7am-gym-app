@@ -1893,6 +1893,25 @@
         <div id="micro-start-focus-expanded-slot" class="hidden space-y-2"></div>
         <!-- Row 2: Change Today's Workout + Reset Workout (+ Collapsible Day Picker Drawer) -->
         <div id="gym-zone-b-setup-slot" class="space-y-2"></div>
+        <!-- Row 3: Permanent Import / Audit Plan + Conditional One-Tap Undo Last Import -->
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            type="button"
+            id="workout-open-import-plan-btn"
+            data-testid="workout-open-import-plan-btn"
+            class="flex-1 min-h-[48px] min-w-[48px] px-3.5 py-2.5 rounded-xl border border-sky-400/70 bg-sky-950/70 hover:bg-sky-900/80 text-sky-100 text-xs font-extrabold transition flex items-center justify-center gap-2"
+          >
+            <span>📥 Import / Audit Plan</span>
+          </button>
+          <button
+            type="button"
+            id="workout-undo-last-import-btn"
+            data-testid="workout-undo-last-import-btn"
+            class="hidden min-h-[48px] min-w-[48px] px-3.5 py-2.5 rounded-xl border border-amber-400/80 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition flex items-center justify-center gap-1.5"
+          >
+            <span>↺ Undo Last Import</span>
+          </button>
+        </div>
       </section>
 
       <!-- PHASE 2: ZERO-FRICTION PHYSICAL WARM-UP (Title -> Quick Tips -> Timer -> Drills Drawer -> Collapsed Gym Prep Drawer) -->
@@ -1989,6 +2008,32 @@
           </div>
         </div>
       </div>
+
+      <!-- Daily Mobility & Physio Sheet Card (Permanent Import / Audit Plan Entry + Preserved Physio Stretches) -->
+      <section
+        id="daily-mobility-physio-card"
+        data-testid="daily-mobility-physio-card"
+        aria-label="Daily Mobility and Physio Routines"
+        class="rounded-2xl border border-teal-400/50 bg-slate-900/95 p-3.5 space-y-2.5 shadow-sm"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <h2 class="text-xs sm:text-sm font-extrabold text-white">Daily Mobility &amp; Physio</h2>
+            <p class="text-[0.75rem] text-slate-300 leading-snug">
+              Import your physio stretching sheet or coach routine anytime. Stretches stay protected during workout audits.
+            </p>
+          </div>
+          <button
+            type="button"
+            id="mobility-open-import-plan-btn"
+            data-testid="mobility-open-import-plan-btn"
+            class="min-h-[48px] min-w-[48px] px-3.5 py-2 rounded-xl border border-teal-400/70 bg-teal-950/70 hover:bg-teal-900/80 text-teal-100 text-xs font-extrabold transition shrink-0"
+          >
+            Import / Audit Plan
+          </button>
+        </div>
+        <div id="imported-mobility-physio-list" class="hidden space-y-2 pt-1 border-t border-slate-800"></div>
+      </section>
 
       <!-- Conditional Safety & Session Resume Banners (Hidden unless triggered) -->
       <div id="biometric-readiness-banner" role="status" class="hidden rounded-2xl border border-sky-400/50 bg-sky-500/15 px-3.5 py-2.5 flex items-center justify-between gap-2">
@@ -19072,7 +19117,14 @@
             <span class="text-xs text-slate-200">▼</span>
           </summary>
           <div class="pt-2 space-y-2">
-            <div class="flex justify-end">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                data-open-plan-importer="mobility"
+                class="min-h-[44px] min-w-[44px] inline-flex items-center text-xs font-extrabold text-teal-200 bg-teal-950/70 hover:bg-teal-900/80 border border-teal-400/60 px-3 py-1.5 rounded-lg transition"
+              >
+                Import / Audit Plan
+              </button>
               <a href="${WARMUP_DATA.videoUrl}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] inline-flex items-center text-xs font-bold text-slate-200 bg-slate-900 border border-slate-700 px-3 py-1.5 rounded-lg hover:text-white transition">
                 Full Overview
               </a>
@@ -20256,6 +20308,9 @@
 
       if (typeof window.__syncPhase2AccessibilityHubUI === 'function') {
         try { window.__syncPhase2AccessibilityHubUI(exercisesToday); } catch (e) {}
+      }
+      if (typeof window.syncPlanImporterButtonsAndMobilityCardUI === 'function') {
+        try { window.syncPlanImporterButtonsAndMobilityCardUI(); } catch (_impUiErr) {}
       }
       if (typeof window.__syncDailyMobilityPhysioUI === 'function') {
         try { window.__syncDailyMobilityPhysioUI(); } catch (e) {}
@@ -35156,7 +35211,7 @@
                 : `Pick your days, focus, difficulty, and diet for Week ${activeWeekNum}.`);
         }
         if (runProgramWizardSubmitBtn) {
-          runProgramWizardSubmitBtn.textContent = isAuthedNow ? 'Save Profile & Start My Plan' : 'Start My Free Plan';
+          runProgramWizardSubmitBtn.textContent = 'Build a Plan for Me';
         }
         if (returningRowEl) {
           returningRowEl.classList.toggle('hidden', isAuthedNow);
@@ -35936,7 +35991,7 @@
 
         if (runProgramWizardSubmitBtn) {
           runProgramWizardSubmitBtn.disabled = false;
-          runProgramWizardSubmitBtn.textContent = isAuthenticatedAccount ? 'Save Profile & Start My Plan' : 'Start My Free Plan';
+          runProgramWizardSubmitBtn.textContent = 'Build a Plan for Me';
         }
         showToast(
           isAuthenticatedAccount
@@ -42441,16 +42496,23 @@
       <div id="program-wizard-status" class="hidden rounded-xl border border-amber-500/50 bg-amber-600/15 px-3 py-2 text-xs font-bold text-amber-100"></div>
 
       <!-- Progressive Step Navigation Controls -->
-      <div class="flex items-center gap-2 pt-1">
-        <button type="button" id="ikea-quiz-prev-btn" class="hidden min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-extrabold transition">
-          ← Back
-        </button>
-        <button type="button" id="ikea-quiz-next-btn" class="flex-1 min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold shadow-md transition">
-          Next Step →
-        </button>
-        <button type="button" id="run-program-wizard-submit-btn" class="hidden flex-1 min-h-[46px] py-2.5 px-4 rounded-xl neuro-btn-done text-xs sm:text-sm font-extrabold shadow-md transition">
-          Start My Free Plan
-        </button>
+      <div class="space-y-2 pt-1">
+        <div class="flex items-center gap-2">
+          <button type="button" id="ikea-quiz-prev-btn" class="hidden min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-extrabold transition">
+            ← Back
+          </button>
+          <button type="button" id="ikea-quiz-next-btn" class="flex-1 min-h-[48px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold shadow-md transition">
+            Next Step →
+          </button>
+        </div>
+        <div id="wizard-final-choice-actions" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button type="button" id="run-program-wizard-submit-btn" data-testid="wizard-build-plan-for-me-btn" class="min-h-[48px] py-2.5 px-4 rounded-xl neuro-btn-done text-xs sm:text-sm font-extrabold shadow-md transition">
+            Build a Plan for Me
+          </button>
+          <button type="button" id="wizard-import-existing-plan-btn" data-testid="wizard-import-existing-plan-btn" class="min-h-[48px] py-2.5 px-4 rounded-xl border-2 border-sky-400/80 bg-sky-950/75 hover:bg-sky-900/80 text-sky-100 text-xs sm:text-sm font-extrabold shadow-md transition">
+            Import My Existing Plan
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -43718,6 +43780,7 @@
     </div>
   </div>
   <div id="plain-language-coach-modal-mount"></div>
+  <div id="ai-plan-importer-modal-mount"></div>
 
   <!-- Module 4: Computer Vision Camera OCR Scanner Modal (Weight Machine Pin & Nutrition Label) -->
   <div id="camera-ocr-modal" role="dialog" aria-modal="true" aria-labelledby="camera-ocr-modal-title" class="hidden fixed inset-0 z-[72] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
@@ -44682,6 +44745,7 @@
       const ikeaPrevBtn = document.getElementById('ikea-quiz-prev-btn');
       const ikeaNextBtn = document.getElementById('ikea-quiz-next-btn');
       const ikeaSubmitBtn = document.getElementById('run-program-wizard-submit-btn');
+      const ikeaFinalChoiceRow = document.getElementById('wizard-final-choice-actions');
       const ikeaStepBadge = document.getElementById('ikea-quiz-step-badge');
       const ikeaBar = document.getElementById('ikea-quiz-progressbar');
       const ikeaFill = document.getElementById('ikea-quiz-progress-fill');
@@ -44694,11 +44758,12 @@
           else el.classList.add('hidden');
         });
         const pct = Math.round(((ikeaStepIdx + 1) / total) * 100);
-        if (ikeaStepBadge) ikeaStepBadge.textContent = `Step ${ikeaStepIdx + 1} of ${total} • Free Beta (No Account Needed)`;
+        if (ikeaStepBadge) ikeaStepBadge.textContent = `Step ${ikeaStepIdx + 1} of ${total} • Personal Setup`;
         if (ikeaBar) ikeaBar.setAttribute('aria-valuenow', String(pct));
         if (ikeaFill) ikeaFill.style.width = `${pct}%`;
         if (ikeaPrevBtn) ikeaPrevBtn.classList.toggle('hidden', ikeaStepIdx === 0);
         if (ikeaNextBtn) ikeaNextBtn.classList.toggle('hidden', ikeaStepIdx >= total - 1);
+        if (ikeaFinalChoiceRow) ikeaFinalChoiceRow.classList.toggle('hidden', ikeaStepIdx < total - 1);
         if (ikeaSubmitBtn) ikeaSubmitBtn.classList.toggle('hidden', ikeaStepIdx < total - 1);
       }
       window.resetIkeaQuizToStep = renderIkeaQuizStep;
@@ -44779,6 +44844,280 @@
           applyImportedCsvText(sampleStrongCsv);
         });
       }
+
+      // 4B. Phase 1 AI Workout & Mobility Plan Importer + Hybrid Audit + Per-Issue Fix Toggles + 1-Tap Undo
+      const planImporterMountEl = document.getElementById('ai-plan-importer-modal-mount');
+
+      function resolveActiveUserPlanAuditTargets(overrideTargets) {
+        const cfg = (state && state.programWizardConfig) || {};
+        return Object.assign(
+          {
+            daysPerWeek: Number(cfg.daysPerWeek || state.weeklyWorkoutTarget || 4),
+            experienceLevel: cfg.experienceLevel || cfg.difficulty || 'intermediate',
+            includeAbs: typeof cfg.includeAbs === 'boolean' ? cfg.includeAbs : true,
+            absPreference: cfg.absPreference || 'cable_crunch',
+            absFrequency: cfg.absFrequency || '2x_week'
+          },
+          overrideTargets || {}
+        );
+      }
+
+      async function getActiveSupabaseBearerTokenLocal() {
+        if (window.__liveSupabaseSession && window.__liveSupabaseSession.access_token) {
+          return String(window.__liveSupabaseSession.access_token);
+        }
+        try {
+          const client = typeof window.getSupabaseClient === 'function'
+            ? window.getSupabaseClient()
+            : (typeof window.ensureSupabaseClientAsync === 'function' ? await window.ensureSupabaseClientAsync() : null);
+          if (client && client.auth && typeof client.auth.getSession === 'function') {
+            const res = await client.auth.getSession();
+            const sess = res && res.data && res.data.session;
+            if (sess && sess.access_token) {
+              window.__liveSupabaseSession = sess;
+              return String(sess.access_token);
+            }
+          }
+        } catch (_e) {}
+        return null;
+      }
+
+      window.syncPlanImporterButtonsAndMobilityCardUI = function() {
+        const undoBtn = document.getElementById('workout-undo-last-import-btn');
+        const hasBackup = Boolean(state && state.previousPlanBackup && state.previousPlanBackup.weekKey);
+        if (undoBtn) {
+          undoBtn.classList.toggle('hidden', !hasBackup);
+        }
+        const mobListEl = document.getElementById('imported-mobility-physio-list');
+        if (!mobListEl) return;
+        const mobItems = Array.isArray(state && state.importedMobilityItems) ? state.importedMobilityItems : [];
+        if (mobItems.length === 0) {
+          mobListEl.classList.add('hidden');
+          mobListEl.innerHTML = '';
+          return;
+        }
+        mobListEl.classList.remove('hidden');
+        const wk = (state && (state.selectedWeek || state.currentWeek)) || 1;
+        const dIdx = (state && state.selectedDayIndex) || 0;
+        if (!state.warmupLogs || typeof state.warmupLogs !== 'object') state.warmupLogs = {};
+        mobListEl.innerHTML = mobItems.map((item, idx) => {
+          const checkKey = `w${wk}_d${dIdx}_physio_${item.id || idx}`;
+          const isDone = Boolean(state.warmupLogs[checkKey]);
+          const targetLabel = [
+            item.sets ? `${item.sets} sets` : '',
+            item.holdSeconds ? `${item.holdSeconds}s hold` : (item.reps || ''),
+            item.frequencyNote ? `(${item.frequencyNote})` : ''
+          ].filter(Boolean).join(' · ');
+          const safeUrl = typeof window.sanitizeImportedVideoUrl === 'function'
+            ? window.sanitizeImportedVideoUrl(item.videoUrl)
+            : null;
+          return `
+            <div class="rounded-xl border border-slate-800 bg-slate-950/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <label class="min-h-[44px] flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                <input
+                  type="checkbox"
+                  data-imported-physio-key="${checkKey}"
+                  ${isDone ? 'checked' : ''}
+                  class="w-5 h-5 rounded border-slate-500 bg-slate-900 text-emerald-500 focus:ring-emerald-400 shrink-0"
+                />
+                <span class="min-w-0">
+                  <span class="block text-xs sm:text-sm font-extrabold ${isDone ? 'text-emerald-300 line-through' : 'text-white'}">${escapeHtml(item.name || 'Mobility Stretch')}</span>
+                  <span class="block text-[0.75rem] text-slate-300">${escapeHtml(targetLabel || 'Physio / Mobility')}</span>
+                </span>
+              </label>
+              ${safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-teal-950/80 border border-teal-400/50 text-xs font-extrabold text-teal-200 inline-flex items-center">Video</a>` : ''}
+            </div>
+          `;
+        }).join('');
+        mobListEl.querySelectorAll('input[data-imported-physio-key]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            const k = cb.getAttribute('data-imported-physio-key');
+            if (!k) return;
+            state.warmupLogs[k] = Boolean(cb.checked);
+            saveState(true, 'checkbox_toggled');
+            window.syncPlanImporterButtonsAndMobilityCardUI();
+          });
+        });
+      };
+
+      window.executeUndoLastPlanImportLocal = async function() {
+        if (typeof window.undoLastPlanImport !== 'function') return;
+        const res = window.undoLastPlanImport(state);
+        if (!res.restored) return;
+        saveState(true, 'setting_changed');
+        if (getActiveAuthenticatedEmailInline()) {
+          await pushStateToCloud('plan_import_undone');
+        }
+        window.syncPlanImporterButtonsAndMobilityCardUI();
+        if (typeof renderWorkoutView === 'function') renderWorkoutView();
+        if (typeof renderPullupView === 'function') renderPullupView();
+        if (typeof showToast === 'function') showToast('Restored your previous plan before the last import.');
+      };
+
+      window.openAiPlanImporterModal = function(contextMode, customTargetsOverride) {
+        if (!planImporterMountEl || typeof window.mountPlanImporterModal !== 'function') return;
+        const activeContext = contextMode || 'workout';
+        const renderModal = (isOpen) => {
+          window.mountPlanImporterModal(planImporterMountEl, {
+            isOpen,
+            initialFocusContext: activeContext,
+            userTargets: resolveActiveUserPlanAuditTargets(customTargetsOverride),
+            hasPreviousPlanBackup: Boolean(state && state.previousPlanBackup && state.previousPlanBackup.weekKey),
+            getAccessToken: getActiveSupabaseBearerTokenLocal,
+            onClose: () => renderModal(false),
+            onRequestLogin: () => {
+              renderModal(false);
+              const wizModal = document.getElementById('program-setup-wizard-modal');
+              if (wizModal) wizModal.classList.add('hidden');
+              if (typeof window.syncFullScreenLoginGateLocal === 'function') {
+                window.syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: true });
+              }
+              const loginModal = document.getElementById('smart-login-modal');
+              if (loginModal) loginModal.classList.remove('hidden');
+            },
+            onUndoLastImport: async () => {
+              await window.executeUndoLastPlanImportLocal();
+              renderModal(false);
+            },
+            onCommitPlan: async (payload) => {
+              if (typeof window.commitImportedPlanToGymState !== 'function') return;
+              const isFromOnboarding = activeContext === 'onboarding';
+              window.commitImportedPlanToGymState({
+                stateObj: state,
+                stagedPlan: payload.finalPlan,
+                progressionMode: payload.progressionMode,
+                targetWeek: state.selectedWeek || state.currentWeek || 1,
+                updatedDaysPerWeekTarget: payload.updatedDaysPerWeekTarget,
+                markOnboardingCompleted: isFromOnboarding
+              });
+              renderModal(false);
+
+              if (isFromOnboarding) {
+                const wizModal = document.getElementById('program-setup-wizard-modal');
+                if (wizModal) {
+                  wizModal.style.backgroundColor = 'rgba(15, 23, 42, 0.90)';
+                  wizModal.style.zIndex = '50';
+                  wizModal.classList.add('hidden');
+                }
+                const mainContentEl = document.getElementById('main-content-container');
+                if (mainContentEl) {
+                  mainContentEl.classList.remove('hidden');
+                  mainContentEl.removeAttribute('aria-hidden');
+                }
+                const appHeaderEl = document.getElementById('sticky-app-header');
+                if (appHeaderEl) {
+                  appHeaderEl.classList.remove('hidden');
+                  appHeaderEl.removeAttribute('aria-hidden');
+                }
+              }
+
+              state.selectedDayIndex = 0;
+              saveState(true, isFromOnboarding ? 'onboarding_completed' : 'setting_changed');
+              if (getActiveAuthenticatedEmailInline()) {
+                await pushStateToCloud(isFromOnboarding ? 'onboarding_completed' : 'plan_imported');
+              }
+              window.syncPlanImporterButtonsAndMobilityCardUI();
+              if (typeof renderWorkoutView === 'function') renderWorkoutView();
+              if (typeof renderPullupView === 'function') renderPullupView();
+              if (typeof renderVeganView === 'function') renderVeganView();
+              if (typeof renderShoppingView === 'function') renderShoppingView();
+              if (typeof showToast === 'function') {
+                showToast(`Saved "${payload.finalPlan.planName}" (${payload.progressionMode === 'keep_exact' ? 'Keep Exact' : 'Progressive Overload'}). Undo is available anytime.`);
+              }
+            }
+          });
+        };
+        renderModal(true);
+      };
+
+      const workoutOpenImportBtn = document.getElementById('workout-open-import-plan-btn');
+      if (workoutOpenImportBtn) {
+        workoutOpenImportBtn.addEventListener('click', () => window.openAiPlanImporterModal('workout'));
+      }
+      const workoutUndoImportBtn = document.getElementById('workout-undo-last-import-btn');
+      if (workoutUndoImportBtn) {
+        workoutUndoImportBtn.addEventListener('click', () => { window.executeUndoLastPlanImportLocal(); });
+      }
+      const mobilityOpenImportBtn = document.getElementById('mobility-open-import-plan-btn');
+      if (mobilityOpenImportBtn) {
+        mobilityOpenImportBtn.addEventListener('click', () => window.openAiPlanImporterModal('mobility'));
+      }
+      document.addEventListener('click', (ev) => {
+        const trg = ev.target && ev.target.closest ? ev.target.closest('[data-open-plan-importer]') : null;
+        if (trg) {
+          const ctx = trg.getAttribute('data-open-plan-importer') || 'mobility';
+          window.openAiPlanImporterModal(ctx);
+        }
+      });
+
+      const wizardImportExistingBtn = document.getElementById('wizard-import-existing-plan-btn');
+      if (wizardImportExistingBtn) {
+        wizardImportExistingBtn.addEventListener('click', () => {
+          // Capture the onboarding profile & stated targets collected in Steps 0..7 before opening the Importer
+          const nameInp = document.getElementById('wizard-profile-name-input');
+          const heightInp = document.getElementById('wizard-height-cm-input');
+          const weightInp = document.getElementById('wizard-weight-input');
+          const enteredName = nameInp ? String(nameInp.value || '').trim().replace(/\s+/g, ' ') : '';
+          const parsedH = heightInp ? parseFloat(heightInp.value) : NaN;
+          const enteredHeightCm = (Number.isFinite(parsedH) && parsedH >= 80 && parsedH <= 260) ? Math.round(parsedH * 10) / 10 : null;
+          const parsedW = weightInp ? parseFloat(weightInp.value) : NaN;
+          const enteredWeightLbs = (Number.isFinite(parsedW) && parsedW >= 40 && parsedW <= 700) ? Math.round(parsedW * 10) / 10 : null;
+
+          const activeDaysPill = document.querySelector('.wizard-days-pill[aria-pressed="true"]');
+          const activeDiffPill = document.querySelector('.wizard-diff-pill[aria-pressed="true"]');
+          const activeAbsIncPill = document.querySelector('.wizard-abs-include-pill[aria-pressed="true"]');
+          const activeAbsPrefPill = document.querySelector('.wizard-abs-pref-pill[aria-pressed="true"]');
+          const activeAbsFreqPill = document.querySelector('.wizard-abs-freq-pill[aria-pressed="true"]');
+          const activeDietPill = document.querySelector('.wizard-diet-pill[aria-pressed="true"]');
+
+          const pickedDays = activeDaysPill ? Math.max(2, Math.min(6, parseInt(activeDaysPill.getAttribute('data-wizard-days') || '4', 10))) : 4;
+          const pickedDiff = activeDiffPill ? (activeDiffPill.getAttribute('data-wizard-diff') || 'medium') : 'medium';
+          const pickedLevel = pickedDiff === 'easy' ? 'beginner' : (pickedDiff === 'hard' ? 'advanced' : 'intermediate');
+          const pickedIncludeAbs = activeAbsIncPill ? (activeAbsIncPill.getAttribute('data-wizard-abs-include') === 'yes') : true;
+          const pickedAbsPref = activeAbsPrefPill ? (activeAbsPrefPill.getAttribute('data-wizard-abs-pref') || 'cable_crunch') : 'cable_crunch';
+          const pickedAbsFreq = activeAbsFreqPill ? (activeAbsFreqPill.getAttribute('data-wizard-abs-freq') || '2x_week') : '2x_week';
+          const pickedDiet = activeDietPill ? (activeDietPill.getAttribute('data-wizard-diet') || '') : '';
+
+          if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = {};
+          if (enteredName) {
+            state.userProfile.displayName = enteredName;
+            state.userProfile.name = enteredName;
+          }
+          if (enteredHeightCm !== null) {
+            state.userProfile.heightCm = enteredHeightCm;
+            state.userProfile.height = enteredHeightCm;
+          }
+          if (enteredWeightLbs !== null) {
+            state.userProfile.currentWeightLbs = enteredWeightLbs;
+          }
+          if (pickedDiet) {
+            state.diet = pickedDiet;
+            state.baseDiet = pickedDiet;
+            state.selectedDiet = pickedDiet;
+          }
+          state.weeklyWorkoutTarget = pickedDays;
+          state.programWizardConfig = Object.assign({}, state.programWizardConfig || {}, {
+            daysPerWeek: pickedDays,
+            weeklyWorkoutTarget: pickedDays,
+            difficulty: pickedDiff,
+            experienceLevel: pickedLevel,
+            includeAbs: pickedIncludeAbs,
+            absPreference: pickedAbsPref,
+            absFrequency: pickedAbsFreq,
+            baseDiet: pickedDiet || (state.programWizardConfig && state.programWizardConfig.baseDiet) || ''
+          });
+
+          window.openAiPlanImporterModal('onboarding', {
+            daysPerWeek: pickedDays,
+            experienceLevel: pickedLevel,
+            includeAbs: pickedIncludeAbs,
+            absPreference: pickedAbsPref,
+            absFrequency: pickedAbsFreq
+          });
+        });
+      }
+
+      window.syncPlanImporterButtonsAndMobilityCardUI();
 
       // 5. Module 4: Explainable Math Modal (+ Phase 2 Bounded Plain-Language Coach Trigger)
       const expModal = document.getElementById('explainable-math-modal');

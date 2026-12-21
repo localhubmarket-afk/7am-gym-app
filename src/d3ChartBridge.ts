@@ -789,6 +789,26 @@ import {
   resolveAbsExerciseForWorkout,
   resolveAbsWorkoutDayIndices
 } from './utils/onboardingPlanGenerator';
+import {
+  ALLOWED_IMPORT_EXTENSIONS,
+  GYM_EXERCISE_LIBRARY,
+  MAX_IMPORT_RAW_FILE_BYTES,
+  applySelectedAuditFixes,
+  auditImportedWorkoutPlan,
+  commitImportedPlanToGymState,
+  computeMovementPatternTotals,
+  computeWeeklyMuscleSetTotals,
+  matchExerciseAgainstLibrary,
+  sanitizeAiAuditExplanations,
+  sanitizeAndNormalizeImportedPlan,
+  sanitizeImportedVideoUrl,
+  undoLastPlanImport,
+  validateImportUploadFile
+} from './utils/planAuditEngine';
+import {
+  PlanImporterModal,
+  type PlanImporterModalProps
+} from './components/PlanImporterModal';
 
 const mountedVideoPlayerRoots = new WeakMap<HTMLElement, Root>();
 const mountedDailyMobilityRoots = new WeakMap<HTMLElement, Root>();
@@ -796,6 +816,7 @@ const mountedPhase2HubRoots = new WeakMap<HTMLElement, Root>();
 const mountedCoachModalRoots = new WeakMap<HTMLElement, Root>();
 const mountedCustomProgramRoots = new WeakMap<HTMLElement, Root>();
 const mountedSwapModalRoots = new WeakMap<HTMLElement, Root>();
+const mountedPlanImporterModalRoots = new WeakMap<HTMLElement, Root>();
 
 interface WidgetErrorBoundaryProps {
   widgetName: string;
@@ -877,6 +898,33 @@ export function mountSwapIngredientModal(
       if (existing) {
         existing.unmount();
         mountedSwapModalRoots.delete(container);
+      }
+    }
+  };
+}
+
+export function mountPlanImporterModal(
+  container: HTMLElement,
+  props: PlanImporterModalProps
+): { unmount: () => void } {
+  let root = mountedPlanImporterModalRoots.get(container);
+  if (!root) {
+    root = createRoot(container);
+    mountedPlanImporterModalRoots.set(container, root);
+  }
+  root.render(
+    React.createElement(
+      WidgetErrorBoundary,
+      { widgetName: 'Plan Importer & Auditor' },
+      React.createElement(PlanImporterModal, props)
+    )
+  );
+  return {
+    unmount: () => {
+      const existing = mountedPlanImporterModalRoots.get(container);
+      if (existing) {
+        existing.unmount();
+        mountedPlanImporterModalRoots.delete(container);
       }
     }
   };
@@ -2224,6 +2272,21 @@ declare global {
     resolveAbsWorkoutDayIndices?: typeof resolveAbsWorkoutDayIndices;
     resolveAbsExerciseForWorkout?: typeof resolveAbsExerciseForWorkout;
     generateOnboardingWorkoutPlan?: typeof generateOnboardingWorkoutPlan;
+    MAX_IMPORT_RAW_FILE_BYTES?: typeof MAX_IMPORT_RAW_FILE_BYTES;
+    ALLOWED_IMPORT_EXTENSIONS?: typeof ALLOWED_IMPORT_EXTENSIONS;
+    GYM_EXERCISE_LIBRARY?: typeof GYM_EXERCISE_LIBRARY;
+    sanitizeImportedVideoUrl?: typeof sanitizeImportedVideoUrl;
+    validateImportUploadFile?: typeof validateImportUploadFile;
+    matchExerciseAgainstLibrary?: typeof matchExerciseAgainstLibrary;
+    sanitizeAndNormalizeImportedPlan?: typeof sanitizeAndNormalizeImportedPlan;
+    computeWeeklyMuscleSetTotals?: typeof computeWeeklyMuscleSetTotals;
+    computeMovementPatternTotals?: typeof computeMovementPatternTotals;
+    auditImportedWorkoutPlan?: typeof auditImportedWorkoutPlan;
+    sanitizeAiAuditExplanations?: typeof sanitizeAiAuditExplanations;
+    applySelectedAuditFixes?: typeof applySelectedAuditFixes;
+    commitImportedPlanToGymState?: typeof commitImportedPlanToGymState;
+    undoLastPlanImport?: typeof undoLastPlanImport;
+    mountPlanImporterModal?: typeof mountPlanImporterModal;
   }
 }
 
@@ -2886,5 +2949,20 @@ if (typeof window !== 'undefined') {
   window.resolveAbsWorkoutDayIndices = resolveAbsWorkoutDayIndices;
   window.resolveAbsExerciseForWorkout = resolveAbsExerciseForWorkout;
   window.generateOnboardingWorkoutPlan = generateOnboardingWorkoutPlan;
+  window.MAX_IMPORT_RAW_FILE_BYTES = MAX_IMPORT_RAW_FILE_BYTES;
+  window.ALLOWED_IMPORT_EXTENSIONS = ALLOWED_IMPORT_EXTENSIONS;
+  window.GYM_EXERCISE_LIBRARY = GYM_EXERCISE_LIBRARY;
+  window.sanitizeImportedVideoUrl = sanitizeImportedVideoUrl;
+  window.validateImportUploadFile = validateImportUploadFile;
+  window.matchExerciseAgainstLibrary = matchExerciseAgainstLibrary;
+  window.sanitizeAndNormalizeImportedPlan = sanitizeAndNormalizeImportedPlan;
+  window.computeWeeklyMuscleSetTotals = computeWeeklyMuscleSetTotals;
+  window.computeMovementPatternTotals = computeMovementPatternTotals;
+  window.auditImportedWorkoutPlan = auditImportedWorkoutPlan;
+  window.sanitizeAiAuditExplanations = sanitizeAiAuditExplanations;
+  window.applySelectedAuditFixes = applySelectedAuditFixes;
+  window.commitImportedPlanToGymState = commitImportedPlanToGymState;
+  window.undoLastPlanImport = undoLastPlanImport;
+  window.mountPlanImporterModal = mountPlanImporterModal;
   window.dispatchEvent(new CustomEvent('d3-onerm-bridge-ready'));
 }
