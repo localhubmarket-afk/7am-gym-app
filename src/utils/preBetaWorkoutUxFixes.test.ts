@@ -7,6 +7,7 @@ import {
   resolveActiveDayDefaultVisibility,
   resolveMachinePhotoAsset,
   resolvePinnedTimerDefaultVisibility,
+  shouldRenderEquipmentReferenceImageCard,
   validateMachinePhotoRegistry
 } from './workoutInterfaceUpgrades';
 import {
@@ -56,8 +57,44 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.equal(swappedHipThrust.family, 'hip_thrust_illustration');
     assert.equal(swappedHipThrust.photoUrl, null);
 
-    // Free-weight & bodyweight exercises must NOT collide with machine photos
+    // Free-weight & bodyweight exercises (including Incline Bench / Notch / Chest-Supported Row) must NOT collide with machine photos
     const freeWeightCases = [
+      {
+        id: 'mon_cs_row',
+        name: 'Chest-Supported Dumbbell Row',
+        equipType: 'incline_db',
+        equipLabel: 'Incline Bench (30° / Notch 2) + Dumbbells'
+      },
+      {
+        id: 'mon_cs_row_short',
+        name: 'Chest-Supported Row',
+        equipType: 'incline_db',
+        equipLabel: 'Incline Bench (30° / Notch 2)'
+      },
+      {
+        id: 'thu_inc_db',
+        name: 'Incline Press',
+        equipType: 'incline_db',
+        equipLabel: 'Incline Bench (15–30° / Notch 1–2)'
+      },
+      {
+        id: 'fri_inc_curl',
+        name: 'Incline Dumbbell Curl',
+        equipType: 'incline_db',
+        equipLabel: 'Incline Bench (60°) + Pair of Dumbbells'
+      },
+      {
+        id: 'thu_flat_db',
+        name: 'Flat Dumbbell Press',
+        equipType: 'flat_db_bench',
+        equipLabel: 'Flat Bench + Pair of Dumbbells'
+      },
+      {
+        id: 'sat_seated_calf',
+        name: 'Seated Calf Raise',
+        equipType: 'calf_plate_db',
+        equipLabel: 'Flat Bench + 3–6" Stacked Plates + Dumbbells'
+      },
       { id: 'sat_bss', name: 'Bulgarian Split Squat', equipType: 'dumbbell' },
       { id: 'thu_rdl', name: 'Dumbbell RDL', equipType: 'dumbbell' },
       { id: 'mon_lat_raise', name: 'Dumbbell Lateral Raise', equipType: 'dumbbell' },
@@ -68,17 +105,30 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
       const asset = resolveMachinePhotoAsset({
         exerciseId: ex.id,
         exerciseName: ex.name,
-        equipType: ex.equipType
+        equipType: ex.equipType,
+        equipLabel: (ex as any).equipLabel
       });
       assert.equal(asset.photoUrl, null, `Expected no mismatched machine photo for ${ex.name}`);
       assert.equal(asset.hasExactPhotoMatch, false);
       assert.ok(asset.offlineSvgFallback.startsWith('data:image/svg+xml;charset=utf-8,'));
+      // When a valid YouTube tutorial video is present, suppress the Equipment Reference image card
+      assert.equal(
+        shouldRenderEquipmentReferenceImageCard({ resolvedPhoto: asset, hasValidExerciseVideo: true }),
+        false
+      );
+      // When no video exists, fall back cleanly to the inline SVG setup diagram
+      assert.equal(
+        shouldRenderEquipmentReferenceImageCard({ resolvedPhoto: asset, hasValidExerciseVideo: false }),
+        true
+      );
     }
 
-    // Verified exact machine matches still resolve cleanly to local machine photos
+    // Verified exact machine matches still resolve cleanly and render Equipment Reference photo
+    const latPdAsset = resolveMachinePhotoAsset({ exerciseId: 'mon_lat_pd', exerciseName: 'Lat Pulldown Machine' });
+    assert.equal(latPdAsset.photoUrl, '/assets/machines/cable-lat-pulldown.jpg');
     assert.equal(
-      resolveMachinePhotoAsset({ exerciseId: 'mon_lat_pd', exerciseName: 'Lat Pulldown Machine' }).photoUrl,
-      '/assets/machines/cable-lat-pulldown.jpg'
+      shouldRenderEquipmentReferenceImageCard({ resolvedPhoto: latPdAsset, hasValidExerciseVideo: true }),
+      true
     );
     assert.equal(
       resolveMachinePhotoAsset({ exerciseId: 'tue_leg_ext', exerciseName: 'Seated Leg Extension' }).photoUrl,
@@ -234,11 +284,12 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.equal(customDay.areDayOptionsOpen, true);
     assert.equal(customDay.areExerciseOptionsOpen, true);
 
-    // Verify index.html defaults defaultAllHidden to false and unlocks active day exercises by default
+    // Verify index.html defaults defaultAllHidden to false and renders full exercise list open by default (zero View Full List gate)
     assert.match(indexHtml, /defaultAllHidden:\s*false/);
-    assert.match(indexHtml, /const isFullListUnlocked = state\.fullWorkoutUnlockedByDay\[microGateKey\] !== false;/);
+    assert.equal(indexHtml.includes('id="micro-start-launch-gate"'), false, 'Default view must not block exercises behind View Full List gate');
+    assert.match(indexHtml, /state\.fullWorkoutUnlockedByDay\[microGateKey\] = true;/);
 
-    // Verify Day Options toggle & collapsed secondary day options drawer (>= 44x44px, all controls preserved)
+    // Verify Day Options toggle & collapsed secondary day options drawer (>= 44x44px, all controls preserved inside drawer)
     const dayToggleIdx = indexHtml.indexOf('id="day-options-toggle-btn"');
     const dayDrawerIdx = indexHtml.indexOf('id="day-secondary-options-drawer"');
     assert.ok(dayToggleIdx > 0 && dayDrawerIdx > dayToggleIdx);
@@ -246,9 +297,19 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.match(dayToggleTag, /aria-expanded="false"/);
     assert.match(dayToggleTag, /min-h-\[44px\]/);
     assert.match(dayToggleTag, /min-w-\[44px\]/);
+    assert.match(dayToggleTag, /Day Options ▾/);
 
-    const dayDrawerTag = indexHtml.slice(dayDrawerIdx, dayDrawerIdx + 160);
-    assert.match(dayDrawerTag, /class="hidden /);
+    const microExpandedIdx = indexHtml.indexOf('id="micro-start-focus-expanded-slot"');
+    assert.ok(microExpandedIdx > dayDrawerIdx);
+    const dayDrawerSlice = indexHtml.slice(dayDrawerIdx, microExpandedIdx);
+    assert.match(dayDrawerSlice, /class="hidden /);
+    assert.match(dayDrawerSlice, /Day Setup &amp; Energy Check/);
+    assert.match(dayDrawerSlice, /id="gym-zone-b-rest-slot"/);
+    assert.match(dayDrawerSlice, /id="micro-start-slot"/);
+    assert.match(dayDrawerSlice, /id="gym-zone-b-setup-slot"/);
+
+    // Verify Equipment Reference suppression helper is wired in index.html
+    assert.match(indexHtml, /shouldRenderEquipmentReferenceImageCard/);
 
     // Verify per-exercise Options toggle & collapsed secondary exercise options drawer
     assert.match(indexHtml, /data-toggle-ex-options="\$\{ex\.id\}"/);

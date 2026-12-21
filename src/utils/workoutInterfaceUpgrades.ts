@@ -622,13 +622,23 @@ export function inferMachineEquipmentFamily(input: {
 
   const isExplicitMachine =
     Boolean(input.isSwappedMachine) ||
-    /\b(machine|smith\s+machine|selectorized|plate[- ]loaded|converging|hack\s+squat|leg\s+press|leg\s+ext(ension)?|leg\s+curl|hamstring\s+curl|pec\s+deck|chest\s+press\s+machine|shoulder\s+press\s+machine|incline\s+press\s+machine|row\s+machine|calf\s+machine)\b/i.test(
+    /\b(machine|smith\s+machine|selectorized|plate[- ]loaded|converging|hack\s+squat|leg\s+press|leg\s+ext(ension)?|leg\s+curl|hamstring\s+curl|pec\s+deck|hammer\s+strength|chest\s+press\s+machine|shoulder\s+press\s+machine|incline\s+press\s+machine|row\s+machine|calf\s+machine)\b/i.test(
       combined
     );
 
   const isExplicitCable = /\b(cable|pulley|lat\s+pulldown|lat_pulldown|face\s+pull|rope\s+pushdown|triceps?\s+pushdown|cable\s+crunch|cable_ab_crunch|cable\s+row|seated\s+cable)\b/i.test(
     combined
   );
+
+  const isFreeWeightBenchOrNotch =
+    !isExplicitMachine &&
+    !isExplicitCable &&
+    /\b(incline_db|flat_db_bench|calf_plate_db|incline\s+bench|adjustable\s+bench|notch\s*\d*|chest[- ]supported(\s+dumbbell)?\s+row)\b/i.test(
+      combined
+    ) &&
+    !/\b(barbell\s+bench|flat\s+barbell\s+bench|incline\s+barbell|barbell_bench|barbell_rack|power\s+rack)\b/i.test(
+      combined
+    );
 
   // 1. Resistance Bands
   if (
@@ -656,27 +666,28 @@ export function inferMachineEquipmentFamily(input: {
   if (
     !isExplicitMachine &&
     !isExplicitCable &&
-    /\b(plank|side\s+plank|dead\s+bug|reverse\s+crunch|hanging\s+leg\s+raise|ab\s+wheel|rollout|bird\s+dog|hollow\s+hold|push[- ]?up|dip|burpee|mountain\s+climber|sit[- ]?up|bicycle\s+crunch|bodyweight)\b/i.test(
+    /\b(plank|side\s+plank|dead\s+bug|reverse\s+crunch|hanging\s+leg\s+raise|ab\s+wheel|rollout|bird\s+dog|hollow\s+hold|push[- ]?up|dip|burpee|mountain\s+climber|sit[- ]?up|bicycle\s+crunch|bodyweight|floor_mat)\b/i.test(
       combined
     )
   ) {
     return 'bodyweight_core_illustration';
   }
 
-  // 5. Strict Free-Weight Guard (Prevent machine photos on Dumbbell/Kettlebell/Lunge/Split Squat/RDL exercises)
+  // 5. Strict Free-Weight & Adjustable Bench Guard (NEVER show pin-loaded machine photo for Incline Bench / Dumbbells / Free Weights)
   if (
-    !isExplicitMachine &&
-    !isExplicitCable &&
-    /\b(dumbbell|\bdb\b|kettlebell|\bkb\b|goblet|bulgarian|split\s+squat|lunge|romanian\s+deadlift|\brdl\b|lateral\s+raise|bicep\s+curl|hammer\s+curl|preacher\s+curl|arnold\s+press|skull\s*crusher|farmer|swing|step[- ]?up)\b/i.test(
-      combined
-    )
+    isFreeWeightBenchOrNotch ||
+    (!isExplicitMachine &&
+      !isExplicitCable &&
+      /\b(dumbbell|dumbbells|\bdb\b|kettlebell|\bkb\b|goblet|bulgarian|split\s+squat|lunge|lunges|romanian\s+deadlift|\brdl\b|lateral\s+raise|bicep\s+curl|incline\s+curl|hammer\s+curl|preacher\s+curl|arnold\s+press|skull\s*crusher|farmer|swing|step[- ]?up|flat\s+bench\s*\+|stacked\s+plates)\b/i.test(
+        combined
+      ))
   ) {
     return 'free_weight_illustration';
   }
 
   // 6. Verified Seated/Plate Leg Machines ONLY
   if (
-    /\b(leg\s+ext(ension)?|leg_extension|leg\s+curl|leg_curl|hamstring\s+curl|leg\s+press|leg_press|hack\s+squat|seated\s+calf|calf\s+machine|hip\s+abduct(ion|or)\s+machine|adduct(ion|or)\s+machine)\b/i.test(
+    /\b(leg\s+ext(ension)?|leg_extension|leg_ext_machine|leg\s+curl|leg_curl|leg_curl_machine|hamstring\s+curl|leg\s+press|leg_press|hack\s+squat|seated\s+calf\s+machine|calf\s+raise\s+machine|calf\s+machine|hip\s+abduct(ion|or)\s+machine|adduct(ion|or)\s+machine)\b/i.test(
       combined
     )
   ) {
@@ -691,18 +702,19 @@ export function inferMachineEquipmentFamily(input: {
   // 8. Verified Barbell Bench / Rack Lifts ONLY
   if (
     !isExplicitMachine &&
-    /\b(barbell\s+bench|flat\s+barbell\s+bench|incline\s+barbell|barbell_bench|barbell_rack|power\s+rack|barbell\s+back\s+squat|back\s+squat|front\s+squat|barbell\s+deadlift|conventional\s+deadlift|barbell\s+overhead\s+press|overhead\s+press|\bohp\b)\b/i.test(
+    /\b(barbell\s+bench|flat\s+barbell\s+bench|incline\s+barbell|barbell_bench|barbell_rack|barbell_floor|power\s+rack|barbell\s+back\s+squat|back\s+squat|front\s+squat|barbell\s+deadlift|conventional\s+deadlift|barbell\s+overhead\s+press|overhead\s+press|\bohp\b)\b/i.test(
       combined
     )
   ) {
     return 'barbell_rack';
   }
 
-  // 9. Verified Chest / Shoulder Press Machines ONLY (Never a catch-all fallback!)
+  // 9. Verified Chest / Shoulder Press Machines ONLY (Strictly require explicit machine keywords; NEVER catch-all or free-weight bench!)
   if (
-    (isExplicitMachine ||
-      /\b(chest\s+press|shoulder\s+press|incline\s+press|pec\s+deck|chest\s+fly)\b/i.test(combined)) &&
-    !/\b(dumbbell|\bdb\b|barbell|kettlebell|\bkb\b)\b/i.test(combined)
+    isExplicitMachine &&
+    !/\b(dumbbell|dumbbells|\bdb\b|barbell|kettlebell|\bkb\b|notch|incline_db|flat_db_bench)\b/i.test(
+      combined
+    )
   ) {
     return 'press_machine';
   }
@@ -737,6 +749,23 @@ export function resolveMachinePhotoAsset(input: {
       : `${displayLabel} setup illustration`,
     caption: displayLabel
   };
+}
+
+/**
+ * Decides whether the Equipment Reference image block should render.
+ * - Verified exact local machine photos render normally.
+ * - Free-weight bench / dumbbell / non-machine exercises without an exact verified local
+ *   photo suppress the Equipment Reference image card whenever a valid YouTube / tutorial
+ *   video is already displayed, preventing misleading machine photos.
+ */
+export function shouldRenderEquipmentReferenceImageCard(input: {
+  resolvedPhoto: Pick<MachinePhotoAsset, 'hasExactPhotoMatch' | 'photoUrl'>;
+  hasValidExerciseVideo: boolean;
+}): boolean {
+  if (input.resolvedPhoto && input.resolvedPhoto.hasExactPhotoMatch && Boolean(input.resolvedPhoto.photoUrl)) {
+    return true;
+  }
+  return !Boolean(input.hasValidExerciseVideo);
 }
 
 export interface PinnedTimerDefaultVisibilityInput {

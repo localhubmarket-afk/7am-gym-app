@@ -483,6 +483,7 @@ import {
   resolveMostRecentSuccessfulWeight,
   resolveNextExercisePreviewName,
   resolvePinnedTimerDefaultVisibility,
+  shouldRenderEquipmentReferenceImageCard,
   validateMachinePhotoRegistry
 } from './utils/workoutInterfaceUpgrades';
 import {
@@ -2046,6 +2047,7 @@ declare global {
     resolveMachinePhotoAsset?: typeof resolveMachinePhotoAsset;
     resolvePinnedTimerDefaultVisibility?: typeof resolvePinnedTimerDefaultVisibility;
     resolveActiveDayDefaultVisibility?: typeof resolveActiveDayDefaultVisibility;
+    shouldRenderEquipmentReferenceImageCard?: typeof shouldRenderEquipmentReferenceImageCard;
     resolveMostRecentSuccessfulWeight?: typeof resolveMostRecentSuccessfulWeight;
     resolveNextExercisePreviewName?: typeof resolveNextExercisePreviewName;
     validateMachinePhotoRegistry?: typeof validateMachinePhotoRegistry;
@@ -2656,6 +2658,7 @@ if (typeof window !== 'undefined') {
   window.resolveMachinePhotoAsset = resolveMachinePhotoAsset;
   window.resolvePinnedTimerDefaultVisibility = resolvePinnedTimerDefaultVisibility;
   window.resolveActiveDayDefaultVisibility = resolveActiveDayDefaultVisibility;
+  window.shouldRenderEquipmentReferenceImageCard = shouldRenderEquipmentReferenceImageCard;
   window.resolveMostRecentSuccessfulWeight = resolveMostRecentSuccessfulWeight;
   window.resolveNextExercisePreviewName = resolveNextExercisePreviewName;
   window.validateMachinePhotoRegistry = validateMachinePhotoRegistry;

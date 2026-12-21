@@ -1894,31 +1894,32 @@
         ></section>
       </div>
 
-      <!-- PHASE 1: DAY MANAGEMENT & INTERCEPTION PHASE (Collapsed by default behind Options toggle so active day exercises show right away) -->
+      <!-- PHASE 1: DAY MANAGEMENT & INTERCEPTION PHASE (Collapsed by default behind Day Options toggle so full exercise list renders open right away) -->
       <section
         id="day-management-interception-panel"
         data-testid="day-management-interception-panel"
-        aria-label="Day Management and Energy Check"
-        class="bg-slate-900/95 border border-slate-700 rounded-2xl p-3 space-y-2 shadow-sm"
+        aria-label="Day Options and Energy Check"
+        class="bg-slate-900/95 border border-slate-700 rounded-2xl p-2.5 space-y-2 shadow-sm"
       >
         <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <span class="block text-[0.6875rem] font-extrabold uppercase tracking-wider text-slate-200">Day Setup &amp; Energy Check</span>
-            <span class="block text-[0.6875rem] font-semibold text-slate-300">Swap day, rest, reset, or import plan</span>
-          </div>
           <button
             type="button"
             id="day-options-toggle-btn"
             data-testid="day-options-toggle-btn"
             aria-expanded="false"
             aria-controls="day-secondary-options-drawer"
-            class="min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-600 text-slate-100 text-xs font-extrabold whitespace-nowrap transition shrink-0"
+            class="w-full min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-600 text-slate-100 text-xs font-extrabold flex items-center justify-between gap-2 transition"
           >
-            <span id="day-options-toggle-label">Options ▾</span>
+            <span id="day-options-toggle-label">Day Options ▾</span>
+            <span class="text-[0.6875rem] font-semibold text-slate-300">Rest, Micro-Start, Swap, Reset</span>
           </button>
         </div>
         <!-- Secondary Day Options Drawer (Collapsed by default; all controls preserved) -->
         <div id="day-secondary-options-drawer" data-testid="day-secondary-options-drawer" class="hidden space-y-2 pt-2 border-t border-slate-800">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-slate-200">Day Setup &amp; Energy Check</span>
+            <span class="text-[0.6875rem] font-semibold text-slate-300">Adjust anytime</span>
+          </div>
           <!-- Row 1: Swap Today to Rest Day directly adjacent to 2-Minute Micro-Start -->
           <div id="phase1-interception-row" class="grid grid-cols-2 gap-2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
             <div id="gym-zone-b-rest-slot" class="min-w-0"></div>
@@ -4308,7 +4309,7 @@
       merged.pendingMachineSwapPreviews = {};
       merged.openImagePanels = {};
       merged.cardCollapsedState = {};
-      merged.defaultAllHidden = merged.defaultAllHidden === true;
+      merged.defaultAllHidden = Boolean(merged.userExplicitlySetDefaultHidden && merged.defaultAllHidden === true);
       merged.activeFocusedExId = null;
       merged.showFuelSupplementSummary = false;
       merged.hideWeeklyGroceries = Boolean(merged.hideWeeklyGroceries);
@@ -13274,6 +13275,19 @@
       const safeCustomUrlAttr = customRawSavedUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
       const safeExNameAttr = String((ex && ex.name) || 'Exercise').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
+      const hasValidExerciseVideo = Boolean(
+        dualMedia &&
+        dualMedia.expandableVideoTutorial &&
+        dualMedia.expandableVideoTutorial.videoUrl &&
+        /^https?:\/\//i.test(String(dualMedia.expandableVideoTutorial.videoUrl).trim())
+      );
+      const shouldShowEquipmentRefCard = typeof window.shouldRenderEquipmentReferenceImageCard === 'function'
+        ? window.shouldRenderEquipmentReferenceImageCard({
+            resolvedPhoto,
+            hasValidExerciseVideo
+          })
+        : (hasExactPhoto || !hasValidExerciseVideo);
+
       return `
         <div class="bg-slate-950 border border-emerald-500/30 rounded-xl p-3 space-y-2.5" data-exercise-detail-panel="${ex.id}">
           <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
@@ -13289,8 +13303,8 @@
           <!-- Unified On-Demand Exercise Media (Opened Exclusively via Parent Card Machine Photo / Demo Loop Buttons) -->
           ${renderOpenCardDualMediaBlockHtml(ex, meta, (ex && ex.name) || 'Exercise')}
 
-          <!-- Verified Local Machine Reference Photo (Only when exact match exists) or Clean Exercise Setup Illustration -->
-          ${effectiveVisualSrc ? `
+          <!-- Verified Local Machine Reference Photo (Suppressed for free-weight bench/dumbbell lifts when a valid video tutorial is already shown) -->
+          ${(shouldShowEquipmentRefCard && effectiveVisualSrc) ? `
           <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-900/90" data-exact-machine-photo="${hasExactPhoto ? 'true' : 'false'}">
             <img
               src="${effectiveVisualSrc}"
@@ -20514,7 +20528,8 @@
           state.fullWorkoutUnlockedByDay = {};
         }
         const microGateKey = `w${week}_d${dayIdx}`;
-        const isFullListUnlocked = state.fullWorkoutUnlockedByDay[microGateKey] !== false;
+        // Default view ALWAYS opens the full exercise list for the selected day (no click on "View Full List" needed).
+        state.fullWorkoutUnlockedByDay[microGateKey] = true;
 
         if (!isMicroActive) {
           if (zoneBEl) zoneBEl.classList.remove('hidden');
@@ -20541,70 +20556,12 @@
             };
           }
 
-          if (!isFullListUnlocked) {
-            // AGENTS.md Rule #1: Hide long lists of tasks behind the Micro-Start Launch Gate until session starts
-            if (activeDayContainer) activeDayContainer.classList.add('hidden');
-            if (exListEl) exListEl.classList.add('hidden');
-            if (warmupWrap) warmupWrap.classList.add('hidden');
-            if (microExpandedSlot) {
-              microExpandedSlot.classList.remove('hidden');
-              microExpandedSlot.innerHTML = `
-                <section
-                  id="micro-start-launch-gate"
-                  data-testid="micro-start-launch-gate"
-                  aria-label="Start Today's Workout"
-                  class="rounded-2xl border border-emerald-400/60 bg-slate-900 p-3.5 space-y-3 shadow-sm"
-                >
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="min-w-0">
-                      <span class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-emerald-300">Ready to Train · ${exercisesToday.length} Exercises</span>
-                      <h2 class="text-sm font-extrabold text-white mt-0.5">${dayObj.title}</h2>
-                    </div>
-                    <span class="text-xs font-bold text-slate-200 bg-slate-950 border border-slate-700 px-2.5 py-1 rounded-lg tabular-nums">~45 min</span>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      id="micro-start-begin-btn"
-                      class="flex-1 min-h-[48px] min-w-[140px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition"
-                    >
-                      ⚡ 2-Min Micro-Start (1 Easy Set)
-                    </button>
-                    <button
-                      type="button"
-                      id="micro-start-show-all-btn"
-                      class="min-h-[48px] min-w-[44px] px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-bold transition"
-                    >
-                      View Full List (${exercisesToday.length})
-                    </button>
-                  </div>
-                </section>
-              `;
-              const beginGateBtn = document.getElementById('micro-start-begin-btn');
-              if (beginGateBtn) {
-                beginGateBtn.onclick = () => {
-                  state.microStartActive = true;
-                  renderWorkoutView();
-                  showToast('2-Minute Micro-Start active: Focus only on Warm-Up Set 1.');
-                };
-              }
-              const showAllGateBtn = document.getElementById('micro-start-show-all-btn');
-              if (showAllGateBtn) {
-                showAllGateBtn.onclick = () => {
-                  state.fullWorkoutUnlockedByDay[microGateKey] = true;
-                  saveState(true);
-                  renderWorkoutView();
-                };
-              }
-            }
-          } else {
-            if (activeDayContainer) activeDayContainer.classList.remove('hidden');
-            if (exListEl) exListEl.classList.remove('hidden');
-            if (warmupWrap) warmupWrap.classList.remove('hidden');
-            if (microExpandedSlot) {
-              microExpandedSlot.innerHTML = '';
-              microExpandedSlot.classList.add('hidden');
-            }
+          if (activeDayContainer) activeDayContainer.classList.remove('hidden');
+          if (exListEl) exListEl.classList.remove('hidden');
+          if (warmupWrap) warmupWrap.classList.remove('hidden');
+          if (microExpandedSlot) {
+            microExpandedSlot.innerHTML = '';
+            microExpandedSlot.classList.add('hidden');
           }
           return;
         }
@@ -34432,9 +34389,11 @@
           const isOpenNow = !daySecondaryOptionsDrawer.classList.contains('hidden');
           daySecondaryOptionsDrawer.classList.toggle('hidden', isOpenNow);
           dayOptionsToggleBtn.setAttribute('aria-expanded', isOpenNow ? 'false' : 'true');
-          if (dayOptionsToggleLabel) dayOptionsToggleLabel.textContent = isOpenNow ? 'Options ▾' : 'Options ▴';
+          if (dayOptionsToggleLabel) dayOptionsToggleLabel.textContent = isOpenNow ? 'Day Options ▾' : 'Day Options ▴';
         });
       }
+      // Ensure top timer bar renders visible by default with Timer Options collapsed on first load
+      syncStickyHeaderVisibility();
       const toggleZoneAAdminBtn = document.getElementById('toggle-zone-a-admin-btn');
       const zoneAAdminDrawer = document.getElementById('gym-zone-a-admin-drawer');
       const toggleZoneAChev = document.getElementById('toggle-zone-a-admin-chevron');
@@ -36603,6 +36562,7 @@
       if (toggleFocusBtn) {
         toggleFocusBtn.addEventListener('click', () => {
           state.defaultAllHidden = state.defaultAllHidden === false ? true : false;
+          state.userExplicitlySetDefaultHidden = true;
           state.cardCollapsedState = {};
           saveState();
           renderWorkoutView();
