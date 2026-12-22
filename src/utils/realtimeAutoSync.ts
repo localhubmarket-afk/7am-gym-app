@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   fetchLatestCloudStateAsSingleSourceOfTruth,
   getStateLastUpdatedIso,
+  isIntentionalSyncAbortError,
   parseTimestampMs,
   stampGymStateLastUpdated,
   type GymStateTimestamped
@@ -458,6 +459,9 @@ export function createSupabaseRealtimeSyncManager<T extends GymStateTimestamped 
         updateStatus('disconnected', errDetail);
         return { pushed: false, lastUpdated: effectiveIso, offlineFallback: true };
       } catch (err) {
+        if (isIntentionalSyncAbortError(err)) {
+          return { pushed: false, lastUpdated: effectiveIso, offlineFallback: false };
+        }
         const msg =
           err instanceof Error && err.message
             ? formatConciseSyncErrorText(`Sync error: ${err.message}`)

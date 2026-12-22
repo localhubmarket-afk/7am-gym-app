@@ -471,6 +471,12 @@ export function applyResumeWorkoutExpansionState<T extends Record<string, any>>(
     stateObj.openExerciseCards = {};
   }
   if (plan.targetExerciseId && plan.panelKey) {
+    const dayPrefix = `${plan.targetDayIndex}_`;
+    Object.keys(stateObj.cardCollapsedState).forEach((existingKey) => {
+      if (existingKey.startsWith(dayPrefix) && existingKey !== plan.panelKey) {
+        stateObj.cardCollapsedState[existingKey] = 'collapsed';
+      }
+    });
     stateObj.cardCollapsedState[plan.panelKey] = 'expanded';
     stateObj.openExerciseCards[plan.targetExerciseId] = true;
     stateObj.activeFocusedExId = plan.targetExerciseId;

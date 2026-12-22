@@ -4956,6 +4956,19 @@
 
     const STARTUP_NETWORK_TIMEOUT_MS_LOCAL = 4500;
 
+    function isIntentionalSyncAbortErrorInline(err, signal) {
+      if (typeof window !== 'undefined' && typeof window.isIntentionalSyncAbortError === 'function') {
+        return window.isIntentionalSyncAbortError(err, signal);
+      }
+      if (err && err.name === 'StartupTimeoutError') return false;
+      if (signal && signal.aborted === true) return true;
+      if (err && (err.name === 'AbortError' || err.code === 20)) return true;
+      const msg = String((err && err.message) || err || '');
+      return /signal is aborted|aborted without reason|the operation was aborted|user aborted a request|fetch is aborted|\bAbortError\b/i.test(msg);
+    }
+
+    let activeCloudPushController = null;
+
     function fetchWithHardTimeoutInline(url, fetchOpts, timeoutMs) {
       const limitMs = Math.max(50, Math.floor(Number(timeoutMs) || STARTUP_NETWORK_TIMEOUT_MS_LOCAL));
       if (typeof window !== 'undefined' && typeof window.fetchWithHardTimeout === 'function' && window.fetchWithHardTimeout !== fetchWithHardTimeoutInline) {
@@ -4971,6 +4984,16 @@
           reject(err);
         }, limitMs);
       });
+      const externalSignal = fetchOpts && fetchOpts.signal ? fetchOpts.signal : null;
+      if (externalSignal && controller) {
+        if (externalSignal.aborted) {
+          try { controller.abort(); } catch (_e) {}
+        } else {
+          externalSignal.addEventListener('abort', () => {
+            try { controller.abort(); } catch (_e) {}
+          }, { once: true });
+        }
+      }
       const optsWithSignal = controller
         ? Object.assign({}, fetchOpts || {}, { signal: controller.signal })
         : (fetchOpts || {});
@@ -5055,13 +5078,23 @@
         headers['X-Account-Key'] = acctMeta.accountKey;
       }
 
+      // Cancel any previous in-flight push intentionally superseded by this newer sync
+      if (activeCloudPushController) {
+        try { activeCloudPushController.abort(); } catch (_abortErr) {}
+        activeCloudPushController = null;
+      }
+      const pushAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      activeCloudPushController = pushAbortCtrl;
+
       return fetchWithHardTimeoutInline(url, {
         method: isFirebase ? 'PUT' : 'POST',
         cache: 'no-store',
         keepalive: useUnloadKeepalive,
+        signal: pushAbortCtrl ? pushAbortCtrl.signal : undefined,
         headers,
         body: payloadJson
       }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL).then(async (r) => {
+        if (activeCloudPushController === pushAbortCtrl) activeCloudPushController = null;
         const rawText = await r.text();
         let res = {};
         if (rawText) {
@@ -5107,8 +5140,12 @@
         updateCloudSyncBadgeUI('synced', 'Synced', 'All workout & nutrition data synced to cloud.');
         return Object.assign({}, res, { saved: true });
       }).catch((err) => {
+        if (activeCloudPushController === pushAbortCtrl) activeCloudPushController = null;
+        if (isIntentionalSyncAbortErrorInline(err, pushAbortCtrl ? pushAbortCtrl.signal : null)) {
+          return { saved: false, aborted: true };
+        }
         const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
-        const isTimeout = Boolean(err && (err.name === 'StartupTimeoutError' || /timed out|AbortError/i.test(String(err.message || err))));
+        const isTimeout = Boolean(err && (err.name === 'StartupTimeoutError' || /timed out/i.test(String(err.message || err))));
         const exactNetErr = !isOnlineNow
           ? 'Offline: Saved locally (will sync when online)'
           : isTimeout
@@ -5589,7 +5626,10 @@
           return false;
         })
         .catch((err) => {
-          const isTimeout = Boolean(err && (err.name === 'StartupTimeoutError' || /timed out|AbortError/i.test(String(err.message || err))));
+          if (isIntentionalSyncAbortErrorInline(err, null)) {
+            return false;
+          }
+          const isTimeout = Boolean(err && (err.name === 'StartupTimeoutError' || /timed out/i.test(String(err.message || err))));
           const exactErr = isTimeout
             ? 'Sync timeout — displaying saved local data'
             : ('Sync Error: ' + (err && err.message ? err.message : 'Network error reading /api/state'));
@@ -9588,7 +9628,18 @@
       if (h > 0) {
         mainContainer.style.paddingTop = (h + 10) + 'px';
         document.documentElement.style.setProperty('--sticky-header-height', (h + 6) + 'px');
+        document.documentElement.style.setProperty('--sticky-header-scroll-offset', (h + 14) + 'px');
       }
+    }
+
+    function scrollCardBelowStickyHeader(targetEl) {
+      if (!targetEl || typeof targetEl.getBoundingClientRect !== 'function') return;
+      const headerEl = document.getElementById('main-sticky-header');
+      const stickyOffset = (headerEl && headerEl.offsetHeight > 0 ? headerEl.offsetHeight : 184) + 14;
+      document.documentElement.style.setProperty('--sticky-header-scroll-offset', stickyOffset + 'px');
+      const rect = targetEl.getBoundingClientRect();
+      const targetTopY = Math.max(0, Math.round(rect.top + window.scrollY - stickyOffset));
+      window.scrollTo({ top: targetTopY, behavior: 'smooth' });
     }
 
     // WCAG 2.4.11 Focus Not Obscured (Minimum): Ensure keyboard-focused controls are never hidden behind sticky headers or bottom navigation
@@ -12782,31 +12833,56 @@
       delete state.openImagePanels[exId];
     }
 
-    function isExerciseSetsCollapsed(dayIdx, exId, isExComplete) {
+    function isExerciseSetsCollapsed(dayIdx, exId, isExComplete, defaultOpenExId) {
       if (!state.cardCollapsedState) state.cardCollapsedState = {};
+      void isExComplete;
+      if (typeof window.resolveSingleAccordionCardCollapsed === 'function') {
+        return window.resolveSingleAccordionCardCollapsed({
+          dayIdx,
+          exId,
+          activeAccordionExId: defaultOpenExId || null,
+          cardCollapsedState: state.cardCollapsedState
+        });
+      }
       const key = getExercisePanelKey(dayIdx, exId);
       if (state.cardCollapsedState[key] === "collapsed") return true;
       if (state.cardCollapsedState[key] === "expanded") return false;
-      // Never auto-collapse or lock an exercise just because a set (or all sets) is marked Done.
-      void isExComplete;
-      return state.defaultAllHidden === true;
+      if (!defaultOpenExId) return true;
+      return exId !== defaultOpenExId;
     }
 
-    function toggleExerciseSetsCollapsed(dayIdx, exId, isExComplete) {
+    function toggleExerciseSetsCollapsed(dayIdx, exId, isExComplete, dayExerciseIds) {
       if (!state.cardCollapsedState) state.cardCollapsedState = {};
       const key = getExercisePanelKey(dayIdx, exId);
-      const currentlyCollapsed = isExerciseSetsCollapsed(dayIdx, exId, isExComplete);
+      const currentlyCollapsed = isExerciseSetsCollapsed(dayIdx, exId, isExComplete, state.activeFocusedExId || null);
+      if (typeof window.toggleSingleAccordionExercise === 'function') {
+        const res = window.toggleSingleAccordionExercise({
+          dayIdx,
+          exId,
+          dayExerciseIds: Array.isArray(dayExerciseIds) ? dayExerciseIds : [],
+          currentCollapsed: currentlyCollapsed,
+          cardCollapsedState: state.cardCollapsedState
+        });
+        state.cardCollapsedState = res.nextCardCollapsedState;
+        state.activeFocusedExId = res.activeFocusedExId;
+        if (res.nextCollapsed) {
+          setExerciseImgOpen(dayIdx, exId, false);
+        }
+        return res.nextCollapsed;
+      }
       const nextCollapsed = !currentlyCollapsed;
       if (!nextCollapsed) {
-        // When opening an exercise, make it the Active Focused Exercise (and collapse other open cards only if Default Hidden is ON)
         state.activeFocusedExId = exId;
-        if (state.defaultAllHidden === true) {
-          Object.keys(state.cardCollapsedState).forEach(k => {
-            if (k.startsWith(dayIdx + '_') && k !== key) {
-              state.cardCollapsedState[k] = "collapsed";
-            }
-          });
-        }
+        Object.keys(state.cardCollapsedState).forEach(k => {
+          if (k.startsWith(dayIdx + '_') && k !== key) {
+            state.cardCollapsedState[k] = "collapsed";
+          }
+        });
+        (Array.isArray(dayExerciseIds) ? dayExerciseIds : []).forEach(otherId => {
+          if (otherId && otherId !== exId) {
+            state.cardCollapsedState[getExercisePanelKey(dayIdx, otherId)] = "collapsed";
+          }
+        });
       } else {
         setExerciseImgOpen(dayIdx, exId, false);
         if (state.activeFocusedExId === exId) {
@@ -22375,13 +22451,34 @@
                   : (typeof window.resolveWeightStepIncrement === 'function'
                       ? window.resolveWeightStepIncrement({ unit: exUnit, isBodyweightOrPullup: false, defaultWeightLbs: meta.defaultWeightLbs || 45 })
                       : (exUnit === 'kg' ? 2.5 : 5)));
-            const weightUnitHeading = isPinMode ? 'Pin / Plate #' : `Weight (${exUnit.toUpperCase()})`;
+            const weightLabelSpec = typeof window.resolveExplicitWeightInputLabel === 'function'
+              ? window.resolveExplicitWeightInputLabel({
+                  exerciseId: ex.id,
+                  exerciseName: ex.name,
+                  equipType: meta && meta.equipType,
+                  equipLabel: meta && meta.equipLabel,
+                  unit: exUnit,
+                  isPinMode,
+                  isBarbell: isBarbellEx && !isMachineEx,
+                  isMachine: isMachineEx,
+                  machineLoadMode,
+                  isUnilateral: isUnilateralEx,
+                  barWeight: barMath ? barMath.bar : null,
+                  perSideWeight: barMath ? barMath.perSide : null
+                })
+              : {
+                  label: isPinMode ? 'PIN / PLATE #' : `TOTAL WEIGHT (${exUnit.toUpperCase()})`,
+                  helperText: '',
+                  mode: isPinMode ? 'pin' : 'total'
+                };
+            const weightUnitHeading = weightLabelSpec.label;
+            const weightUnitHelperText = weightLabelSpec.helperText || '';
             const effectiveWeightPlaceholder = isSkippedSet ? 'Skipped' : (isPinMode ? 'Pin #' : weightPlaceholder);
             const stdWeightReadout = displayWeight !== '' ? displayWeight : effectiveWeightPlaceholder;
             const stdRepsReadout = displayReps !== '' ? displayReps : (isSkippedSet ? '—' : String(repPlaceholder));
             const isResumedTargetSet = state.resumeHighlightedSetKey === `${ex.id}_${s}`;
             setsHtml += `
-              <div data-set-focus-id="${ex.id}_${s}" data-resume-target-set="${isResumedTargetSet ? 'true' : 'false'}" data-set-tier="${s}" class="py-2.5 px-2 sm:px-3 rounded-xl transition-all ${setTierClass}${isResumedTargetSet ? ' ring-2 ring-cyan-400 bg-cyan-950/35' : ''}">
+              <div data-set-focus-id="${ex.id}_${s}" data-resume-target-set="${isResumedTargetSet ? 'true' : 'false'}" data-set-tier="${s}" class="py-2.5 px-1.5 sm:px-3 rounded-xl transition-all max-w-full min-w-0 ${setTierClass}${isResumedTargetSet ? ' ring-2 ring-cyan-400 bg-cyan-950/35' : ''}">
                 <div class="set-row-uncrushable-grid">
                   ${prevWeekHintHtml}
                   <div class="set-row-meta-cell">
@@ -22393,8 +22490,10 @@
                     ` : ''}
                   </div>
                   <!-- Weight or Pin/Plate Controls: Pure + / - Buttons (Zero Text Input, WCAG AA >= 4.5:1) -->
-                  <div class="set-row-stepper-cell">
-                    <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-200 mb-1">${weightUnitHeading}</span>
+                  <div class="set-row-stepper-cell min-w-0">
+                    <span class="sm:hidden block text-[0.6875rem] font-extrabold uppercase tracking-wide text-slate-200 mb-1 leading-tight" data-weight-label-mode="${weightLabelSpec.mode}">
+                      ${weightUnitHeading}${weightUnitHelperText ? ` <span class="font-semibold normal-case text-sky-300">(${weightUnitHelperText})</span>` : ''}
+                    </span>
                     <div class="weight-stepper weight-stepper-deep-blue" role="group" aria-label="${ex.name} Set ${s} ${weightUnitHeading} Controls">
                       <button type="button" data-step-key="${logKey}" data-ex-id="${ex.id}" data-set-idx="${s}" data-field="weight" data-delta="-${setWeightStep}" class="step-adj-btn weight-btn-minus-crimson" aria-label="Decrease ${ex.name} Set ${s} ${isPinMode ? 'Pin Number' : 'Weight'} by ${setWeightStep} ${isPinMode ? 'pin' : exUnit}">−</button>
                       <output data-workout-out="${logKey}" data-field="weight" aria-live="polite" class="workout-stepper-output">${stdWeightReadout}</output>
@@ -22499,10 +22598,33 @@
         const isExInProgress = exResolvedSets > 0 && !isExComplete;
         const remainingSetsCount = Math.max(0, ex.sets - exResolvedSets);
         const isUpNext = ex.id === upNextExId;
-        const isCollapsedDone = isExerciseSetsCollapsed(dayIdx, ex.id, isExComplete);
+        const defaultAccordionOpenExId = (state.activeFocusedExId && exercisesToday.some(item => item.id === state.activeFocusedExId))
+          ? state.activeFocusedExId
+          : (upNextExId || (exercisesToday[0] ? exercisesToday[0].id : null));
+        const isCollapsedDone = isExerciseSetsCollapsed(dayIdx, ex.id, isExComplete, defaultAccordionOpenExId);
         const isActiveCard = !isExComplete && (state.activeFocusedExId ? ex.id === state.activeFocusedExId : isUpNext);
         const activeCalcEffectiveTotal = setEffectiveTotals[calcTargetSet] !== undefined ? setEffectiveTotals[calcTargetSet] : set1EffectiveTotal;
         const activeCalcBarMath = isBarbellEx ? (setBarMaths[calcTargetSet] || computeBarbellMath(activeCalcEffectiveTotal, ex.id, exUnit, ex)) : null;
+        const desktopWeightLabelSpec = typeof window.resolveExplicitWeightInputLabel === 'function'
+          ? window.resolveExplicitWeightInputLabel({
+              exerciseId: ex.id,
+              exerciseName: ex.name,
+              equipType: meta && meta.equipType,
+              equipLabel: meta && meta.equipLabel,
+              unit: exUnit,
+              isPinMode: cableLogMode === 'pin_plate',
+              isBarbell: isBarbellEx && !isMachineEx,
+              isMachine: isMachineEx,
+              machineLoadMode,
+              isUnilateral: typeof window.isUnilateralExercise === 'function' ? window.isUnilateralExercise(ex) : false,
+              barWeight: activeCalcBarMath ? activeCalcBarMath.bar : null,
+              perSideWeight: activeCalcBarMath ? activeCalcBarMath.perSide : null
+            })
+          : {
+              label: cableLogMode === 'pin_plate' ? 'PIN / PLATE #' : `TOTAL WEIGHT (${exUnit.toUpperCase()})`,
+              helperText: '',
+              mode: cableLogMode === 'pin_plate' ? 'pin' : 'total'
+            };
         const s1BarMath = isBarbellEx ? (setBarMaths[1] || computeBarbellMath(set1EffectiveTotal, ex.id, exUnit, ex)) : null;
         const barPresets = exUnit === 'kg' ? BARBELL_PRESETS_KG : BARBELL_PRESETS_LBS;
         const calcLogKeyIndex = ex.id === 'cable_ab_crunch' ? dayIdx : slotIdx;
@@ -22640,20 +22762,22 @@
               : `<div class="ex-card-same-family-divider ex-divider-${String(currentFamilyKey).replace(/_/g, '-')}" data-same-family-divider="${currentFamilyKey}" aria-hidden="true"><span class="ex-card-same-family-divider-line"></span><span class="ex-card-same-family-divider-tag">Next ${visualProfile ? visualProfile.familyLabel : 'Exercise'}</span><span class="ex-card-same-family-divider-line"></span></div>`)
           : '';
 
+        const isPlateCalcOpen = Boolean(window.__openExPresetByEx && window.__openExPresetByEx[ex.id]);
         const isExOptionsOpen = Boolean(
           pendingSwapPreview ||
           isNotePanelOpen ||
+          isPlateCalcOpen ||
           (window.__openExOptionsByEx && window.__openExOptionsByEx[ex.id])
         );
         const cardHtml = `
           ${sameFamilyDividerHtml}
-          <article id="ex-card-${ex.id}" data-exercise-card-id="${ex.id}" data-exercise-index="${exOrder}" data-exercise-category="${exDisplayCategory}" data-movement-family="${currentFamilyKey}" data-same-family-as-prev="${cardSeparationSpec.dataSameFamilyAttr}" data-canonical-ex-id="${canonicalExId}" data-ex-progress-state="${effectiveExComplete ? 'completed' : (isHighlightedActive ? 'active' : 'not_started')}" class="exercise-card-distinct-shell ${visualProfile ? visualProfile.cardFamilyClass : ''} ${cardSeparationSpec.cardExtraClass} ${
+          <article id="ex-card-${ex.id}" data-exercise-card-id="${ex.id}" data-exercise-index="${exOrder}" data-exercise-category="${exDisplayCategory}" data-movement-family="${currentFamilyKey}" data-same-family-as-prev="${cardSeparationSpec.dataSameFamilyAttr}" data-canonical-ex-id="${canonicalExId}" data-ex-progress-state="${effectiveExComplete ? 'completed' : (isHighlightedActive ? 'active' : 'not_started')}" style="scroll-margin-top: var(--sticky-header-scroll-offset, 12.5rem);" class="exercise-card-distinct-shell max-w-full min-w-0 overflow-x-clip ${visualProfile ? visualProfile.cardFamilyClass : ''} ${cardSeparationSpec.cardExtraClass} ${
             effectiveExComplete
               ? 'exercise-card-completed neuro-card-completed bg-neutral-800 border-2 border-emerald-400'
               : (isHighlightedActive
                   ? 'exercise-card-active border-2 border-cyan-400 bg-[#1e293b]'
                   : 'border-2 border-slate-500 bg-[#1e293b] hover:border-slate-400')
-          } rounded-2xl px-2 py-3.5 sm:p-4 space-y-2.5 scroll-mt-28 transition-all">
+          } rounded-2xl px-2.5 py-3 sm:p-4 space-y-2.5 transition-all">
             ${ex.isHistorySwapped ? `
               <div class="flex flex-wrap items-center justify-between gap-2 bg-sky-950/50 border border-sky-400/45 rounded-xl px-3 py-2">
                 <div class="flex items-center gap-1.5 min-w-0">
@@ -22703,11 +22827,11 @@
                     ${effectiveExComplete ? `<span class="text-[0.625rem] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full whitespace-nowrap">✓ Done</span>` : ''}
                   </div>
 
-                  <!-- Exercise Title Row with Always-Visible Movement-Family Emblem, Unboxed Kicker & Form Buttons -->
-                  <div class="flex flex-wrap items-start justify-between gap-2 mt-2">
-                    <div class="flex items-start gap-2.5 flex-1 min-w-[11rem]">
+                  <!-- Exercise Title Row with Always-Visible Movement-Family Emblem, Unboxed Kicker & Wrapping Action Controls -->
+                  <div class="flex flex-wrap items-start justify-between gap-2 mt-2 min-w-0 max-w-full">
+                    <div class="flex items-start gap-2.5 flex-1 min-w-0 max-w-full">
                       <div
-                        class="ex-family-icon-box mt-0.5"
+                        class="ex-family-icon-box mt-0.5 shrink-0"
                         data-testid="ex-family-icon-${ex.id}"
                         aria-hidden="true"
                         title="${visualProfile ? visualProfile.ariaTypeSummary : meta.equipLabel}"
@@ -22725,14 +22849,14 @@
                         </h3>
                       </div>
                     </div>
-                    <div class="flex items-center gap-2 shrink-0">
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                       <button
                         type="button"
                         data-toggle-img="${ex.id}"
                         data-day-idx="${dayIdx}"
                         data-panel-key="${panelKey}"
                         aria-expanded="${isImgOpen ? 'true' : 'false'}"
-                        class="toggle-img-btn min-h-[48px] px-2.5 py-1.5 rounded-lg border text-xs font-extrabold whitespace-nowrap transition ${
+                        class="toggle-img-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-extrabold whitespace-nowrap transition ${
                           isImgOpen
                             ? 'bg-sky-500/25 border-sky-400 text-sky-100'
                             : 'bg-[#0f172a] hover:bg-slate-800 border-slate-600 text-slate-100'
@@ -22749,7 +22873,7 @@
                         data-ex-video-btn="${ex.id}"
                         data-canonical-ex-id="${canonicalExId}"
                         aria-expanded="${isImgOpen ? 'true' : 'false'}"
-                        class="open-media-demo-btn min-h-[48px] min-w-[44px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/50 text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center"
+                        class="open-media-demo-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/50 text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center"
                         title="${hasCustomTutorialForEx ? 'Open your custom linked tutorial for ' + ex.name : 'Open calm looping demo or link custom tutorial for ' + ex.name}"
                       >
                         ${hasCustomTutorialForEx ? '▶ Custom Video' : '▶ Demo Loop'}
@@ -22761,7 +22885,7 @@
                         aria-expanded="${isExOptionsOpen ? 'true' : 'false'}"
                         aria-controls="ex-options-drawer-${ex.id}"
                         aria-label="Toggle options for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
-                        class="toggle-ex-options-btn min-h-[48px] min-w-[44px] px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-600 text-slate-100 text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center"
+                        class="toggle-ex-options-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-600 text-slate-100 text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center"
                       >
                         ${isExOptionsOpen ? 'Options ▴' : 'Options ▾'}
                       </button>
@@ -22784,18 +22908,27 @@
                     </span>
                   </div>
 
-                  <div class="${isImgOpen || (isBarbellEx && activeCalcBarMath && !(effectiveExComplete && isCollapsedDone)) ? 'flex flex-wrap items-center gap-1.5 mt-1' : 'hidden'}">
-                    <div id="hdr-setup-${panelKey}" class="${isImgOpen ? 'inline-flex' : 'hidden'} items-center gap-1 text-[0.6875rem] font-semibold text-sky-300 bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 rounded-lg" style="display: ${isImgOpen ? 'inline-flex' : 'none'};">
-                      <span class="text-white font-bold">${ex.isSwappedMachine ? (activeCalcBarMath && activeCalcBarMath.loadMode === 'pin_stack' ? 'Pin / Cable Stack Machine' : 'Plate-Loaded Machine') : meta.equipLabel}</span>
+                  <div class="${isImgOpen || (isBarbellEx && activeCalcBarMath && !(effectiveExComplete && isCollapsedDone)) ? 'flex flex-wrap items-center gap-1.5 mt-1.5 min-w-0 max-w-full' : 'hidden'}">
+                    <div id="hdr-setup-${panelKey}" class="${isImgOpen ? 'inline-flex' : 'hidden'} items-center gap-1 text-[0.6875rem] font-semibold text-sky-300 bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 rounded-lg max-w-full" style="display: ${isImgOpen ? 'inline-flex' : 'none'};">
+                      <span class="text-white font-bold truncate">${ex.isSwappedMachine ? (activeCalcBarMath && activeCalcBarMath.loadMode === 'pin_stack' ? 'Pin / Cable Stack Machine' : 'Plate-Loaded Machine') : meta.equipLabel}</span>
                     </div>
                     ${isBarbellEx && activeCalcBarMath && !(effectiveExComplete && isCollapsedDone) ? `
-                    <span data-plate-badge="${ex.id}" class="inline-flex items-center gap-1 text-[0.625rem] font-semibold text-slate-300 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded-lg">
-                       Set ${calcTargetSet}: ${activeCalcBarMath.isMachine
-                         ? (activeCalcBarMath.loadMode === 'pin_stack'
-                             ? `Machine Pin Weight: <strong class="text-white">${activeCalcBarMath.total} ${exUnit}</strong>`
-                             : `Machine Plates: ${activeCalcBarMath.perSide} ${exUnit}/side = <strong class="text-white">${activeCalcBarMath.total} ${exUnit} total</strong>`)
-                         : `${activeCalcBarMath.bar} ${exUnit} Bar + ${activeCalcBarMath.perSide}/side = <strong class="text-white">${activeCalcBarMath.total} ${exUnit}</strong>`}
-                    </span>
+                    <button
+                      type="button"
+                      data-plate-badge="${ex.id}"
+                      data-toggle-plate-calc="${ex.id}"
+                      aria-expanded="${isPlateCalcOpen ? 'true' : 'false'}"
+                      aria-label="Toggle plate calculator for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
+                      class="toggle-plate-calc-btn min-h-[44px] min-w-[44px] inline-flex flex-wrap items-center gap-1 text-left text-xs font-semibold text-slate-200 bg-slate-950 hover:bg-slate-900 border border-amber-400/45 px-2.5 py-1.5 rounded-xl transition max-w-full"
+                      title="Tap to open or close the full Plate Calculator"
+                    >
+                      <span data-plate-badge-text="${ex.id}" class="break-words">Set ${calcTargetSet}: ${activeCalcBarMath.isMachine
+                        ? (activeCalcBarMath.loadMode === 'pin_stack'
+                            ? `Machine Pin Weight: <strong class="text-white">${activeCalcBarMath.total} ${exUnit}</strong>`
+                            : `Machine Plates: ${activeCalcBarMath.perSide} ${exUnit}/side = <strong class="text-white">${activeCalcBarMath.total} ${exUnit} total</strong>`)
+                        : `${activeCalcBarMath.bar} ${exUnit} Bar + ${activeCalcBarMath.perSide}/side = <strong class="text-white">${activeCalcBarMath.total} ${exUnit}</strong>`}</span>
+                      <span aria-hidden="true" class="text-amber-300 font-extrabold shrink-0">${isPlateCalcOpen ? '▴' : '▾'}</span>
+                    </button>
                     ` : ''}
                   </div>
                 </div>
@@ -22824,7 +22957,7 @@
               </span>
             </button>
 
-            <div id="sets-wrap-${panelKey}" class="${isCollapsedDone ? 'hidden' : 'space-y-3'}" style="display: ${isCollapsedDone ? 'none' : 'block'};">
+            <div id="sets-wrap-${panelKey}" class="${isCollapsedDone ? 'hidden' : 'space-y-3 min-w-0 max-w-full'}" style="display: ${isCollapsedDone ? 'none' : 'block'};">
               <!-- Active Set Logger: Focused strictly on Sets, Reps & Weight (Machine Photo & Demo Loop live exclusively on the parent Exercise Overview Card) -->
               <!-- Task 1: Deterministic Double Progression Target Banner (Objective Weight & Reps Only — Zero RPE/RIR Required) -->
               ${!isCardioEx && !isTimedHold && typeof window.evaluateExerciseDoubleProgressionFromGymState === 'function' ? (() => {
@@ -23471,7 +23604,7 @@
                 ` : `
                 <div class="hidden sm:grid ${hideWeightInputForEx ? 'set-row-weightless-grid' : 'set-row-uncrushable-grid'} px-1 sm:px-2.5 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300">
                   <div class="set-row-meta-cell">Set</div>
-                  ${hideWeightInputForEx ? '' : `<div class="set-row-stepper-cell text-center">${cableLogMode === 'pin_plate' ? 'Pin / Plate #' : `Weight (${exUnit.toUpperCase()})`}</div>`}
+                  ${hideWeightInputForEx ? '' : `<div class="set-row-stepper-cell text-center">${desktopWeightLabelSpec.label}</div>`}
                   <div class="set-row-stepper-cell text-center">Reps</div>
                   <div class="set-row-actions-cell text-right">1-Tap Log</div>
                 </div>
@@ -25618,7 +25751,7 @@
           }
         });
 
-        const plateEl = listEl.querySelector(`[data-plate-badge="${exId}"]`);
+        const plateEl = listEl.querySelector(`[data-plate-badge-text="${exId}"]`) || listEl.querySelector(`[data-plate-badge="${exId}"]`);
         if (plateEl) {
           plateEl.innerHTML = `Set ${setIdx}: ${mathNow.isMachine
             ? (mathNow.loadMode === 'pin_stack'
@@ -25861,7 +25994,7 @@
                 eqEl.innerHTML = renderBarbellSetEquationInnerHtml(mathNow, key, exId);
                 attachRoundStandardListeners();
               }
-              const plateEl = listEl.querySelector(`[data-plate-badge="${exId}"]`);
+              const plateEl = listEl.querySelector(`[data-plate-badge-text="${exId}"]`) || listEl.querySelector(`[data-plate-badge="${exId}"]`);
               if (plateEl) {
                 plateEl.innerHTML = `Set ${setIdx}: ${mathNow.isMachine
                   ? (mathNow.loadMode === 'pin_stack'
@@ -26731,20 +26864,64 @@
           const dIdx = parseInt(btn.getAttribute('data-day-idx'), 10);
           const targetDay = isNaN(dIdx) ? dayIdx : dIdx;
           const isComp = btn.getAttribute('data-is-complete') === '1';
-          toggleExerciseSetsCollapsed(targetDay, exId, isComp);
+          const dayExIds = exercisesToday.map(item => item.id);
+          const nowCollapsed = toggleExerciseSetsCollapsed(targetDay, exId, isComp, dayExIds);
           saveState();
-          const cardAnchorEl = exId ? document.getElementById(`ex-card-${exId}`) : null;
-          if (typeof window.withStableViewportScroll === 'function') {
-            window.withStableViewportScroll(cardAnchorEl, () => {
-              renderWorkoutView();
-              if (PULLUP_EX_ID_TO_DAY[exId]) renderPullupView();
-            });
-          } else {
-            const savedX = window.scrollX;
-            const savedY = window.scrollY;
+          if (!nowCollapsed) {
             renderWorkoutView();
             if (PULLUP_EX_ID_TO_DAY[exId]) renderPullupView();
-            window.scrollTo({ left: savedX, top: savedY, behavior: 'auto' });
+            requestAnimationFrame(() => {
+              const openedCardEl = exId ? document.getElementById(`ex-card-${exId}`) : null;
+              if (openedCardEl && typeof scrollCardBelowStickyHeader === 'function') {
+                scrollCardBelowStickyHeader(openedCardEl);
+              } else if (openedCardEl && typeof openedCardEl.scrollIntoView === 'function') {
+                openedCardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            });
+          } else {
+            const cardAnchorEl = exId ? document.getElementById(`ex-card-${exId}`) : null;
+            if (typeof window.withStableViewportScroll === 'function') {
+              window.withStableViewportScroll(cardAnchorEl, () => {
+                renderWorkoutView();
+                if (PULLUP_EX_ID_TO_DAY[exId]) renderPullupView();
+              });
+            } else {
+              const savedX = window.scrollX;
+              const savedY = window.scrollY;
+              renderWorkoutView();
+              if (PULLUP_EX_ID_TO_DAY[exId]) renderPullupView();
+              window.scrollTo({ left: savedX, top: savedY, behavior: 'auto' });
+            }
+          }
+        });
+      });
+
+      listEl.querySelectorAll('.toggle-plate-calc-btn').forEach(btnEl => {
+        btnEl.addEventListener('click', () => {
+          const exId = btnEl.getAttribute('data-toggle-plate-calc');
+          if (!exId) return;
+          if (!window.__openExPresetByEx) window.__openExPresetByEx = {};
+          if (!window.__openExOptionsByEx) window.__openExOptionsByEx = {};
+          const nextOpen = !(window.__openExPresetByEx[exId] === true);
+          window.__openExPresetByEx[exId] = nextOpen;
+          if (nextOpen) {
+            window.__openExOptionsByEx[exId] = true;
+            // Ensure this card is expanded so the plate calculator is immediately visible
+            if (!state.cardCollapsedState) state.cardCollapsedState = {};
+            const dayExIds = exercisesToday.map(item => item.id);
+            const panelKey = getExercisePanelKey(dayIdx, exId);
+            if (state.cardCollapsedState[panelKey] !== 'expanded') {
+              toggleExerciseSetsCollapsed(dayIdx, exId, false, dayExIds);
+            }
+          }
+          renderWorkoutView();
+          if (nextOpen) {
+            requestAnimationFrame(() => {
+              const calcEl = document.querySelector(`details[data-ex-preset-drawer="${exId}"]`);
+              if (calcEl && typeof scrollCardBelowStickyHeader === 'function') {
+                scrollCardBelowStickyHeader(calcEl);
+              }
+            });
           }
         });
       });
@@ -45961,9 +46138,12 @@
               const cardEl = targetExId
                 ? (document.querySelector(`[data-exercise-card-id="${targetExId}"]`) || document.getElementById(`ex-card-${targetExId}`) || document.getElementById(`ex-note-input-${targetExId}`))
                 : null;
-              const scrollTarget = setRowEl || cardEl;
-              if (scrollTarget && typeof scrollTarget.scrollIntoView === 'function') {
-                scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              if (cardEl && typeof scrollCardBelowStickyHeader === 'function') {
+                scrollCardBelowStickyHeader(cardEl);
+              } else if (setRowEl && typeof setRowEl.scrollIntoView === 'function') {
+                setRowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              } else if (cardEl && typeof cardEl.scrollIntoView === 'function') {
+                cardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }
               if (setRowEl) {
                 setRowEl.classList.add('ring-2', 'ring-cyan-400', 'bg-cyan-950/35');

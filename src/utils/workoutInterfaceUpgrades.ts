@@ -456,6 +456,7 @@ export type MachineEquipmentFamily =
   | VerifiedMachinePhotoFamily
   | 'hip_thrust_illustration'
   | 'thruster_illustration'
+  | 'cable_pulley_illustration'
   | 'free_weight_illustration'
   | 'bodyweight_core_illustration';
 
@@ -572,6 +573,17 @@ export function buildOfflineMachineDiagramDataUri(
       <path d="M116 78 L116 48 M108 56 L116 46 L124 56" fill="none" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M204 78 L204 48 M196 56 L204 46 L212 56" fill="none" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
     `;
+  } else if (family === 'cable_pulley_illustration') {
+    subtitleText = 'CABLE PULLEY SETUP DIAGRAM';
+    iconPaths = `
+      <rect x="86" y="42" width="36" height="136" rx="6" fill="#1e293b" stroke="#64748b" stroke-width="4"/>
+      <rect x="94" y="96" width="20" height="62" rx="3" fill="#334155" stroke="#38bdf8" stroke-width="2"/>
+      <circle cx="104" cy="118" r="4" fill="#fbbf24"/>
+      <circle cx="132" cy="144" r="7" fill="#10b981"/>
+      <line x1="104" y1="54" x2="132" y2="144" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+      <line x1="132" y1="144" x2="226" y2="108" stroke="#10b981" stroke-width="5" stroke-linecap="round"/>
+      <path d="M216 98 L232 106 L222 120" fill="none" stroke="#fbbf24" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    `;
   } else if (family === 'free_weight_illustration') {
     subtitleText = 'FREE-WEIGHT SETUP DIAGRAM';
     iconPaths = `
@@ -685,18 +697,23 @@ export function inferMachineEquipmentFamily(input: {
     return 'free_weight_illustration';
   }
 
-  // 6. Verified Seated/Plate Leg Machines ONLY
+  // 6. Verified Seated/Plate Leg Machines ONLY (Strict exact match: Leg Extension, Leg Curl, Leg Press, Hack Squat)
   if (
-    /\b(leg\s+ext(ension)?|leg_extension|leg_ext_machine|leg\s+curl|leg_curl|leg_curl_machine|hamstring\s+curl|leg\s+press|leg_press|hack\s+squat|seated\s+calf\s+machine|calf\s+raise\s+machine|calf\s+machine|hip\s+abduct(ion|or)\s+machine|adduct(ion|or)\s+machine)\b/i.test(
+    /\b(leg\s+ext(ension)?|leg_extension|leg_ext_machine|leg\s+curl|leg_curl|leg_curl_machine|hamstring\s+curl|leg\s+press|leg_press|hack\s+squat)\b/i.test(
       combined
     )
   ) {
     return 'leg_machine';
   }
 
-  // 7. Verified Cable / Pulldown Stations ONLY
-  if (isExplicitCable || /\b(row\s+machine|pushdown)\b/i.test(combined)) {
+  // 7. Verified Seated Lat Pulldown Machine ONLY (NEVER match generic "cable", "pulley", Cable Lateral Raise, Face Pull, Cable Fly, or Cable Crunch to Lat Pulldown!)
+  if (/\b(lat\s+pulldown|lat_pulldown|pulldown\s+machine)\b/i.test(combined)) {
     return 'cable_pulldown';
+  }
+
+  // 7B. Other Cable / Pulley Exercises (Single Cable Pulley, Cable Lateral Raise, Face Pull, Rope Pushdown, Cable Fly, Seated Cable Row, Cable Crunch)
+  if (isExplicitCable || /\b(cable|pulley|pushdown|pressdown|face\s+pull)\b/i.test(combined)) {
+    return 'cable_pulley_illustration';
   }
 
   // 8. Verified Barbell Bench / Rack Lifts ONLY
@@ -709,10 +726,13 @@ export function inferMachineEquipmentFamily(input: {
     return 'barbell_rack';
   }
 
-  // 9. Verified Chest / Shoulder Press Machines ONLY (Strictly require explicit machine keywords; NEVER catch-all or free-weight bench!)
+  // 9. Verified Chest / Shoulder Press Machines ONLY (Strictly require explicit press + machine keywords; NEVER catch-all, row, or free-weight bench!)
   if (
     isExplicitMachine &&
-    !/\b(dumbbell|dumbbells|\bdb\b|barbell|kettlebell|\bkb\b|notch|incline_db|flat_db_bench)\b/i.test(
+    /\b(chest\s+press|shoulder\s+press|incline\s+press|converging\s+press|overhead\s+press\s+machine)\b/i.test(
+      combined
+    ) &&
+    !/\b(dumbbell|dumbbells|\bdb\b|barbell|kettlebell|\bkb\b|notch|incline_db|flat_db_bench|row|fly|pec\s+deck)\b/i.test(
       combined
     )
   ) {
@@ -805,36 +825,232 @@ export interface ActiveDayDefaultVisibilityInput {
   dayOptionsOpen?: boolean | null;
   exerciseOptionsOpen?: boolean | null;
   cardExplicitState?: 'expanded' | 'collapsed' | null;
+  isActiveExercise?: boolean;
 }
 
 export interface ActiveDayDefaultVisibilityResult {
   areDayExercisesVisible: boolean;
+  singleAccordionMode: boolean;
   isExerciseCardExpanded: boolean;
   areDayOptionsOpen: boolean;
   areExerciseOptionsOpen: boolean;
 }
 
 /**
- * Fix 4: Active day exercises open by default so users can start logging right away,
- * while secondary day and exercise options stay collapsed behind clean "Options" toggles.
+ * Keeps today's full exercise list visible by default (zero "View Full List" gate),
+ * with single-exercise accordion behavior: only the active / first incomplete card
+ * starts expanded while other exercises render as compact rows, and secondary options
+ * stay collapsed behind clean toggles.
  */
 export function resolveActiveDayDefaultVisibility(
   input: ActiveDayDefaultVisibilityInput = {}
 ): ActiveDayDefaultVisibilityResult {
   const areDayExercisesVisible = !Boolean(input.microStartActive);
-  let isExerciseCardExpanded = true;
+  let isExerciseCardExpanded = input.isActiveExercise !== false;
   if (input.cardExplicitState === 'collapsed') {
     isExerciseCardExpanded = false;
   } else if (input.cardExplicitState === 'expanded') {
     isExerciseCardExpanded = true;
-  } else {
-    isExerciseCardExpanded = input.defaultAllHidden !== true;
+  } else if (input.defaultAllHidden === true) {
+    isExerciseCardExpanded = false;
   }
   return {
     areDayExercisesVisible,
+    singleAccordionMode: true,
     isExerciseCardExpanded,
     areDayOptionsOpen: Boolean(input.dayOptionsOpen === true),
     areExerciseOptionsOpen: Boolean(input.exerciseOptionsOpen === true)
+  };
+}
+
+/**
+ * Single-Exercise Accordion: resolves whether a specific exercise card is collapsed.
+ * Only ONE exercise card starts expanded by default (the active / first incomplete exercise),
+ * and any explicit user toggle overrides that card's state.
+ */
+export function resolveSingleAccordionCardCollapsed(input: {
+  dayIdx: number;
+  exId: string;
+  activeAccordionExId: string | null;
+  cardCollapsedState?: Record<string, 'expanded' | 'collapsed'> | null;
+}): boolean {
+  const map = input.cardCollapsedState && typeof input.cardCollapsedState === 'object' ? input.cardCollapsedState : {};
+  const key = `${input.dayIdx}_${input.exId}`;
+  if (map[key] === 'collapsed') return true;
+  if (map[key] === 'expanded') return false;
+  if (!input.activeAccordionExId) return true;
+  return input.exId !== input.activeAccordionExId;
+}
+
+/**
+ * Single-Exercise Accordion toggle: when opening exercise B, automatically collapses
+ * every other exercise on that day so only ONE exercise card is ever expanded at a time.
+ */
+export function toggleSingleAccordionExercise(input: {
+  dayIdx: number;
+  exId: string;
+  dayExerciseIds: string[];
+  currentCollapsed: boolean;
+  cardCollapsedState?: Record<string, 'expanded' | 'collapsed'> | null;
+}): {
+  nextCollapsed: boolean;
+  activeFocusedExId: string | null;
+  nextCardCollapsedState: Record<string, 'expanded' | 'collapsed'>;
+} {
+  const nextMap: Record<string, 'expanded' | 'collapsed'> = {
+    ...(input.cardCollapsedState && typeof input.cardCollapsedState === 'object' ? input.cardCollapsedState : {})
+  };
+  const key = `${input.dayIdx}_${input.exId}`;
+  const nextCollapsed = !input.currentCollapsed;
+
+  if (!nextCollapsed) {
+    // Opening this card -> collapse every sibling card on this day
+    const dayPrefix = `${input.dayIdx}_`;
+    Object.keys(nextMap).forEach((existingKey) => {
+      if (existingKey.startsWith(dayPrefix) && existingKey !== key) {
+        nextMap[existingKey] = 'collapsed';
+      }
+    });
+    (Array.isArray(input.dayExerciseIds) ? input.dayExerciseIds : []).forEach((otherId) => {
+      if (otherId && otherId !== input.exId) {
+        nextMap[`${input.dayIdx}_${otherId}`] = 'collapsed';
+      }
+    });
+    nextMap[key] = 'expanded';
+    return {
+      nextCollapsed: false,
+      activeFocusedExId: input.exId,
+      nextCardCollapsedState: nextMap
+    };
+  }
+
+  nextMap[key] = 'collapsed';
+  return {
+    nextCollapsed: true,
+    activeFocusedExId: null,
+    nextCardCollapsedState: nextMap
+  };
+}
+
+export interface ExplicitWeightLabelInput {
+  exerciseId?: string;
+  exerciseName?: string;
+  equipType?: string;
+  equipLabel?: string;
+  unit?: string;
+  isPinMode?: boolean;
+  isBarbell?: boolean;
+  isMachine?: boolean;
+  machineLoadMode?: 'plate_2sides' | 'pin_stack' | string;
+  isUnilateral?: boolean;
+  barWeight?: number | null;
+  perSideWeight?: number | null;
+}
+
+export interface ExplicitWeightLabelResult {
+  label: string;
+  helperText: string;
+  mode: 'pin' | 'barbell_total' | 'dumbbell_per' | 'unilateral_per_side' | 'machine_total' | 'total';
+}
+
+/**
+ * Resolves explicit, equipment-aware weight stepper labels that match existing
+ * tonnage math 100% (without altering stored set weights):
+ * - Barbell -> TOTAL WEIGHT (LBS) + "45 bar + X/side" helper
+ * - Dumbbell -> PER DUMBBELL (LBS)
+ * - Single-arm cable / unilateral -> PER SIDE (LBS)
+ * - Plate-loaded machines -> TOTAL WEIGHT (LBS) + "X/side × 2" helper (matches stored total weight)
+ */
+export function resolveExplicitWeightInputLabel(
+  input: ExplicitWeightLabelInput
+): ExplicitWeightLabelResult {
+  const unitClean = String(input.unit || 'lbs').trim().toUpperCase() === 'KG' ? 'KG' : 'LBS';
+  const unitLower = unitClean.toLowerCase();
+
+  if (input.isPinMode) {
+    return {
+      label: 'PIN / PLATE #',
+      helperText: '',
+      mode: 'pin'
+    };
+  }
+
+  const combined = [
+    input.exerciseId || '',
+    input.exerciseName || '',
+    input.equipType || '',
+    input.equipLabel || ''
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  const isPlateLoadedMachine = Boolean(input.isMachine && input.machineLoadMode !== 'pin_stack');
+  if (isPlateLoadedMachine) {
+    const perSide =
+      typeof input.perSideWeight === 'number' && Number.isFinite(input.perSideWeight) && input.perSideWeight >= 0
+        ? input.perSideWeight
+        : null;
+    return {
+      label: `TOTAL WEIGHT (${unitClean})`,
+      helperText: perSide !== null ? `${perSide} ${unitLower}/side × 2` : 'both sides combined',
+      mode: 'machine_total'
+    };
+  }
+
+  const isBarbellLift =
+    Boolean(input.isBarbell && !input.isMachine) ||
+    (!input.isMachine &&
+      /\b(barbell|barbell_bench|barbell_rack|barbell_floor|hip_thrust|sat_hip_thrust|mon_bench|mon_ohp|tue_squat|sat_deadlift)\b/i.test(
+        combined
+      ) &&
+      !/\b(dumbbell|dumbbells|\bdb\b)\b/i.test(combined));
+
+  if (isBarbellLift) {
+    const barW =
+      typeof input.barWeight === 'number' && Number.isFinite(input.barWeight) && input.barWeight > 0
+        ? input.barWeight
+        : unitClean === 'KG'
+          ? 20
+          : 45;
+    const perSide =
+      typeof input.perSideWeight === 'number' && Number.isFinite(input.perSideWeight) && input.perSideWeight >= 0
+        ? input.perSideWeight
+        : null;
+    return {
+      label: `TOTAL WEIGHT (${unitClean})`,
+      helperText: perSide !== null ? `${barW} bar + ${perSide}/side` : `${barW} ${unitLower} bar + plates`,
+      mode: 'barbell_total'
+    };
+  }
+
+  const isDumbbellLift =
+    !input.isMachine &&
+    /\b(dumbbell|dumbbells|\bdb\b|incline_db|flat_db_bench|calf_plate_db)\b/i.test(combined);
+  if (isDumbbellLift) {
+    return {
+      label: `PER DUMBBELL (${unitClean})`,
+      helperText: '',
+      mode: 'dumbbell_per'
+    };
+  }
+
+  const isSingleArmCableOrUnilateral =
+    Boolean(input.isUnilateral) ||
+    /\b(single\s*arm|one\s*arm|single[- ]cable|cable_single|cable\s+lateral|mon_lat_raise|unilateral|per\s+side|single\s+leg|dual\s+cable)\b/i.test(
+      combined
+    );
+  if (isSingleArmCableOrUnilateral) {
+    return {
+      label: `PER SIDE (${unitClean})`,
+      helperText: '',
+      mode: 'unilateral_per_side'
+    };
+  }
+
+  return {
+    label: `TOTAL WEIGHT (${unitClean})`,
+    helperText: '',
+    mode: 'total'
   };
 }
 

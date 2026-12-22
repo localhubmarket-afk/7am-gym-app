@@ -5,9 +5,12 @@ import path from 'node:path';
 import {
   inferMachineEquipmentFamily,
   resolveActiveDayDefaultVisibility,
+  resolveExplicitWeightInputLabel,
   resolveMachinePhotoAsset,
   resolvePinnedTimerDefaultVisibility,
+  resolveSingleAccordionCardCollapsed,
   shouldRenderEquipmentReferenceImageCard,
+  toggleSingleAccordionExercise,
   validateMachinePhotoRegistry
 } from './workoutInterfaceUpgrades';
 import {
@@ -16,6 +19,10 @@ import {
   buildResumeWorkoutActionPlan,
   buildResumeWorkoutBannerCopy
 } from './workoutResumeSession';
+import {
+  createAutoSupabaseSyncEngine,
+  isIntentionalSyncAbortError
+} from './workoutSyncEngine';
 import { getCandidateMachinesForExercise } from './dualMediaAndMachineMatching';
 
 const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
@@ -315,5 +322,269 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.match(indexHtml, /data-toggle-ex-options="\$\{ex\.id\}"/);
     assert.match(indexHtml, /id="ex-options-drawer-\$\{ex\.id\}"/);
     assert.match(indexHtml, /class="\$\{isExOptionsOpen \? 'space-y-2\.5 pt-2 border-t border-slate-800' : 'hidden'\}"/);
+  });
+
+  it('Live Mobile Fix 1 & 2: Single-exercise accordion keeps only one card open, wraps action buttons cleanly, and uses sticky scroll offset', () => {
+    const dayExIds = ['mon_bench', 'mon_cs_row', 'mon_ohp', 'mon_lat_pd'];
+
+    // Default initial render: only the first incomplete / active exercise starts expanded
+    assert.equal(
+      resolveSingleAccordionCardCollapsed({
+        dayIdx: 0,
+        exId: 'mon_bench',
+        activeAccordionExId: 'mon_bench',
+        cardCollapsedState: {}
+      }),
+      false
+    );
+    assert.equal(
+      resolveSingleAccordionCardCollapsed({
+        dayIdx: 0,
+        exId: 'mon_cs_row',
+        activeAccordionExId: 'mon_bench',
+        cardCollapsedState: {}
+      }),
+      true
+    );
+    assert.equal(
+      resolveSingleAccordionCardCollapsed({
+        dayIdx: 0,
+        exId: 'mon_ohp',
+        activeAccordionExId: 'mon_bench',
+        cardCollapsedState: {}
+      }),
+      true
+    );
+
+    // Tapping exercise B ("mon_cs_row") expands B and automatically collapses exercise A ("mon_bench")
+    const openedB = toggleSingleAccordionExercise({
+      dayIdx: 0,
+      exId: 'mon_cs_row',
+      dayExerciseIds: dayExIds,
+      currentCollapsed: true,
+      cardCollapsedState: { '0_mon_bench': 'expanded' }
+    });
+    assert.equal(openedB.nextCollapsed, false);
+    assert.equal(openedB.activeFocusedExId, 'mon_cs_row');
+    assert.equal(openedB.nextCardCollapsedState['0_mon_cs_row'], 'expanded');
+    assert.equal(openedB.nextCardCollapsedState['0_mon_bench'], 'collapsed');
+    assert.equal(openedB.nextCardCollapsedState['0_mon_ohp'], 'collapsed');
+    assert.equal(openedB.nextCardCollapsedState['0_mon_lat_pd'], 'collapsed');
+
+    // Tapping exercise C ("mon_ohp") expands C and collapses B
+    const openedC = toggleSingleAccordionExercise({
+      dayIdx: 0,
+      exId: 'mon_ohp',
+      dayExerciseIds: dayExIds,
+      currentCollapsed: true,
+      cardCollapsedState: openedB.nextCardCollapsedState
+    });
+    assert.equal(openedC.nextCardCollapsedState['0_mon_ohp'], 'expanded');
+    assert.equal(openedC.nextCardCollapsedState['0_mon_cs_row'], 'collapsed');
+
+    // Verify index.html wires single-accordion helpers, wrapping action rows, and dynamic sticky scroll offset
+    assert.match(indexHtml, /resolveSingleAccordionCardCollapsed/);
+    assert.match(indexHtml, /toggleSingleAccordionExercise/);
+    assert.match(indexHtml, /--sticky-header-scroll-offset/);
+    assert.match(indexHtml, /scrollCardBelowStickyHeader/);
+    assert.match(indexHtml, /flex flex-wrap items-center gap-1\.5 min-w-0 max-w-full/);
+  });
+
+  it('Live Mobile Fix 3: Explicit weight labels distinguish Barbell, Dumbbell, Single-Arm Cable/Unilateral, and Plate-Loaded Machines, and plate pill is clickable', () => {
+    const barbellLbl = resolveExplicitWeightInputLabel({
+      exerciseId: 'mon_bench',
+      exerciseName: 'Flat Barbell Bench Press',
+      equipType: 'barbell_bench',
+      unit: 'lbs',
+      isBarbell: true,
+      isMachine: false,
+      barWeight: 45,
+      perSideWeight: 20
+    });
+    assert.equal(barbellLbl.label, 'TOTAL WEIGHT (LBS)');
+    assert.equal(barbellLbl.helperText, '45 bar + 20/side');
+    assert.equal(barbellLbl.mode, 'barbell_total');
+
+    const dbLbl = resolveExplicitWeightInputLabel({
+      exerciseId: 'mon_cs_row',
+      exerciseName: 'Chest-Supported Dumbbell Row',
+      equipType: 'incline_db',
+      equipLabel: 'Incline Bench (30° / Notch 2) + Dumbbells',
+      unit: 'lbs'
+    });
+    assert.equal(dbLbl.label, 'PER DUMBBELL (LBS)');
+    assert.equal(dbLbl.mode, 'dumbbell_per');
+
+    const cableLatLbl = resolveExplicitWeightInputLabel({
+      exerciseId: 'mon_lat_raise',
+      exerciseName: 'Cable Lateral Raises',
+      equipType: 'cable_single_low',
+      equipLabel: 'Single Cable Pulley (Set to Bottom)',
+      unit: 'lbs',
+      isUnilateral: true
+    });
+    assert.equal(cableLatLbl.label, 'PER SIDE (LBS)');
+    assert.equal(cableLatLbl.mode, 'unilateral_per_side');
+
+    const plateMachineLbl = resolveExplicitWeightInputLabel({
+      exerciseId: 'mon_bench__machine',
+      exerciseName: 'Plate-Loaded Chest Press Machine',
+      unit: 'lbs',
+      isBarbell: true,
+      isMachine: true,
+      machineLoadMode: 'plate_2sides',
+      perSideWeight: 45
+    });
+    assert.equal(plateMachineLbl.label, 'TOTAL WEIGHT (LBS)');
+    assert.equal(plateMachineLbl.helperText, '45 lbs/side × 2');
+    assert.equal(plateMachineLbl.mode, 'machine_total');
+
+    const pinLbl = resolveExplicitWeightInputLabel({
+      exerciseId: 'mon_lat_pd',
+      exerciseName: 'Lat Pulldown Machine',
+      unit: 'lbs',
+      isPinMode: true
+    });
+    assert.equal(pinLbl.label, 'PIN / PLATE #');
+
+    // Verify clickable 1-line barbell plate summary pill in index.html
+    assert.match(indexHtml, /data-toggle-plate-calc="\$\{ex\.id\}"/);
+    assert.match(indexHtml, /toggle-plate-calc-btn/);
+  });
+
+  it('Live Mobile Fix 4: Cable Lateral Raises / Single Cable Pulley and generic cable moves never resolve to Seated Lat Pulldown photo', () => {
+    const nonPulldownCableCases = [
+      {
+        id: 'mon_lat_raise',
+        name: 'Cable Lateral Raises',
+        equipType: 'cable_single_low',
+        equipLabel: 'Single Cable Pulley (Set to Bottom)'
+      },
+      {
+        id: 'mon_cable_fly',
+        name: 'High-to-Low Cable Fly',
+        equipType: 'cable_dual_high',
+        equipLabel: 'Dual Cable Tower (Set to Top Pulleys)'
+      },
+      {
+        id: 'mon_face_pull',
+        name: 'Cable Face Pull',
+        equipType: 'cable_rope_high',
+        equipLabel: 'High Cable Pulley + Double Rope'
+      },
+      {
+        id: 'thu_pushdown',
+        name: 'Triceps Rope Pushdown',
+        equipType: 'cable_rope_high',
+        equipLabel: 'High Cable Pulley + Double Rope'
+      },
+      {
+        id: 'cable_ab_crunch',
+        name: 'Cable Crunch',
+        equipType: 'cable_rope_high',
+        equipLabel: 'High Cable Pulley + Rope'
+      },
+      {
+        id: 'fri_lat_row',
+        name: 'Seated Cable Row',
+        equipType: 'seated_row',
+        equipLabel: 'Seated Cable Row Machine (Close/Neutral Handle)'
+      }
+    ];
+
+    for (const ex of nonPulldownCableCases) {
+      const asset = resolveMachinePhotoAsset({
+        exerciseId: ex.id,
+        exerciseName: ex.name,
+        equipType: ex.equipType,
+        equipLabel: ex.equipLabel
+      });
+      assert.notEqual(
+        asset.photoUrl,
+        '/assets/machines/cable-lat-pulldown.jpg',
+        `${ex.name} must NEVER display the Lat Pulldown machine photo`
+      );
+      assert.equal(asset.photoUrl, null);
+      assert.equal(asset.hasExactPhotoMatch, false);
+      assert.equal(
+        shouldRenderEquipmentReferenceImageCard({ resolvedPhoto: asset, hasValidExerciseVideo: true }),
+        false
+      );
+    }
+
+    // Exact Lat Pulldown still resolves to verified Lat Pulldown photo
+    const exactLatPd = resolveMachinePhotoAsset({
+      exerciseId: 'mon_lat_pd',
+      exerciseName: 'Lat Pulldown Machine',
+      equipType: 'lat_pulldown'
+    });
+    assert.equal(exactLatPd.photoUrl, '/assets/machines/cable-lat-pulldown.jpg');
+    assert.equal(exactLatPd.hasExactPhotoMatch, true);
+  });
+
+  it('Live Mobile Fix 5: Intentional AbortError cancels silently without triggering Sync Error, while real network/HTTP errors still report error', async () => {
+    // 1. Unit checks on isIntentionalSyncAbortError
+    const domAbort = new Error('signal is aborted without reason');
+    domAbort.name = 'AbortError';
+    assert.equal(isIntentionalSyncAbortError(domAbort), true);
+    assert.equal(isIntentionalSyncAbortError(new Error('signal is aborted without reason')), true);
+    assert.equal(isIntentionalSyncAbortError(new Error('anything'), { aborted: true }), true);
+
+    const timeoutErr = new Error('Cloud sync timed out after 4.5s');
+    timeoutErr.name = 'StartupTimeoutError';
+    assert.equal(isIntentionalSyncAbortError(timeoutErr), false);
+    assert.equal(isIntentionalSyncAbortError(new TypeError('Failed to fetch')), false);
+
+    // 2. AutoSupabaseSyncEngine ignores intentional AbortError without firing phase: 'error'
+    const abortStatuses: string[] = [];
+    const abortEngine = createAutoSupabaseSyncEngine({
+      getState: () => ({ workoutLogs: { w1_0_mon_bench_1: { done: true } } }),
+      getEndpoint: () => '/api/state',
+      fetchImpl: (async () => {
+        const err = new Error('signal is aborted without reason');
+        err.name = 'AbortError';
+        throw err;
+      }) as any,
+      onStatusChange: (s) => abortStatuses.push(s.phase)
+    });
+    const abortRes = await abortEngine.autoSyncWorkoutToSupabase('set_logged');
+    assert.equal(abortRes.aborted, true);
+    assert.equal(abortRes.synced, false);
+    assert.equal(abortStatuses.includes('error'), false, 'Intentional AbortError must never emit error status');
+
+    // 3. Genuine network error STILL triggers phase: 'error'
+    const netStatuses: string[] = [];
+    const netEngine = createAutoSupabaseSyncEngine({
+      getState: () => ({ workoutLogs: { w1_0_mon_bench_1: { done: true } } }),
+      getEndpoint: () => '/api/state',
+      fetchImpl: (async () => {
+        throw new TypeError('Failed to fetch');
+      }) as any,
+      onStatusChange: (s) => netStatuses.push(s.phase)
+    });
+    const netRes = await netEngine.autoSyncWorkoutToSupabase('set_logged');
+    assert.equal(netRes.synced, false);
+    assert.equal(netStatuses.includes('error'), true, 'Real network failure must emit error status');
+
+    // 4. Genuine HTTP 500 error STILL triggers phase: 'error'
+    const httpStatuses: string[] = [];
+    const httpEngine = createAutoSupabaseSyncEngine({
+      getState: () => ({ workoutLogs: { w1_0_mon_bench_1: { done: true } } }),
+      getEndpoint: () => '/api/state',
+      fetchImpl: (async () => ({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'Internal Server Error' })
+      })) as any,
+      onStatusChange: (s) => httpStatuses.push(s.phase)
+    });
+    const httpRes = await httpEngine.autoSyncWorkoutToSupabase('set_logged');
+    assert.equal(httpRes.synced, false);
+    assert.equal(httpStatuses.includes('error'), true, 'HTTP 500 must emit error status');
+
+    // 5. Verify index.html pushStateToCloud & pullStateFromCloud use isIntentionalSyncAbortErrorInline
+    assert.match(indexHtml, /function isIntentionalSyncAbortErrorInline/);
+    assert.match(indexHtml, /if \(isIntentionalSyncAbortErrorInline\(err, pushAbortCtrl \? pushAbortCtrl\.signal : null\)\)/);
+    assert.match(indexHtml, /if \(isIntentionalSyncAbortErrorInline\(err, null\)\)/);
   });
 });

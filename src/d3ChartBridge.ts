@@ -60,6 +60,7 @@ import {
   fetchLatestCloudStateAsSingleSourceOfTruth,
   getStateLastUpdatedIso,
   inferOnboardingCompletedFromCloudState,
+  isIntentionalSyncAbortError,
   parseTimestampMs,
   readScopedGymStateFromStorage,
   resetInMemoryStateForAccountTransition,
@@ -479,11 +480,14 @@ import {
   inferMachineEquipmentFamily,
   isExerciseResolvedDone,
   resolveActiveDayDefaultVisibility,
+  resolveExplicitWeightInputLabel,
   resolveMachinePhotoAsset,
   resolveMostRecentSuccessfulWeight,
   resolveNextExercisePreviewName,
   resolvePinnedTimerDefaultVisibility,
+  resolveSingleAccordionCardCollapsed,
   shouldRenderEquipmentReferenceImageCard,
+  toggleSingleAccordionExercise,
   validateMachinePhotoRegistry
 } from './utils/workoutInterfaceUpgrades';
 import {
@@ -2047,7 +2051,11 @@ declare global {
     resolveMachinePhotoAsset?: typeof resolveMachinePhotoAsset;
     resolvePinnedTimerDefaultVisibility?: typeof resolvePinnedTimerDefaultVisibility;
     resolveActiveDayDefaultVisibility?: typeof resolveActiveDayDefaultVisibility;
+    resolveExplicitWeightInputLabel?: typeof resolveExplicitWeightInputLabel;
+    resolveSingleAccordionCardCollapsed?: typeof resolveSingleAccordionCardCollapsed;
+    toggleSingleAccordionExercise?: typeof toggleSingleAccordionExercise;
     shouldRenderEquipmentReferenceImageCard?: typeof shouldRenderEquipmentReferenceImageCard;
+    isIntentionalSyncAbortError?: typeof isIntentionalSyncAbortError;
     resolveMostRecentSuccessfulWeight?: typeof resolveMostRecentSuccessfulWeight;
     resolveNextExercisePreviewName?: typeof resolveNextExercisePreviewName;
     validateMachinePhotoRegistry?: typeof validateMachinePhotoRegistry;
@@ -2658,7 +2666,11 @@ if (typeof window !== 'undefined') {
   window.resolveMachinePhotoAsset = resolveMachinePhotoAsset;
   window.resolvePinnedTimerDefaultVisibility = resolvePinnedTimerDefaultVisibility;
   window.resolveActiveDayDefaultVisibility = resolveActiveDayDefaultVisibility;
+  window.resolveExplicitWeightInputLabel = resolveExplicitWeightInputLabel;
+  window.resolveSingleAccordionCardCollapsed = resolveSingleAccordionCardCollapsed;
+  window.toggleSingleAccordionExercise = toggleSingleAccordionExercise;
   window.shouldRenderEquipmentReferenceImageCard = shouldRenderEquipmentReferenceImageCard;
+  window.isIntentionalSyncAbortError = isIntentionalSyncAbortError;
   window.resolveMostRecentSuccessfulWeight = resolveMostRecentSuccessfulWeight;
   window.resolveNextExercisePreviewName = resolveNextExercisePreviewName;
   window.validateMachinePhotoRegistry = validateMachinePhotoRegistry;

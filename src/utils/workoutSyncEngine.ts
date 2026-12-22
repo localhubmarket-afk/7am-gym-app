@@ -536,9 +536,45 @@ export interface AutoSyncResult {
   synced: boolean;
   blockedByUndoGuard: boolean;
   blockedByEmptyStateGuard: boolean;
+  aborted?: boolean;
   reason: AutoSyncTriggerReason;
   endpoint: string;
   lastUpdated: string | null;
+}
+
+/**
+ * Detects intentional fetch cancellations (AbortController abort from a newer
+ * debounced sync or page visibility/navigation lifecycle) so they are silently
+ * ignored rather than showing a false red "Sync Error: signal is aborted without reason" banner.
+ * Genuine timeouts (`StartupTimeoutError`) and real network/HTTP failures return false.
+ */
+export function isIntentionalSyncAbortError(
+  err: unknown,
+  signal?: { aborted?: boolean } | null
+): boolean {
+  const errName =
+    err && typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name || '') : '';
+  if (errName === 'StartupTimeoutError') {
+    return false;
+  }
+  if (signal && signal.aborted === true) {
+    return true;
+  }
+  if (errName === 'AbortError') {
+    return true;
+  }
+  const errCode =
+    err && typeof err === 'object' && 'code' in err ? Number((err as { code?: unknown }).code) : 0;
+  if (errCode === 20) {
+    return true;
+  }
+  const errMsg =
+    err && typeof err === 'object' && 'message' in err
+      ? String((err as { message?: unknown }).message || '')
+      : String(err || '');
+  return /signal is aborted|aborted without reason|the operation was aborted|user aborted a request|fetch is aborted|\bAbortError\b/i.test(
+    errMsg
+  );
 }
 
 export interface AutoSyncEngineOptions {
@@ -825,6 +861,7 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
   let lastKnownCloudLoggedSets = 0;
   let pendingBgHandle: any = null;
   let pendingBgReason: AutoSyncTriggerReason | null = null;
+  let activePushController: AbortController | null = null;
 
   async function executePushNow(reason: AutoSyncTriggerReason): Promise<AutoSyncResult> {
     const rawEndpoint = String(options.getEndpoint() || '').trim();
@@ -903,8 +940,20 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
       : currentState;
     const payload = serializeStateForPersistence(stateToPersist);
 
+    // Cancel any stale in-flight push superseded by this newer sync
+    if (activePushController) {
+      try {
+        activePushController.abort();
+      } catch {
+        // Ignore abort cleanup error
+      }
+      activePushController = null;
+    }
+    const pushController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    activePushController = pushController;
+
     try {
-      const resp = await fetchFn(endpoint, {
+      const fetchInit: RequestInit = {
         method: isFirebase ? 'PUT' : 'POST',
         cache: 'no-store',
         keepalive: payload.length < 60000,
@@ -912,7 +961,29 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
           'Content-Type': isSupabaseApi ? 'application/json' : 'text/plain;charset=utf-8'
         },
         body: payload
-      });
+      };
+      if (pushController) {
+        fetchInit.signal = pushController.signal;
+      }
+      const resp = await fetchFn(endpoint, fetchInit);
+      if (activePushController === pushController) {
+        activePushController = null;
+      }
+      if (!resp.ok) {
+        options.onStatusChange?.({
+          phase: 'error',
+          message: `Sync Error (HTTP ${resp.status})`,
+          reason
+        });
+        return {
+          synced: false,
+          blockedByUndoGuard: false,
+          blockedByEmptyStateGuard: false,
+          reason,
+          endpoint,
+          lastUpdated: getStateLastUpdatedIso(currentState)
+        };
+      }
       const json = await resp.json().catch(() => ({}));
       if (json && json.configured === false) {
         options.onStatusChange?.({
@@ -957,7 +1028,21 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
         endpoint,
         lastUpdated: serverTs
       };
-    } catch {
+    } catch (err) {
+      if (activePushController === pushController) {
+        activePushController = null;
+      }
+      if (isIntentionalSyncAbortError(err, pushController ? pushController.signal : null)) {
+        return {
+          synced: false,
+          blockedByUndoGuard: false,
+          blockedByEmptyStateGuard: false,
+          aborted: true,
+          reason,
+          endpoint,
+          lastUpdated: getStateLastUpdatedIso(currentState)
+        };
+      }
       options.onStatusChange?.({
         phase: 'error',
         message: 'Local Saved (Offline)',
