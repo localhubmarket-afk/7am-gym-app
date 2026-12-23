@@ -382,12 +382,34 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.equal(openedC.nextCardCollapsedState['0_mon_ohp'], 'expanded');
     assert.equal(openedC.nextCardCollapsedState['0_mon_cs_row'], 'collapsed');
 
-    // Verify index.html wires single-accordion helpers, wrapping action rows, and dynamic sticky scroll offset
+    // 5. Verify index.html wires single-accordion helpers, stacked 3-row mobile card headers, and dynamic sticky scroll offset
     assert.match(indexHtml, /resolveSingleAccordionCardCollapsed/);
     assert.match(indexHtml, /toggleSingleAccordionExercise/);
     assert.match(indexHtml, /--sticky-header-scroll-offset/);
     assert.match(indexHtml, /scrollCardBelowStickyHeader/);
-    assert.match(indexHtml, /flex flex-wrap items-center gap-1\.5 min-w-0 max-w-full/);
+    assert.match(indexHtml, /ex-card-header-stack flex flex-col gap-3 w-full min-w-0/);
+    assert.match(indexHtml, /data-ex-header-row="badges"/);
+    assert.match(indexHtml, /data-ex-header-row="identity"/);
+    assert.match(indexHtml, /data-ex-header-row="actions"/);
+
+    // Ensure Row 2 (identity: icon + title/metadata) contains ZERO action buttons and uses standard word wrapping
+    const identityStart = indexHtml.indexOf('data-ex-header-row="identity"');
+    const actionsStart = indexHtml.indexOf('data-ex-header-row="actions"');
+    assert.ok(identityStart > 0 && actionsStart > identityStart);
+    const identityRowHtml = indexHtml.slice(identityStart, actionsStart);
+    assert.equal(identityRowHtml.includes('toggle-img-btn'), false, 'Action buttons must never share Row 2 with title/metadata');
+    assert.equal(identityRowHtml.includes('open-media-demo-btn'), false, 'Action buttons must never share Row 2 with title/metadata');
+    assert.equal(identityRowHtml.includes('toggle-ex-options-btn'), false, 'Action buttons must never share Row 2 with title/metadata');
+    assert.equal(identityRowHtml.includes('break-all'), false, 'Never use break-all on title/metadata');
+    assert.match(identityRowHtml, /whitespace-normal break-normal/);
+
+    // Verify AGENTS.md includes permanent Mobile Layout Guardrails (360px-390px)
+    const agentsMd = fs.readFileSync(path.resolve(process.cwd(), 'AGENTS.md'), 'utf8');
+    assert.match(agentsMd, /Mobile Layout Guardrails \(360px/);
+    assert.match(agentsMd, /Never place multi-button action bars in the same horizontal flex row/);
+    assert.match(agentsMd, /break-all/);
+    assert.match(agentsMd, /flex-col/);
+    assert.match(agentsMd, /360px/);
   });
 
   it('Live Mobile Fix 3: Explicit weight labels distinguish Barbell, Dumbbell, Single-Arm Cable/Unilateral, and Plate-Loaded Machines, and plate pill is clickable', () => {

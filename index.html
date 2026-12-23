@@ -22806,132 +22806,129 @@
               </div>
             ` : ''}
 
-            <!-- Clean Exercise Header with Always-Visible Movement-Family Emblem, Unboxed Kicker & Action Controls -->
-            <div class="flex items-start justify-between gap-2">
-              <div class="flex items-start gap-2.5 flex-1 min-w-0">
+            <!-- Clean Exercise Header: 3 Distinct Full-Width Stacked Rows (Badges -> Icon + Title/Metadata -> Action Buttons) -->
+            <div class="ex-card-header-stack flex flex-col gap-3 w-full min-w-0" data-ex-card-header="${ex.id}">
+              <!-- Row 1: Number Badge, Set/Rep Pill, and Status Badges -->
+              <div class="flex flex-wrap items-center gap-2 w-full min-w-0" data-ex-header-row="badges">
+                <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" aria-expanded="${isCollapsedDone ? 'false' : 'true'}" aria-label="Toggle ${String(displayExName || ex.name).replace(/"/g, '&quot;')} sets (#${exOrder + 1} of ${totalExercisesToday})" class="expand-done-btn exercise-progress-badge min-h-[44px] min-w-[44px] inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 text-xs font-bold font-mono rounded-lg transition-colors ${
+                  isExInProgress
+                    ? 'bg-amber-400 text-slate-950'
+                    : (isActiveCard ? 'bg-sky-400 text-slate-950' : (effectiveExComplete ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300 hover:text-sky-300'))
+                }">#${exOrder + 1}/${totalExercisesToday}</button>
+                ${isCardioEx ? `<span class="text-[0.625rem] font-extrabold bg-cyan-500/20 text-cyan-200 border border-cyan-400/45 px-2 py-0.5 rounded-md whitespace-nowrap">CARDIO</span>` : ''}
+                ${ex.isSwappedMachine ? `<span class="text-[0.625rem] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 px-2 py-0.5 rounded-md whitespace-nowrap">Machine</span>` : ''}
+                ${!isCardioEx ? `<span class="text-[0.6875rem] font-semibold text-slate-300 bg-slate-800/90 px-2 py-0.5 rounded-md whitespace-nowrap">${isTimedHold ? `${ex.sets} Sets × ${targetHoldSec}s / side` : `${ex.sets} Sets × ${ex.reps}`}</span>` : ''}
+                ${isHighlightedActive ? `<span class="text-[0.625rem] font-extrabold px-2 py-0.5 rounded-md bg-cyan-400/20 text-cyan-200 border border-cyan-400/60 whitespace-nowrap">Active</span>` : ''}
+                ${isExInProgress ? `<span data-ex-inprogress-badge="${ex.id}" class="text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full whitespace-nowrap" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">IN PROGRESS • ${exDoneSets}/${ex.sets}</span>` : ''}
+                ${effectiveExComplete ? `<span class="text-[0.625rem] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full whitespace-nowrap">✓ Done</span>` : ''}
+              </div>
+
+              <!-- Row 2: Movement Icon Beside Full-Width Title & Metadata (Zero Action Buttons Sharing This Row) -->
+              <div class="flex items-start gap-2.5 w-full min-w-0" data-ex-header-row="identity">
                 <div id="hdr-img-${panelKey}" class="${isImgOpen ? 'flex' : 'hidden'} w-11 h-11 rounded-xl bg-slate-950 border border-slate-800 items-center justify-center shrink-0 shadow-inner" style="display: ${isImgOpen ? 'flex' : 'none'};" title="${meta.equipLabel}">
                   ${getEquipmentSvg(meta.equipType)}
                 </div>
-                <div class="flex-1 min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" aria-expanded="${isCollapsedDone ? 'false' : 'true'}" aria-label="Toggle ${String(displayExName || ex.name).replace(/"/g, '&quot;')} sets (#${exOrder + 1} of ${totalExercisesToday})" class="expand-done-btn exercise-progress-badge min-h-[44px] min-w-[44px] inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 text-xs font-bold font-mono rounded-lg transition-colors ${
-                      isExInProgress
-                        ? 'bg-amber-400 text-slate-950'
-                        : (isActiveCard ? 'bg-sky-400 text-slate-950' : (effectiveExComplete ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300 hover:text-sky-300'))
-                    }">#${exOrder + 1}/${totalExercisesToday}</button>
-                    ${isCardioEx ? `<span class="text-[0.625rem] font-extrabold bg-cyan-500/20 text-cyan-200 border border-cyan-400/45 px-2 py-0.5 rounded-md whitespace-nowrap">CARDIO</span>` : ''}
-                    ${ex.isSwappedMachine ? `<span class="text-[0.625rem] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 px-2 py-0.5 rounded-md whitespace-nowrap">Machine</span>` : ''}
-                    ${!isCardioEx ? `<span class="text-[0.6875rem] font-semibold text-slate-300 bg-slate-800/90 px-2 py-0.5 rounded-md whitespace-nowrap">${isTimedHold ? `${ex.sets} Sets × ${targetHoldSec}s / side` : `${ex.sets} Sets × ${ex.reps}`}</span>` : ''}
-                    ${isHighlightedActive ? `<span class="text-[0.625rem] font-extrabold px-2 py-0.5 rounded-md bg-cyan-400/20 text-cyan-200 border border-cyan-400/60 whitespace-nowrap">Active</span>` : ''}
-                    ${isExInProgress ? `<span data-ex-inprogress-badge="${ex.id}" class="text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full whitespace-nowrap" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">IN PROGRESS • ${exDoneSets}/${ex.sets}</span>` : ''}
-                    ${effectiveExComplete ? `<span class="text-[0.625rem] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full whitespace-nowrap">✓ Done</span>` : ''}
-                  </div>
-
-                  <!-- Exercise Title Row with Always-Visible Movement-Family Emblem, Unboxed Kicker & Wrapping Action Controls -->
-                  <div class="flex flex-wrap items-start justify-between gap-2 mt-2 min-w-0 max-w-full">
-                    <div class="flex items-start gap-2.5 flex-1 min-w-0 max-w-full">
-                      <div
-                        class="ex-family-icon-box mt-0.5 shrink-0"
-                        data-testid="ex-family-icon-${ex.id}"
-                        aria-hidden="true"
-                        title="${visualProfile ? visualProfile.ariaTypeSummary : meta.equipLabel}"
-                      >
-                        ${familyIconSvg}
-                      </div>
-                      <div class="flex-1 min-w-0">
-                        ${visualProfile ? `<div class="ex-family-kicker" data-testid="ex-family-kicker-${ex.id}">${visualProfile.unboxedKickerText}</div>` : ''}
-                        <h3 class="m-0">
-                          <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" aria-expanded="${isCollapsedDone ? 'false' : 'true'}" class="expand-done-btn w-full min-h-[44px] text-left bg-transparent border-0 p-0 cursor-pointer flex items-center ${
-                            isActiveCard || isExInProgress
-                              ? 'text-base sm:text-lg font-extrabold text-[#f8fafc] leading-snug tracking-tight break-words'
-                              : 'text-base font-bold text-[#f8fafc] hover:text-white leading-snug break-words'
-                          } transition-colors">${displayExName}</button>
-                        </h3>
-                      </div>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-                      <button
-                        type="button"
-                        data-toggle-img="${ex.id}"
-                        data-day-idx="${dayIdx}"
-                        data-panel-key="${panelKey}"
-                        aria-expanded="${isImgOpen ? 'true' : 'false'}"
-                        class="toggle-img-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-extrabold whitespace-nowrap transition ${
-                          isImgOpen
-                            ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                            : 'bg-[#0f172a] hover:bg-slate-800 border-slate-600 text-slate-100'
-                        }"
-                        title="${isBandEx ? 'Open resistance bands photo and setup cues' : 'Open verified equipment photo and setup cues'}"
-                      >
-                        ${isBandEx ? '📷 Band Photo' : '📷 Machine Photo'}
-                      </button>
-                      <button
-                        type="button"
-                        data-open-media-demo="${ex.id}"
-                        data-day-idx="${dayIdx}"
-                        data-panel-key="${panelKey}"
-                        data-ex-video-btn="${ex.id}"
-                        data-canonical-ex-id="${canonicalExId}"
-                        aria-expanded="${isImgOpen ? 'true' : 'false'}"
-                        class="open-media-demo-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/50 text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center"
-                        title="${hasCustomTutorialForEx ? 'Open your custom linked tutorial for ' + ex.name : 'Open calm looping demo or link custom tutorial for ' + ex.name}"
-                      >
-                        ${hasCustomTutorialForEx ? '▶ Custom Video' : '▶ Demo Loop'}
-                      </button>
-                      <button
-                        type="button"
-                        data-toggle-ex-options="${ex.id}"
-                        data-testid="ex-options-toggle-${ex.id}"
-                        aria-expanded="${isExOptionsOpen ? 'true' : 'false'}"
-                        aria-controls="ex-options-drawer-${ex.id}"
-                        aria-label="Toggle options for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
-                        class="toggle-ex-options-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-600 text-slate-100 text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center"
-                      >
-                        ${isExOptionsOpen ? 'Options ▴' : 'Options ▾'}
-                      </button>
-                    </div>
-                  </div>
-
-                  ${exCompletionVolumeSummary ? `
-                  <!-- Action 2: Per-Exercise Completion Positive Summary Banner -->
-                  <div class="exercise-completion-volume-banner mt-2" data-exercise-completion-summary="${ex.id}" role="status" aria-live="polite">
-                    <span>✓ ${exCompletionVolumeSummary.summaryText}</span>
-                  </div>
-                  ` : ''}
-
-                  <!-- UPGRADE 4: Prominent Amber Reminder Badge on Header (Visible Even When Collapsed, with 1-Tap × Delete Button!) -->
-                  <div data-ex-header-note-wrap="${ex.id}" class="${hasAnyNote ? 'mt-1.5' : 'hidden'}">
-                    <span data-ex-header-note-badge="${ex.id}" class="inline-flex flex-wrap items-center gap-2 text-xs font-extrabold text-amber-200 bg-amber-500/20 border border-amber-400/50 px-2.5 py-1 rounded-lg shadow-sm">
-                      <span> Note: ${hasNoteText ? safeNoteValueAttr : 'Machine photo saved'}</span>
-                      ${hasNotePhoto ? '<span class="text-[0.625rem] bg-amber-400/25 text-amber-100 px-1.5 py-0.5 rounded"> Photo</span>' : ''}
-                      <button type="button" data-delete-note-pill="${ex.id}" aria-label="Delete saved note for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}" class="delete-ex-note-pill-btn ml-1 min-h-[44px] min-w-[44px] px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 font-black text-xs leading-none inline-flex items-center justify-center transition" title="Delete note">×</button>
-                    </span>
-                  </div>
-
-                  <div class="${isImgOpen || (isBarbellEx && activeCalcBarMath && !(effectiveExComplete && isCollapsedDone)) ? 'flex flex-wrap items-center gap-1.5 mt-1.5 min-w-0 max-w-full' : 'hidden'}">
-                    <div id="hdr-setup-${panelKey}" class="${isImgOpen ? 'inline-flex' : 'hidden'} items-center gap-1 text-[0.6875rem] font-semibold text-sky-300 bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 rounded-lg max-w-full" style="display: ${isImgOpen ? 'inline-flex' : 'none'};">
-                      <span class="text-white font-bold truncate">${ex.isSwappedMachine ? (activeCalcBarMath && activeCalcBarMath.loadMode === 'pin_stack' ? 'Pin / Cable Stack Machine' : 'Plate-Loaded Machine') : meta.equipLabel}</span>
-                    </div>
-                    ${isBarbellEx && activeCalcBarMath && !(effectiveExComplete && isCollapsedDone) ? `
-                    <button
-                      type="button"
-                      data-plate-badge="${ex.id}"
-                      data-toggle-plate-calc="${ex.id}"
-                      aria-expanded="${isPlateCalcOpen ? 'true' : 'false'}"
-                      aria-label="Toggle plate calculator for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
-                      class="toggle-plate-calc-btn min-h-[44px] min-w-[44px] inline-flex flex-wrap items-center gap-1 text-left text-xs font-semibold text-slate-200 bg-slate-950 hover:bg-slate-900 border border-amber-400/45 px-2.5 py-1.5 rounded-xl transition max-w-full"
-                      title="Tap to open or close the full Plate Calculator"
-                    >
-                      <span data-plate-badge-text="${ex.id}" class="break-words">Set ${calcTargetSet}: ${activeCalcBarMath.isMachine
-                        ? (activeCalcBarMath.loadMode === 'pin_stack'
-                            ? `Machine Pin Weight: <strong class="text-white">${activeCalcBarMath.total} ${exUnit}</strong>`
-                            : `Machine Plates: ${activeCalcBarMath.perSide} ${exUnit}/side = <strong class="text-white">${activeCalcBarMath.total} ${exUnit} total</strong>`)
-                        : `${activeCalcBarMath.bar} ${exUnit} Bar + ${activeCalcBarMath.perSide}/side = <strong class="text-white">${activeCalcBarMath.total} ${exUnit}</strong>`}</span>
-                      <span aria-hidden="true" class="text-amber-300 font-extrabold shrink-0">${isPlateCalcOpen ? '▴' : '▾'}</span>
-                    </button>
-                    ` : ''}
-                  </div>
+                <div
+                  class="ex-family-icon-box mt-0.5 shrink-0"
+                  data-testid="ex-family-icon-${ex.id}"
+                  aria-hidden="true"
+                  title="${visualProfile ? visualProfile.ariaTypeSummary : meta.equipLabel}"
+                >
+                  ${familyIconSvg}
                 </div>
+                <div class="flex-1 min-w-0 whitespace-normal break-normal">
+                  ${visualProfile ? `<div class="ex-family-kicker whitespace-normal break-normal" data-testid="ex-family-kicker-${ex.id}">${visualProfile.unboxedKickerText}</div>` : ''}
+                  <h3 class="m-0">
+                    <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" aria-expanded="${isCollapsedDone ? 'false' : 'true'}" class="expand-done-btn w-full min-h-[44px] text-left bg-transparent border-0 p-0 cursor-pointer flex items-center whitespace-normal break-normal ${
+                      isActiveCard || isExInProgress
+                        ? 'text-base sm:text-lg font-extrabold text-[#f8fafc] leading-snug tracking-tight'
+                        : 'text-base font-bold text-[#f8fafc] hover:text-white leading-snug'
+                    } transition-colors">${displayExName}</button>
+                  </h3>
+                </div>
+              </div>
+
+              <!-- Row 3: Full-Width Action Buttons Row Underneath Title/Metadata -->
+              <div class="w-full flex flex-wrap items-center gap-2 min-w-0" data-ex-header-row="actions">
+                <button
+                  type="button"
+                  data-toggle-img="${ex.id}"
+                  data-day-idx="${dayIdx}"
+                  data-panel-key="${panelKey}"
+                  aria-expanded="${isImgOpen ? 'true' : 'false'}"
+                  class="toggle-img-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-extrabold whitespace-nowrap transition ${
+                    isImgOpen
+                      ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                      : 'bg-[#0f172a] hover:bg-slate-800 border-slate-600 text-slate-100'
+                  }"
+                  title="${isBandEx ? 'Open resistance bands photo and setup cues' : 'Open verified equipment photo and setup cues'}"
+                >
+                  ${isBandEx ? '📷 Band Photo' : '📷 Machine Photo'}
+                </button>
+                <button
+                  type="button"
+                  data-open-media-demo="${ex.id}"
+                  data-day-idx="${dayIdx}"
+                  data-panel-key="${panelKey}"
+                  data-ex-video-btn="${ex.id}"
+                  data-canonical-ex-id="${canonicalExId}"
+                  aria-expanded="${isImgOpen ? 'true' : 'false'}"
+                  class="open-media-demo-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/50 text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center"
+                  title="${hasCustomTutorialForEx ? 'Open your custom linked tutorial for ' + ex.name : 'Open calm looping demo or link custom tutorial for ' + ex.name}"
+                >
+                  ${hasCustomTutorialForEx ? '▶ Custom Video' : '▶ Demo Loop'}
+                </button>
+                <button
+                  type="button"
+                  data-toggle-ex-options="${ex.id}"
+                  data-testid="ex-options-toggle-${ex.id}"
+                  aria-expanded="${isExOptionsOpen ? 'true' : 'false'}"
+                  aria-controls="ex-options-drawer-${ex.id}"
+                  aria-label="Toggle options for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
+                  class="toggle-ex-options-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-600 text-slate-100 text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center"
+                >
+                  ${isExOptionsOpen ? 'Options ▴' : 'Options ▾'}
+                </button>
+              </div>
+
+              ${exCompletionVolumeSummary ? `
+              <!-- Action 2: Per-Exercise Completion Positive Summary Banner -->
+              <div class="exercise-completion-volume-banner" data-exercise-completion-summary="${ex.id}" role="status" aria-live="polite">
+                <span>✓ ${exCompletionVolumeSummary.summaryText}</span>
+              </div>
+              ` : ''}
+
+              <!-- UPGRADE 4: Prominent Amber Reminder Badge on Header (Visible Even When Collapsed, with 1-Tap × Delete Button!) -->
+              <div data-ex-header-note-wrap="${ex.id}" class="${hasAnyNote ? '' : 'hidden'}">
+                <span data-ex-header-note-badge="${ex.id}" class="inline-flex flex-wrap items-center gap-2 text-xs font-extrabold text-amber-200 bg-amber-500/20 border border-amber-400/50 px-2.5 py-1 rounded-lg shadow-sm">
+                  <span> Note: ${hasNoteText ? safeNoteValueAttr : 'Machine photo saved'}</span>
+                  ${hasNotePhoto ? '<span class="text-[0.625rem] bg-amber-400/25 text-amber-100 px-1.5 py-0.5 rounded"> Photo</span>' : ''}
+                  <button type="button" data-delete-note-pill="${ex.id}" aria-label="Delete saved note for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}" class="delete-ex-note-pill-btn ml-1 min-h-[44px] min-w-[44px] px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 font-black text-xs leading-none inline-flex items-center justify-center transition" title="Delete note">×</button>
+                </span>
+              </div>
+
+              <div class="${isImgOpen || (isBarbellEx && activeCalcBarMath && !(effectiveExComplete && isCollapsedDone)) ? 'flex flex-wrap items-center gap-1.5 min-w-0 max-w-full' : 'hidden'}">
+                <div id="hdr-setup-${panelKey}" class="${isImgOpen ? 'inline-flex' : 'hidden'} items-center gap-1 text-[0.6875rem] font-semibold text-sky-300 bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 rounded-lg max-w-full" style="display: ${isImgOpen ? 'inline-flex' : 'none'};">
+                  <span class="text-white font-bold truncate">${ex.isSwappedMachine ? (activeCalcBarMath && activeCalcBarMath.loadMode === 'pin_stack' ? 'Pin / Cable Stack Machine' : 'Plate-Loaded Machine') : meta.equipLabel}</span>
+                </div>
+                ${isBarbellEx && activeCalcBarMath && !(effectiveExComplete && isCollapsedDone) ? `
+                <button
+                  type="button"
+                  data-plate-badge="${ex.id}"
+                  data-toggle-plate-calc="${ex.id}"
+                  aria-expanded="${isPlateCalcOpen ? 'true' : 'false'}"
+                  aria-label="Toggle plate calculator for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
+                  class="toggle-plate-calc-btn min-h-[44px] min-w-[44px] inline-flex flex-wrap items-center gap-1 text-left text-xs font-semibold text-slate-200 bg-slate-950 hover:bg-slate-900 border border-amber-400/45 px-2.5 py-1.5 rounded-xl transition max-w-full"
+                  title="Tap to open or close the full Plate Calculator"
+                >
+                  <span data-plate-badge-text="${ex.id}" class="whitespace-normal break-normal">Set ${calcTargetSet}: ${activeCalcBarMath.isMachine
+                    ? (activeCalcBarMath.loadMode === 'pin_stack'
+                        ? `Machine Pin Weight: <strong class="text-white">${activeCalcBarMath.total} ${exUnit}</strong>`
+                        : `Machine Plates: ${activeCalcBarMath.perSide} ${exUnit}/side = <strong class="text-white">${activeCalcBarMath.total} ${exUnit} total</strong>`)
+                    : `${activeCalcBarMath.bar} ${exUnit} Bar + ${activeCalcBarMath.perSide}/side = <strong class="text-white">${activeCalcBarMath.total} ${exUnit}</strong>`}</span>
+                  <span aria-hidden="true" class="text-amber-300 font-extrabold shrink-0">${isPlateCalcOpen ? '▴' : '▾'}</span>
+                </button>
+                ` : ''}
               </div>
             </div>
 
