@@ -13,10 +13,333 @@ import {
 
 export const GUEST_GYM_STATE_STORAGE_KEY = 'gym_state_guest';
 export const USER_GYM_STATE_STORAGE_KEY_PREFIX = 'gym_state_';
+export const LAST_SIGNED_IN_EMAIL_STORAGE_KEY = 'gym_last_signed_in_email';
+export const FIRST_UNSYNCED_AT_STORAGE_KEY = 'gym_first_unsynced_at';
+export const STALE_UNSYNCED_WARNING_MS = 24 * 60 * 60 * 1000;
 export const LEGACY_GLOBAL_GYM_STATE_STORAGE_KEYS = [
   'bws_vegan_7am_app_v1',
   'bws_5day_gym_state_v1'
 ] as const;
+
+export type OfflineFirstSyncSeverity =
+  | 'synced'
+  | 'syncing'
+  | 'guest'
+  | 'neutral'
+  | 'amber'
+  | 'red';
+
+export type OfflineFirstSyncPhase =
+  | 'synced'
+  | 'syncing'
+  | 'guest'
+  | 'saved_on_device'
+  | 'stale_unsynced'
+  | 'error';
+
+export type SyncFailureKind = 'none' | 'offline' | 'network' | 'timeout' | 'server_rejection';
+
+export interface OfflineFirstSyncBannerState {
+  severity: OfflineFirstSyncSeverity;
+  phase: OfflineFirstSyncPhase;
+  label: string;
+  detail: string;
+  isStaleOver24h: boolean;
+  firstUnsyncedAtMs: number | null;
+}
+
+export function readFirstUnsyncedAtMs(
+  storage?: Pick<Storage, 'getItem'> | null
+): number | null {
+  if (!storage || typeof storage.getItem !== 'function') return null;
+  try {
+    const raw = storage.getItem(FIRST_UNSYNCED_AT_STORAGE_KEY);
+    if (!raw) return null;
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 0) return num;
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function markLocalWriteUnsynced(
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
+  nowMs: number = Date.now()
+): number {
+  const safeNow = Number.isFinite(nowMs) && nowMs > 0 ? Math.floor(nowMs) : Date.now();
+  const existing = readFirstUnsyncedAtMs(storage);
+  if (existing !== null) return existing;
+  if (storage && typeof storage.setItem === 'function') {
+    try {
+      storage.setItem(FIRST_UNSYNCED_AT_STORAGE_KEY, String(safeNow));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return safeNow;
+}
+
+export function clearUnsyncedTimestamp(
+  storage?: Partial<Pick<Storage, 'removeItem' | 'setItem'>> | null
+): void {
+  if (!storage) return;
+  try {
+    if (typeof storage.removeItem === 'function') {
+      storage.removeItem(FIRST_UNSYNCED_AT_STORAGE_KEY);
+    } else if (typeof storage.setItem === 'function') {
+      storage.setItem(FIRST_UNSYNCED_AT_STORAGE_KEY, '');
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function formatActionableSyncError(
+  httpStatus?: number | null,
+  rawError?: unknown
+): string {
+  const status = typeof httpStatus === 'number' && Number.isFinite(httpStatus) ? httpStatus : null;
+  const raw = String(rawError || '').trim();
+  if (status === 401 || status === 403) {
+    return 'Session expired — sign in again to sync to the cloud.';
+  }
+  if (status === 400 || status === 413 || status === 422) {
+    return 'Cloud save rejected this update — refresh the page and try again.';
+  }
+  if (status !== null && status >= 500) {
+    return 'Cloud server could not save right now — your workout is safe on this device.';
+  }
+  if (/not configured|missing SUPABASE/i.test(raw)) {
+    return 'Cloud sync is not configured on this server — saved on device.';
+  }
+  if (raw) {
+    return raw.length > 120 ? `${raw.slice(0, 119).trimEnd()}…` : raw;
+  }
+  return 'Could not save to cloud — your workout is safe on this device.';
+}
+
+export function classifyOfflineFirstSyncBannerState(input: {
+  isGuest?: boolean;
+  isSyncing?: boolean;
+  isOnline?: boolean;
+  failureKind?: SyncFailureKind;
+  httpStatus?: number | null;
+  errorMessage?: string | null;
+  firstUnsyncedAtMs?: number | null;
+  nowMs?: number;
+}): OfflineFirstSyncBannerState {
+  const nowMs = typeof input.nowMs === 'number' && Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
+  const firstUnsyncedAtMs =
+    typeof input.firstUnsyncedAtMs === 'number' && Number.isFinite(input.firstUnsyncedAtMs) && input.firstUnsyncedAtMs > 0
+      ? input.firstUnsyncedAtMs
+      : null;
+
+  if (input.isGuest) {
+    return {
+      severity: 'guest',
+      phase: 'guest',
+      label: 'Guest Mode (Local Only — Not Synced)',
+      detail: 'Guest Mode (Local Only — Not Synced)',
+      isStaleOver24h: false,
+      firstUnsyncedAtMs: null
+    };
+  }
+
+  if (input.isSyncing) {
+    return {
+      severity: 'syncing',
+      phase: 'syncing',
+      label: 'Syncing',
+      detail: 'Saving changes to cloud...',
+      isStaleOver24h: false,
+      firstUnsyncedAtMs
+    };
+  }
+
+  const failureKind: SyncFailureKind =
+    input.failureKind || (input.isOnline === false ? 'offline' : 'none');
+
+  if (failureKind === 'server_rejection') {
+    const actionable = formatActionableSyncError(input.httpStatus, input.errorMessage);
+    return {
+      severity: 'red',
+      phase: 'error',
+      label: actionable,
+      detail: actionable,
+      isStaleOver24h: Boolean(firstUnsyncedAtMs && nowMs - firstUnsyncedAtMs >= STALE_UNSYNCED_WARNING_MS),
+      firstUnsyncedAtMs
+    };
+  }
+
+  const isTransientOfflineOrPending =
+    failureKind === 'offline' ||
+    failureKind === 'network' ||
+    failureKind === 'timeout' ||
+    input.isOnline === false ||
+    firstUnsyncedAtMs !== null;
+
+  if (isTransientOfflineOrPending) {
+    const elapsedMs = firstUnsyncedAtMs !== null ? Math.max(0, nowMs - firstUnsyncedAtMs) : 0;
+    const isStaleOver24h = firstUnsyncedAtMs !== null && elapsedMs >= STALE_UNSYNCED_WARNING_MS;
+    if (isStaleOver24h) {
+      return {
+        severity: 'amber',
+        phase: 'stale_unsynced',
+        label: 'Unsynced changes from 24h+ ago — connect to sync',
+        detail: 'Unsynced changes from 24h+ ago — connect to sync',
+        isStaleOver24h: true,
+        firstUnsyncedAtMs
+      };
+    }
+    return {
+      severity: 'neutral',
+      phase: 'saved_on_device',
+      label: 'Saved on device',
+      detail: 'Saved on device — will sync automatically when connected.',
+      isStaleOver24h: false,
+      firstUnsyncedAtMs
+    };
+  }
+
+  return {
+    severity: 'synced',
+    phase: 'synced',
+    label: 'Synced',
+    detail: 'All workout & nutrition data synced to cloud.',
+    isStaleOver24h: false,
+    firstUnsyncedAtMs: null
+  };
+}
+
+/**
+ * Extracts the signed-in user's email synchronously from a persisted Supabase Auth token
+ * in `localStorage` (`sb-*-auth-token` or `supabase.auth.token`) without network I/O.
+ */
+export function extractEmailFromStoredSupabaseToken(
+  storage?: (Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'length' | 'key'>>) | null
+): string {
+  if (!storage || typeof storage.getItem !== 'function') return '';
+  try {
+    const len = typeof storage.length === 'number' ? storage.length : 0;
+    const candidateKeys: string[] = [];
+    if (typeof storage.key === 'function') {
+      for (let i = 0; i < len; i += 1) {
+        const k = storage.key(i);
+        if (
+          typeof k === 'string' &&
+          (/^sb-[a-z0-9_-]+-auth-token$/i.test(k) || k === 'supabase.auth.token')
+        ) {
+          candidateKeys.push(k);
+        }
+      }
+    }
+    for (const k of candidateKeys) {
+      const raw = storage.getItem(k);
+      if (!raw || !raw.trim()) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        const candidates = [
+          parsed?.user?.email,
+          parsed?.currentSession?.user?.email,
+          parsed?.session?.user?.email,
+          Array.isArray(parsed) ? parsed[0]?.user?.email : null
+        ];
+        for (const c of candidates) {
+          const clean = normalizeSyncEmail(c);
+          if (clean) return clean;
+        }
+      } catch {
+        // Ignore malformed token payload
+      }
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function readLastSignedInEmailFromStorage(
+  storage?: (Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'length' | 'key'>>) | null
+): string {
+  if (!storage || typeof storage.getItem !== 'function') return '';
+  try {
+    const direct = normalizeSyncEmail(storage.getItem(LAST_SIGNED_IN_EMAIL_STORAGE_KEY));
+    if (direct) return direct;
+  } catch {
+    // Fall through to Supabase token lookup
+  }
+  return extractEmailFromStoredSupabaseToken(storage);
+}
+
+export function writeLastSignedInEmailToStorage(
+  storage: Pick<Storage, 'setItem'> | null | undefined,
+  email?: string | null
+): string {
+  const clean = normalizeSyncEmail(email);
+  if (!clean || !storage || typeof storage.setItem !== 'function') return '';
+  try {
+    storage.setItem(LAST_SIGNED_IN_EMAIL_STORAGE_KEY, clean);
+  } catch {
+    // Ignore storage quota errors
+  }
+  return clean;
+}
+
+export function clearLastSignedInEmailFromStorage(
+  storage?: Partial<Pick<Storage, 'removeItem' | 'setItem'>> | null
+): void {
+  if (!storage) return;
+  try {
+    if (typeof storage.removeItem === 'function') {
+      storage.removeItem(LAST_SIGNED_IN_EMAIL_STORAGE_KEY);
+    } else if (typeof storage.setItem === 'function') {
+      storage.setItem(LAST_SIGNED_IN_EMAIL_STORAGE_KEY, '');
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export interface CachedBootHydrationResult {
+  hasCachedSnapshot: boolean;
+  cachedEmail: string;
+  storageKey: string | null;
+  state: Record<string, any> | null;
+}
+
+/**
+ * Synchronously hydrates the last known signed-in user's cached `gym_state_<email>`
+ * from `localStorage` BEFORE first render so returning users immediately see their
+ * current week and plan (e.g., Week 6) with zero Login or Week 1 flash while auth resolves.
+ */
+export function hydrateCachedBootStateFromStorage(
+  storage?: (Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'length' | 'key'>>) | null
+): CachedBootHydrationResult {
+  if (!storage || typeof storage.getItem !== 'function') {
+    return { hasCachedSnapshot: false, cachedEmail: '', storageKey: null, state: null };
+  }
+  const cachedEmail = readLastSignedInEmailFromStorage(storage);
+  if (!cachedEmail) {
+    return { hasCachedSnapshot: false, cachedEmail: '', storageKey: null, state: null };
+  }
+  const cachedState = readScopedGymStateFromStorage(storage, cachedEmail);
+  if (!cachedState) {
+    return {
+      hasCachedSnapshot: false,
+      cachedEmail,
+      storageKey: resolveScopedGymStateStorageKey(cachedEmail),
+      state: null
+    };
+  }
+  return {
+    hasCachedSnapshot: true,
+    cachedEmail,
+    storageKey: resolveScopedGymStateStorageKey(cachedEmail),
+    state: cachedState
+  };
+}
 
 /**
  * Resolves the strictly isolated `localStorage` key for the active user:
@@ -581,10 +904,16 @@ export interface AutoSyncEngineOptions {
   getState: () => GymStateTimestamped;
   getEndpoint: () => string;
   fetchImpl?: typeof fetch;
+  storage?: (Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>) | null;
+  nowFn?: () => number;
+  getAccessToken?: () => string | null | undefined;
+  refreshAuthSession?: () => Promise<boolean | string | null | undefined>;
+  onApplyRemoteConflict?: (remoteState: Record<string, any>, updatedAtIso: string) => void;
   onStatusChange?: (status: {
-    phase: 'syncing' | 'paused_undo' | 'saved' | 'local_only' | 'error';
+    phase: 'syncing' | 'paused_undo' | 'saved' | 'saved_on_device' | 'stale_unsynced' | 'local_only' | 'error';
     message: string;
     reason: AutoSyncTriggerReason;
+    httpStatus?: number | null;
   }) => void;
   delayMs?: number;
   backgroundDebounceMs?: number;
@@ -857,11 +1186,31 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
   const fetchFn = options.fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
   const setTimerFn = options.setTimer || ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimerFn = options.clearTimer || ((handle: any) => clearTimeout(handle));
+  const nowFn = options.nowFn || (() => Date.now());
+  const storageRef =
+    options.storage !== undefined
+      ? options.storage
+      : typeof localStorage !== 'undefined'
+        ? localStorage
+        : null;
   const backgroundDebounceMs = Math.max(0, options.backgroundDebounceMs ?? 300);
   let lastKnownCloudLoggedSets = 0;
   let pendingBgHandle: any = null;
   let pendingBgReason: AutoSyncTriggerReason | null = null;
   let activePushController: AbortController | null = null;
+  let inMemoryFirstUnsyncedAtMs: number | null = readFirstUnsyncedAtMs(storageRef);
+
+  function recordUnsyncedTimestampNow(): number {
+    const nowMs = nowFn();
+    const persisted = markLocalWriteUnsynced(storageRef, nowMs);
+    inMemoryFirstUnsyncedAtMs = inMemoryFirstUnsyncedAtMs ?? persisted;
+    return inMemoryFirstUnsyncedAtMs;
+  }
+
+  function clearUnsyncedTimestampNow(): void {
+    inMemoryFirstUnsyncedAtMs = null;
+    clearUnsyncedTimestamp(storageRef);
+  }
 
   async function executePushNow(reason: AutoSyncTriggerReason): Promise<AutoSyncResult> {
     const rawEndpoint = String(options.getEndpoint() || '').trim();
@@ -953,27 +1302,92 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
     activePushController = pushController;
 
     try {
-      const fetchInit: RequestInit = {
-        method: isFirebase ? 'PUT' : 'POST',
-        cache: 'no-store',
-        keepalive: payload.length < 60000,
-        headers: {
+      const buildHeaders = (accessToken?: string | null): Record<string, string> => {
+        const hdrs: Record<string, string> = {
           'Content-Type': isSupabaseApi ? 'application/json' : 'text/plain;charset=utf-8'
-        },
-        body: payload
+        };
+        if (isSupabaseApi && accessToken && String(accessToken).trim()) {
+          hdrs.Authorization = `Bearer ${String(accessToken).trim()}`;
+        }
+        return hdrs;
       };
-      if (pushController) {
-        fetchInit.signal = pushController.signal;
+
+      const sendRequest = async (accessToken?: string | null) => {
+        const fetchInit: RequestInit = {
+          method: isFirebase ? 'PUT' : 'POST',
+          cache: 'no-store',
+          keepalive: payload.length < 60000,
+          headers: buildHeaders(accessToken),
+          body: payload
+        };
+        if (pushController) {
+          fetchInit.signal = pushController.signal;
+        }
+        return fetchFn(endpoint, fetchInit);
+      };
+
+      let token = options.getAccessToken ? options.getAccessToken() : null;
+      let resp = await sendRequest(token);
+
+      // Retry once after refreshing an expired auth session on 401 before surfacing an error
+      if (resp.status === 401 && typeof options.refreshAuthSession === 'function') {
+        try {
+          const refreshed = await options.refreshAuthSession();
+          if (refreshed) {
+            token = typeof refreshed === 'string' ? refreshed : (options.getAccessToken ? options.getAccessToken() : token);
+            resp = await sendRequest(token);
+          }
+        } catch {
+          // Proceed to surface actionable 401 error below
+        }
       }
-      const resp = await fetchFn(endpoint, fetchInit);
+
       if (activePushController === pushController) {
         activePushController = null;
       }
-      if (!resp.ok) {
+
+      const json = await resp.json().catch(() => ({}));
+
+      // Server detected strictly newer cloud state (`409 remote_newer`) -> hydrate remote cleanly instead of throwing a red error
+      if (resp.status === 409 && json && json.conflict === 'remote_newer' && json.data && typeof json.data === 'object') {
+        const remoteTs =
+          (typeof json.updatedAt === 'string' && json.updatedAt) ||
+          (typeof json.last_updated === 'string' && json.last_updated) ||
+          new Date().toISOString();
+        options.onApplyRemoteConflict?.(json.data, remoteTs);
+        clearUnsyncedTimestampNow();
+        options.onStatusChange?.({
+          phase: 'saved',
+          message: 'Loaded newer cloud progress',
+          reason,
+          httpStatus: 200
+        });
+        return {
+          synced: true,
+          blockedByUndoGuard: false,
+          blockedByEmptyStateGuard: false,
+          reason,
+          endpoint,
+          lastUpdated: remoteTs
+        };
+      }
+
+      if (!resp.ok || (json && json.saved === false && json.configured !== false)) {
+        const serverErrText =
+          (json && typeof json.error === 'string' && json.error.trim()) ||
+          `Sync Error (HTTP ${resp.status})`;
+        const banner = classifyOfflineFirstSyncBannerState({
+          failureKind: 'server_rejection',
+          httpStatus: resp.status,
+          errorMessage: serverErrText,
+          firstUnsyncedAtMs: recordUnsyncedTimestampNow(),
+          nowMs: nowFn()
+        });
         options.onStatusChange?.({
           phase: 'error',
-          message: `Sync Error (HTTP ${resp.status})`,
-          reason
+          message: banner.label,
+          reason,
+          httpStatus: resp.status
         });
         return {
           synced: false,
@@ -984,11 +1398,11 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
           lastUpdated: getStateLastUpdatedIso(currentState)
         };
       }
-      const json = await resp.json().catch(() => ({}));
+
       if (json && json.configured === false) {
         options.onStatusChange?.({
           phase: 'local_only',
-          message: 'Local Saved (Add Supabase in Vercel)',
+          message: 'Saved on device',
           reason
         });
         return {
@@ -1008,6 +1422,7 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
         stampGymStateLastUpdated(currentState, serverTs);
       }
       lastKnownCloudLoggedSets = localLoggedCount;
+      clearUnsyncedTimestampNow();
       options.onStatusChange?.({
         phase: 'saved',
         message:
@@ -1018,7 +1433,8 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
               : reason === 'day_reset' || reason === 'fuel_reset'
                 ? 'Day Reset Saved'
                 : 'Changes Saved',
-        reason
+        reason,
+        httpStatus: resp.status
       });
       return {
         synced: true,
@@ -1043,10 +1459,17 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
           lastUpdated: getStateLastUpdatedIso(currentState)
         };
       }
+      const firstUnsyncedMs = recordUnsyncedTimestampNow();
+      const banner = classifyOfflineFirstSyncBannerState({
+        failureKind: 'network',
+        firstUnsyncedAtMs: firstUnsyncedMs,
+        nowMs: nowFn()
+      });
       options.onStatusChange?.({
-        phase: 'error',
-        message: 'Local Saved (Offline)',
-        reason
+        phase: banner.phase === 'stale_unsynced' ? 'stale_unsynced' : 'saved_on_device',
+        message: banner.label,
+        reason,
+        httpStatus: null
       });
       return {
         synced: false,

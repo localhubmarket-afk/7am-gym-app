@@ -551,9 +551,33 @@ export function buildSkipOnboardingDefaultPatch(
   return patch;
 }
 
+function parseEntryRecencyTimestampMs(entry: Record<string, any> | null | undefined): number {
+  if (!entry || typeof entry !== 'object') return 0;
+  const candidates = [entry.completedAt, entry.loggedAt, entry.updatedAt];
+  let best = 0;
+  for (const raw of candidates) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > best) {
+      best = raw;
+    } else if (typeof raw === 'string' && raw.trim()) {
+      const parsed = Date.parse(raw.trim());
+      if (Number.isFinite(parsed) && parsed > best) {
+        best = parsed;
+      } else {
+        const asNum = Number(raw.trim());
+        if (Number.isFinite(asNum) && asNum > best) {
+          best = asNum;
+        }
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * Extracts the most recent logged lift weights for the Stats tab lookup table
  * so lifters can check past weights quickly before choosing today's load.
+ * Scans ALL completed logs across ALL weeks and days and sorts strictly by
+ * most recent completion (latest timestamp first, falling back to highest week then day).
  */
 export function extractRecentLiftWeights(
   workoutLogs: Record<string, WorkoutLogEntry> | null | undefined,
@@ -562,7 +586,10 @@ export function extractRecentLiftWeights(
 ): RecentLiftSummary[] {
   if (!workoutLogs || typeof workoutLogs !== 'object') return [];
 
-  const bestByExercise = new Map<string, RecentLiftSummary & { sortScore: number }>();
+  const bestByExercise = new Map<
+    string,
+    RecentLiftSummary & { timestampMs: number; sortScore: number }
+  >();
 
   Object.entries(workoutLogs).forEach(([key, entry]) => {
     if (!entry || (entry.done !== true && entry.isLogged !== true)) return;
@@ -572,8 +599,14 @@ export function extractRecentLiftWeights(
     let exerciseId = '';
     let setIdx = 1;
 
-    const mPref = key.match(/^w(\d+)_(?:d)?(\d+)_([a-z0-9_]+)_(?:s)?(\d+)$/i);
-    if (mPref) {
+    const mBonus = key.match(/^w(\d+)_d(\d+)_ai_bonus_([a-z0-9_]+)_(?:s)?(\d+)$/i);
+    const mPref = !mBonus ? key.match(/^w(\d+)_(?:d)?(\d+)_([a-z0-9_]+)_(?:s)?(\d+)$/i) : null;
+    if (mBonus) {
+      week = parseInt(mBonus[1], 10) || 1;
+      dayIdx = Math.max(0, Math.min(6, parseInt(mBonus[2], 10) || 0));
+      exerciseId = mBonus[3];
+      setIdx = parseInt(mBonus[4], 10) || 1;
+    } else if (mPref) {
       week = parseInt(mPref[1], 10) || 1;
       dayIdx = Math.max(0, Math.min(6, parseInt(mPref[2], 10) || 0));
       exerciseId = mPref[3];
@@ -595,13 +628,16 @@ export function extractRecentLiftWeights(
 
     const unit: WeightUnit = entry.unit === 'kg' ? 'kg' : 'lbs';
     const estimated1Rm = weight > 0 ? (reps === 1 ? weight : Math.round(weight * (1 + reps / 30) * 10) / 10) : 0;
+    const timestampMs = parseEntryRecencyTimestampMs(entry as Record<string, any>);
     const sortScore = week * 10000 + dayIdx * 100 + setIdx;
 
     const existing = bestByExercise.get(exerciseId);
     const shouldReplace =
       !existing ||
-      sortScore > existing.sortScore ||
-      (sortScore === existing.sortScore && weight > existing.weight);
+      timestampMs > existing.timestampMs ||
+      (timestampMs === existing.timestampMs &&
+        (sortScore > existing.sortScore ||
+          (sortScore === existing.sortScore && weight > existing.weight)));
 
     if (shouldReplace) {
       const fallbackName = exerciseId
@@ -619,13 +655,17 @@ export function extractRecentLiftWeights(
         week,
         dayNumber: dayIdx + 1,
         isBodyweight: weight === 0,
+        timestampMs,
         sortScore
       });
     }
   });
 
   return Array.from(bestByExercise.values())
-    .sort((a, b) => b.sortScore - a.sortScore)
+    .sort((a, b) => {
+      if (b.timestampMs !== a.timestampMs) return b.timestampMs - a.timestampMs;
+      return b.sortScore - a.sortScore;
+    })
     .slice(0, Math.max(1, maxItems))
-    .map(({ sortScore: _ignored, ...summary }) => summary);
+    .map(({ timestampMs: _ts, sortScore: _ignored, ...summary }) => summary);
 }

@@ -20,10 +20,26 @@ import {
   buildResumeWorkoutBannerCopy
 } from './workoutResumeSession';
 import {
+  FIRST_UNSYNCED_AT_STORAGE_KEY,
+  LAST_SIGNED_IN_EMAIL_STORAGE_KEY,
+  STALE_UNSYNCED_WARNING_MS,
+  classifyOfflineFirstSyncBannerState,
+  clearUnsyncedTimestamp,
   createAutoSupabaseSyncEngine,
-  isIntentionalSyncAbortError
+  hydrateCachedBootStateFromStorage,
+  isIntentionalSyncAbortError,
+  markLocalWriteUnsynced,
+  readFirstUnsyncedAtMs
 } from './workoutSyncEngine';
 import { getCandidateMachinesForExercise } from './dualMediaAndMachineMatching';
+import { evaluateLoginGateState, syncFullScreenLoginGateDom } from './loginGateAndAuthFlow';
+import { resolveBoundPullupSetReps } from './visualHierarchyAndPullupBinding';
+import {
+  resolveMostRecentChronologicalSession,
+  resolveMultiFrequencyFamilyKey
+} from './advancedWorkoutTrackingAndNutrition';
+import { extractRecentLiftWeights } from './workoutUxImprovements';
+import { computePyramidNextSetSuggestions, matchExerciseToUniversalMachineSwaps } from './workoutLogic';
 
 const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
 
@@ -574,11 +590,22 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.equal(abortRes.synced, false);
     assert.equal(abortStatuses.includes('error'), false, 'Intentional AbortError must never emit error status');
 
-    // 3. Genuine network error STILL triggers phase: 'error'
+    // 3. Offline/network failure (< 24h) emits quiet 'saved_on_device' (NEVER red 'error')
     const netStatuses: string[] = [];
+    const mockStorageMap = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => (mockStorageMap.has(k) ? mockStorageMap.get(k)! : null),
+      setItem: (k: string, v: string) => { mockStorageMap.set(k, String(v)); },
+      removeItem: (k: string) => { mockStorageMap.delete(k); },
+      key: (i: number) => Array.from(mockStorageMap.keys())[i] ?? null,
+      get length() { return mockStorageMap.size; }
+    };
+    let fakeNowMs = Date.UTC(2026, 11, 22, 12, 0, 0);
     const netEngine = createAutoSupabaseSyncEngine({
       getState: () => ({ workoutLogs: { w1_0_mon_bench_1: { done: true } } }),
       getEndpoint: () => '/api/state',
+      storage: mockStorage,
+      nowFn: () => fakeNowMs,
       fetchImpl: (async () => {
         throw new TypeError('Failed to fetch');
       }) as any,
@@ -586,13 +613,17 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     });
     const netRes = await netEngine.autoSyncWorkoutToSupabase('set_logged');
     assert.equal(netRes.synced, false);
-    assert.equal(netStatuses.includes('error'), true, 'Real network failure must emit error status');
+    assert.equal(netStatuses.includes('error'), false, 'Transient network failure < 24h must NOT emit red error');
+    assert.equal(netStatuses.includes('saved_on_device'), true, 'Transient network failure < 24h must emit quiet saved_on_device');
+    assert.equal(readFirstUnsyncedAtMs(mockStorage), fakeNowMs);
 
     // 4. Genuine HTTP 500 error STILL triggers phase: 'error'
     const httpStatuses: string[] = [];
     const httpEngine = createAutoSupabaseSyncEngine({
       getState: () => ({ workoutLogs: { w1_0_mon_bench_1: { done: true } } }),
       getEndpoint: () => '/api/state',
+      storage: mockStorage,
+      nowFn: () => fakeNowMs,
       fetchImpl: (async () => ({
         ok: false,
         status: 500,
@@ -608,5 +639,330 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.match(indexHtml, /function isIntentionalSyncAbortErrorInline/);
     assert.match(indexHtml, /if \(isIntentionalSyncAbortErrorInline\(err, pushAbortCtrl \? pushAbortCtrl\.signal : null\)\)/);
     assert.match(indexHtml, /if \(isIntentionalSyncAbortErrorInline\(err, null\)\)/);
+  });
+
+  it('Pre-Beta 6-Issue Suite (a): Offline-first sync (< 24h neutral, >= 24h amber, 4xx/5xx actionable red, 401 refresh retry, clears firstUnsyncedAt on success)', async () => {
+    const storeMap = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => (storeMap.has(k) ? storeMap.get(k)! : null),
+      setItem: (k: string, v: string) => { storeMap.set(k, String(v)); },
+      removeItem: (k: string) => { storeMap.delete(k); }
+    };
+    const t0 = Date.UTC(2026, 11, 20, 7, 0, 0);
+
+    // 1. Offline failure < 24h -> neutral grey "Saved on device", NEVER red error
+    const firstMs = markLocalWriteUnsynced(storage, t0);
+    assert.equal(firstMs, t0);
+    assert.equal(storage.getItem(FIRST_UNSYNCED_AT_STORAGE_KEY), String(t0));
+
+    const under24h = classifyOfflineFirstSyncBannerState({
+      failureKind: 'offline',
+      isOnline: false,
+      firstUnsyncedAtMs: firstMs,
+      nowMs: t0 + 3 * 60 * 60 * 1000 // +3h
+    });
+    assert.equal(under24h.severity, 'neutral');
+    assert.equal(under24h.phase, 'saved_on_device');
+    assert.equal(under24h.label, 'Saved on device');
+    assert.equal(under24h.isStaleOver24h, false);
+
+    // 2. Unsynced changes >= 24h -> calm amber reminder
+    const over24h = classifyOfflineFirstSyncBannerState({
+      failureKind: 'network',
+      isOnline: true,
+      firstUnsyncedAtMs: firstMs,
+      nowMs: t0 + STALE_UNSYNCED_WARNING_MS + 60_000
+    });
+    assert.equal(over24h.severity, 'amber');
+    assert.equal(over24h.phase, 'stale_unsynced');
+    assert.equal(over24h.label, 'Unsynced changes from 24h+ ago — connect to sync');
+    assert.equal(over24h.isStaleOver24h, true);
+
+    // 3. AutoSync engine emits stale_unsynced after 24h, retries 401 once after token refresh, and clears firstUnsyncedAt on success
+    let currentNow = t0 + STALE_UNSYNCED_WARNING_MS + 1000;
+    const staleEvents: Array<{ phase: string; message: string }> = [];
+    const staleEngine = createAutoSupabaseSyncEngine({
+      getState: () => ({ workoutLogs: { w6_0_mon_bench_1: { done: true } } }),
+      getEndpoint: () => '/api/state?email=bergeret.francois@gmail.com',
+      storage,
+      nowFn: () => currentNow,
+      fetchImpl: (async () => {
+        throw new TypeError('Failed to fetch');
+      }) as any,
+      onStatusChange: (s) => staleEvents.push({ phase: s.phase, message: s.message })
+    });
+    await staleEngine.autoSyncWorkoutToSupabase('set_logged');
+    assert.equal(staleEvents[staleEvents.length - 1]?.phase, 'stale_unsynced');
+    assert.equal(staleEvents[staleEvents.length - 1]?.message, 'Unsynced changes from 24h+ ago — connect to sync');
+
+    // 4. 401 triggers refreshAuthSession once and succeeds on retry -> clears firstUnsyncedAt
+    let attemptCount = 0;
+    let refreshCalled = 0;
+    const retryEvents: Array<{ phase: string; message: string }> = [];
+    const refreshEngine = createAutoSupabaseSyncEngine({
+      getState: () => ({ workoutLogs: { w6_0_mon_bench_1: { done: true } } }),
+      getEndpoint: () => '/api/state?email=bergeret.francois@gmail.com',
+      storage,
+      nowFn: () => currentNow,
+      getAccessToken: () => (refreshCalled > 0 ? 'fresh_jwt' : 'expired_jwt'),
+      refreshAuthSession: async () => {
+        refreshCalled += 1;
+        return 'fresh_jwt';
+      },
+      fetchImpl: (async () => {
+        attemptCount += 1;
+        if (attemptCount === 1) {
+          return { ok: false, status: 401, json: async () => ({ error: 'JWT expired' }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ configured: true, saved: true, updatedAt: new Date(currentNow).toISOString() }) };
+      }) as any,
+      onStatusChange: (s) => retryEvents.push({ phase: s.phase, message: s.message })
+    });
+    const retryRes = await refreshEngine.autoSyncWorkoutToSupabase('set_logged');
+    assert.equal(retryRes.synced, true);
+    assert.equal(refreshCalled, 1);
+    assert.equal(attemptCount, 2);
+    assert.equal(readFirstUnsyncedAtMs(storage), null);
+
+    // 5. Genuine 403/500 DB rejection after token refresh -> red actionable error
+    const rejectBanner = classifyOfflineFirstSyncBannerState({
+      failureKind: 'server_rejection',
+      httpStatus: 401,
+      errorMessage: 'Unauthorized'
+    });
+    assert.equal(rejectBanner.severity, 'red');
+    assert.equal(rejectBanner.phase, 'error');
+    assert.match(rejectBanner.label, /sign in again/i);
+
+    const server500Banner = classifyOfflineFirstSyncBannerState({
+      failureKind: 'server_rejection',
+      httpStatus: 500,
+      errorMessage: 'Internal DB error'
+    });
+    assert.equal(server500Banner.severity, 'red');
+    assert.equal(server500Banner.phase, 'error');
+    assert.match(server500Banner.label, /safe on this device/i);
+
+    clearUnsyncedTimestamp(storage);
+    assert.equal(readFirstUnsyncedAtMs(storage), null);
+    assert.equal(indexHtml.includes('Sync Error: Cloud database rejected write'), false, 'Superseding aborts must never fall back to false "Cloud database rejected write"');
+  });
+
+  it('Pre-Beta 6-Issue Suite (b): Cache-first startup hydrates Week 6 immediately without flashing Login or Week 1 while auth resolves', () => {
+    const storeMap = new Map<string, string>();
+    const cachedWeek6 = {
+      currentWeek: 6,
+      selectedWeek: 6,
+      maxUnlockedWeek: 6,
+      onboardingCompleted: true,
+      userProfile: { email: 'bergeret.francois@gmail.com', displayName: 'Francois', isGuest: false },
+      workoutLogs: { w6_0_cable_ab_crunch_1: { weight: '82.5', reps: '15', done: true } }
+    };
+    storeMap.set(LAST_SIGNED_IN_EMAIL_STORAGE_KEY, 'bergeret.francois@gmail.com');
+    storeMap.set('gym_state_bergeret.francois@gmail.com', JSON.stringify(cachedWeek6));
+
+    const storage = {
+      getItem: (k: string) => (storeMap.has(k) ? storeMap.get(k)! : null),
+      key: (i: number) => Array.from(storeMap.keys())[i] ?? null,
+      get length() { return storeMap.size; }
+    };
+
+    const boot = hydrateCachedBootStateFromStorage(storage);
+    assert.equal(boot.hasCachedSnapshot, true);
+    assert.equal(boot.cachedEmail, 'bergeret.francois@gmail.com');
+    assert.equal(boot.state?.currentWeek, 6);
+    assert.equal(boot.state?.selectedWeek, 6);
+
+    // While authLoading === true with a cached local snapshot, NEVER block dashboard or flash Login
+    const gateLoading = evaluateLoginGateState({
+      isAuthenticated: false,
+      isAuthLoading: true,
+      isGuestAccepted: false,
+      hasCachedLocalSnapshot: true
+    });
+    assert.equal(gateLoading.shouldBlockDashboard, false);
+    assert.equal(gateLoading.isGuestModeActive, false);
+
+    const domLoading = syncFullScreenLoginGateDom({
+      doc: null,
+      isAuthenticated: false,
+      isGuestAccepted: false,
+      isAuthLoading: true,
+      hasCachedLocalSnapshot: true
+    });
+    assert.equal(domLoading.gateBlocking, false);
+    assert.equal(domLoading.workspaceHidden, false);
+
+    // Only route to Login once auth explicitly resolves with NO valid session
+    const gateResolvedNoSession = evaluateLoginGateState({
+      isAuthenticated: false,
+      isAuthLoading: false,
+      isGuestAccepted: false,
+      hasCachedLocalSnapshot: false
+    });
+    assert.equal(gateResolvedNoSession.shouldBlockDashboard, true);
+    assert.equal(gateResolvedNoSession.heading, 'Please Log In');
+  });
+
+  it('Pre-Beta 6-Issue Suite (c): Pyramid Day initializes unlogged sets as 1, 2, 3, 4 (not flat 2s), preserves +1 cascade, and stacks header vertically for 360px mobile', () => {
+    // Even if stale autoPrefilled: true entries with flat reps: '2' exist from week copy,
+    // Pyramid Day unlogged sets MUST default to 1, 2, 3, 4, 5
+    const resolvedSets = [1, 2, 3, 4, 5].map((setIndex) =>
+      resolveBoundPullupSetReps({
+        dayNum: 2,
+        setIndex,
+        trainingSetReps: 3,
+        isPyramidSession: true,
+        isTrainingSetSession: false,
+        savedEntry: { reps: '2', done: false, autoPrefilled: true }
+      })
+    );
+    assert.deepEqual(resolvedSets, ['1', '2', '3', '4', '5']);
+
+    // Manual override on an unlogged pyramid set is still honored
+    assert.equal(
+      resolveBoundPullupSetReps({
+        dayNum: 2,
+        setIndex: 2,
+        trainingSetReps: 3,
+        isPyramidSession: true,
+        isTrainingSetSession: false,
+        savedEntry: { reps: '3', done: false, manualRepOverride: true }
+      }),
+      '3'
+    );
+
+    // Post-log cascade after logging 1 rep on Set 1 suggests 2 reps for Set 2 (+1 per pyramid set)
+    const afterSet1 = computePyramidNextSetSuggestions(0, 1, 5, 5);
+    assert.equal(afterSet1.suggestedRepsBySetIndex[1], 2);
+    assert.equal(afterSet1.suggestedRepsBySetIndex[2], 3);
+    assert.equal(afterSet1.suggestedRepsBySetIndex[3], 4);
+    assert.equal(afterSet1.restTimerSeconds, 10);
+
+    // Cascaded unlogged Set 2 value (pyramidCascaded: true) is preserved
+    assert.equal(
+      resolveBoundPullupSetReps({
+        dayNum: 2,
+        setIndex: 2,
+        trainingSetReps: 3,
+        isPyramidSession: true,
+        isTrainingSetSession: false,
+        savedEntry: { reps: '2', done: false, pyramidCascaded: true }
+      }),
+      '2'
+    );
+
+    // Pyramid Day header stacks vertically on mobile with wrapping badge row above full-width title/description
+    assert.match(indexHtml, /data-pullup-card-header="\$\{d\.dayNum\}" class="flex flex-col gap-2 w-full min-w-0"/);
+    assert.match(indexHtml, /data-pullup-header-row="badges" class="flex flex-wrap items-center gap-1\.5 w-full min-w-0"/);
+    assert.match(indexHtml, /data-pullup-card-title="\$\{d\.dayNum\}" class="block w-full whitespace-normal break-normal/);
+    assert.match(indexHtml, /data-pullup-card-desc="\$\{d\.dayNum\}" class="block w-full whitespace-normal break-normal/);
+  });
+
+  it('Pre-Beta 6-Issue Suite (d): Cross-day recency picks yesterday 15-rep Abs session over older Week 3 logs and isolates Standing vs Seated Calf variations', () => {
+    const wk3Ts = Date.UTC(2026, 10, 28, 7, 30, 0);
+    const yesterdayTs = Date.UTC(2026, 11, 22, 7, 30, 0);
+
+    const workoutLogs = {
+      // Older Week 3 Day 5 Abs log: 10 reps @ 82.5 lbs
+      w3_4_cable_ab_crunch_3: { weight: '82.5', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk3Ts },
+      // Yesterday's Week 6 Day 1 Abs log: 15 reps @ 82.5 lbs
+      w6_0_cable_ab_crunch_3: { weight: '82.5', reps: '15', unit: 'lbs' as const, done: true, updatedAt: yesterdayTs },
+      // Standing Calf Raise vs Seated Calf Press logs
+      w6_1_tue_calf_3: { weight: '180', reps: '12', unit: 'lbs' as const, done: true, updatedAt: yesterdayTs },
+      w5_4_sat_seated_calf_3: { weight: '115', reps: '14', unit: 'lbs' as const, done: true, updatedAt: yesterdayTs - 86_400_000 }
+    };
+
+    // Today is Week 6 Day 2 -> Abs MUST pick yesterday's 15-rep session, NOT Week 3 Day 5 (10 reps)
+    const absChrono = resolveMostRecentChronologicalSession({
+      exId: 'cable_ab_crunch',
+      exName: 'Cable Abdominal Crunch',
+      currentWeek: 6,
+      currentDayIdx: 1,
+      workoutLogs,
+      targetUnit: 'lbs'
+    });
+    assert.ok(absChrono);
+    assert.equal(absChrono.sourceWeek, 6);
+    assert.equal(absChrono.sourceDayIdx, 0);
+    assert.equal(absChrono.suggestedWeight, 82.5);
+    assert.equal(absChrono.reps, '15');
+
+    // Out-of-order day slot logged yesterday (e.g., Week 6 Day 5 logged yesterday, today viewing Day 2) STILL wins by timestamp
+    const outOfOrderLogs = {
+      w3_1_cable_ab_crunch_3: { weight: '82.5', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk3Ts },
+      w6_4_cable_ab_crunch_3: { weight: '82.5', reps: '15', unit: 'lbs' as const, done: true, updatedAt: yesterdayTs }
+    };
+    const absOutOfOrder = resolveMostRecentChronologicalSession({
+      exId: 'cable_ab_crunch',
+      exName: 'Cable Abdominal Crunch',
+      currentWeek: 6,
+      currentDayIdx: 1,
+      workoutLogs: outOfOrderLogs,
+      targetUnit: 'lbs'
+    });
+    assert.ok(absOutOfOrder);
+    assert.equal(absOutOfOrder.sourceWeek, 6);
+    assert.equal(absOutOfOrder.reps, '15');
+
+    // extractRecentLiftWeights also picks yesterday's 15-rep Abs session over Week 3
+    const recentSummary = extractRecentLiftWeights(workoutLogs, { cable_ab_crunch: 'Cable Abdominal Crunch' }, 10);
+    const absRecent = recentSummary.find((r) => r.exerciseId === 'cable_ab_crunch');
+    assert.ok(absRecent);
+    assert.equal(absRecent.week, 6);
+    assert.equal(absRecent.reps, 15);
+    assert.equal(absRecent.weight, 82.5);
+
+    // Distinct calf variations remain strictly isolated (Standing 180 lbs never pollutes Seated Calf Press 115 lbs)
+    assert.notEqual(
+      resolveMultiFrequencyFamilyKey('tue_calf', 'Standing Calf Raise'),
+      resolveMultiFrequencyFamilyKey('sat_seated_calf', 'Seated Calf Press / Extension Machine')
+    );
+    const seatedCalfChrono = resolveMostRecentChronologicalSession({
+      exId: 'sat_seated_calf',
+      exName: 'Seated Calf Press / Extension Machine',
+      currentWeek: 6,
+      currentDayIdx: 4,
+      workoutLogs,
+      targetUnit: 'lbs'
+    });
+    assert.ok(seatedCalfChrono);
+    assert.equal(seatedCalfChrono.suggestedWeight, 115);
+    assert.equal(seatedCalfChrono.reps, '14');
+  });
+
+  it('Pre-Beta 6-Issue Suite (e): Seated Calf Press / Extension Machine displays clean total weight with zero 57.5 lbs/side × 2 plate split', () => {
+    const calfLabel = resolveExplicitWeightInputLabel({
+      exerciseId: 'sat_seated_calf',
+      exerciseName: 'Seated Calf Press / Extension Machine',
+      unit: 'lbs',
+      isMachine: true,
+      machineLoadMode: 'plate_2sides', // even if stale legacy state passed plate_2sides
+      perSideWeight: 57.5
+    });
+    assert.equal(calfLabel.label, 'TOTAL WEIGHT (LBS)');
+    assert.equal(calfLabel.helperText, '');
+    assert.equal(calfLabel.helperText.includes('/side'), false);
+
+    // Universal machine catalog defaults Seated Calf Press / Extension Machine to pin_stack
+    const calfCat = matchExerciseToUniversalMachineSwaps({
+      id: 'sat_seated_calf',
+      name: 'Seated Weighted Calf Raise'
+    });
+    assert.ok(calfCat);
+    assert.equal(calfCat.options[0].name, 'Seated Calf Press / Extension Machine');
+    assert.equal(calfCat.options[0].loadMode, 'pin_stack');
+
+    // Genuine bilateral plate-loaded machines still display per-side split
+    const chestPlateLabel = resolveExplicitWeightInputLabel({
+      exerciseId: 'mon_bench__machine',
+      exerciseName: 'Plate-Loaded Chest Press Machine',
+      unit: 'lbs',
+      isMachine: true,
+      machineLoadMode: 'plate_2sides',
+      perSideWeight: 45
+    });
+    assert.equal(chestPlateLabel.label, 'TOTAL WEIGHT (LBS)');
+    assert.equal(chestPlateLabel.helperText, '45 lbs/side × 2');
   });
 });

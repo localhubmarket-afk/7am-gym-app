@@ -416,8 +416,11 @@ export function resolveMultiFrequencyFamilyKey(
   const text = `${baseId} ${String(exName || '').toLowerCase()}`;
   let family = baseId || 'ex_unknown';
 
-  if (/\b(calf\s*raise|tue_calf|sat_seated_calf)\b/i.test(text)) {
-    family = 'family_calf_raise';
+  // Isolate distinct calf variations so Seated Calf Press never mixes with Standing Calf Raise
+  if (/\b(sat_seated_calf|seated[\s_-]*(weighted[\s_-]*)?calf|calf[\s_-]*press|bent[- ]?knee[\s_-]*calf)\b/i.test(text)) {
+    family = 'family_seated_calf_press';
+  } else if (/\b(tue_calf|standing[\s_-]*(dumbbell[\s_-]*)?calf|straight[- ]?leg[\s_-]*calf)\b/i.test(text)) {
+    family = 'family_standing_calf_raise';
   } else if (/\b(face\s*pull|mon_face_pull|fri_face_pull)\b/i.test(text)) {
     family = 'family_face_pull';
   } else if (/\b(cable.*ab.*crunch|cable_ab_crunch)\b/i.test(text)) {
@@ -450,8 +453,68 @@ export interface HistoricalSetEntry {
   unit?: 'lbs' | 'kg';
   done?: boolean;
   isLogged?: boolean;
-  updatedAt?: number;
+  updatedAt?: number | string;
+  completedAt?: number | string;
+  loggedAt?: number | string;
   exName?: string;
+}
+
+function parseFlexibleLogTimestampMs(entry: HistoricalSetEntry | null | undefined): number {
+  if (!entry || typeof entry !== 'object') return 0;
+  const candidates = [entry.completedAt, entry.loggedAt, entry.updatedAt];
+  let best = 0;
+  for (const raw of candidates) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > best) {
+      best = raw;
+    } else if (typeof raw === 'string' && raw.trim()) {
+      const parsed = Date.parse(raw.trim());
+      if (Number.isFinite(parsed) && parsed > best) {
+        best = parsed;
+      } else {
+        const asNum = Number(raw.trim());
+        if (Number.isFinite(asNum) && asNum > best) {
+          best = asNum;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function parseWorkoutLogKeyForRecency(key: string): {
+  week: number;
+  dayIdx: number;
+  exId: string;
+  setIdx: number;
+} | null {
+  const mBonus = /^w(\d+)_d(\d+)_ai_bonus_(.+)_(?:s)?(\d+)$/i.exec(key);
+  if (mBonus) {
+    return {
+      week: parseInt(mBonus[1], 10),
+      dayIdx: parseInt(mBonus[2], 10),
+      exId: mBonus[3],
+      setIdx: parseInt(mBonus[4], 10)
+    };
+  }
+  const mWeek = /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(key);
+  if (mWeek) {
+    return {
+      week: parseInt(mWeek[1], 10),
+      dayIdx: parseInt(mWeek[2], 10),
+      exId: mWeek[3],
+      setIdx: parseInt(mWeek[4], 10)
+    };
+  }
+  const mLegacy = /^(\d+)_(.+)_(\d+)$/i.exec(key);
+  if (mLegacy) {
+    return {
+      week: 1,
+      dayIdx: parseInt(mLegacy[1], 10),
+      exId: mLegacy[2],
+      setIdx: parseInt(mLegacy[3], 10)
+    };
+  }
+  return null;
 }
 
 export interface ChronologicalProgressionResult {
@@ -513,17 +576,17 @@ export function resolveMostRecentChronologicalSession(input: {
   Object.keys(logs).forEach((key) => {
     const entry = logs[key];
     if (!entry || entry.done !== true || entry.isLogged === false) return;
-    const m = /^w(\d+)_(\d+)_(.+)_(\d+)$/.exec(key);
-    if (!m) return;
+    const parsedKey = parseWorkoutLogKeyForRecency(key);
+    if (!parsedKey) return;
 
-    const wNum = parseInt(m[1], 10);
-    const dNum = parseInt(m[2], 10);
-    const logExId = m[3];
-    const sNum = parseInt(m[4], 10);
+    const wNum = parsedKey.week;
+    const dNum = parsedKey.dayIdx;
+    const logExId = parsedKey.exId;
+    const sNum = parsedKey.setIdx;
 
-    // Strictly prior chronologically: earlier week, OR same week earlier day!
-    const isPrior = wNum < targetWeek || (wNum === targetWeek && dNum < targetDayIdx);
-    if (!isPrior) return;
+    // Exclude ONLY the exact active (targetWeek, targetDayIdx) session so ALL other
+    // completed sessions across ALL weeks and days are scanned for true recency.
+    if (wNum === targetWeek && dNum === targetDayIdx) return;
 
     const logExName =
       entry.exName || (input.exerciseNameById && input.exerciseNameById[logExId]) || '';
@@ -540,17 +603,18 @@ export function resolveMostRecentChronologicalSession(input: {
     const repsStr = String(entry.reps ?? '').trim();
     if ((!Number.isFinite(weightNum) || weightNum <= 0) && repsStr === '') return;
 
+    const entryTs = parseFlexibleLogTimestampMs(entry);
     const slotKey = `w${wNum}_d${dNum}_${logExId}`;
     if (!buckets[slotKey]) {
       buckets[slotKey] = {
         week: wNum,
         dayIdx: dNum,
         exId: logExId,
-        latestUpdatedAt: Number(entry.updatedAt) || 0,
+        latestUpdatedAt: entryTs,
         sets: []
       };
-    } else if (Number(entry.updatedAt) > buckets[slotKey].latestUpdatedAt) {
-      buckets[slotKey].latestUpdatedAt = Number(entry.updatedAt);
+    } else if (entryTs > buckets[slotKey].latestUpdatedAt) {
+      buckets[slotKey].latestUpdatedAt = entryTs;
     }
 
     buckets[slotKey].sets.push({
@@ -564,11 +628,14 @@ export function resolveMostRecentChronologicalSession(input: {
   const sessions = Object.values(buckets).filter((s) => s.sets.length > 0);
   if (sessions.length === 0) return null;
 
-  // Sort strictly chronologically: highest week first, then highest dayIdx (most recent earlier day!), then latest timestamp
+  // Sort strictly by most recent completion: latest timestamp first,
+  // falling back to highest week then highest day when timestamps are missing or tied.
   sessions.sort((a, b) => {
+    if (b.latestUpdatedAt !== a.latestUpdatedAt) {
+      return b.latestUpdatedAt - a.latestUpdatedAt;
+    }
     if (b.week !== a.week) return b.week - a.week;
-    if (b.dayIdx !== a.dayIdx) return b.dayIdx - a.dayIdx;
-    return b.latestUpdatedAt - a.latestUpdatedAt;
+    return b.dayIdx - a.dayIdx;
   });
 
   const latest = sessions[0];

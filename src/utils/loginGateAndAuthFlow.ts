@@ -551,16 +551,39 @@ export function evaluateLoginGateState(options: {
   isAuthenticated: boolean;
   isAuthLoading?: boolean;
   isGuestAccepted?: boolean;
+  hasCachedLocalSnapshot?: boolean;
   storage?: Pick<Storage, 'getItem'> | null;
   locationLike?: { hash?: string | null; search?: string | null } | null;
 }): LoginGateEvaluation {
   const isAuthenticated = Boolean(options.isAuthenticated);
+  const isAuthLoading = Boolean(options.isAuthLoading);
+  const hasCachedLocalSnapshot = Boolean(options.hasCachedLocalSnapshot);
   const guestAccepted =
     typeof options.isGuestAccepted === 'boolean'
       ? options.isGuestAccepted
       : hasAcceptedGuestMode(options.storage);
   const oauthPending = isOAuthRedirectCallbackUrl(options.locationLike);
-  const isSigningInHandshake = Boolean(!isAuthenticated && options.isAuthLoading && oauthPending);
+
+  // Cache-first local boot: when a returning signed-in user has a cached local snapshot,
+  // render it immediately while auth reconciles in the background — never flash Login or Week 1.
+  if (!isAuthenticated && isAuthLoading && hasCachedLocalSnapshot && !oauthPending) {
+    return {
+      shouldBlockDashboard: false,
+      isSigningInHandshake: false,
+      isGuestModeActive: false,
+      isOAuthCallbackPending: false,
+      showCloseButton: false,
+      heading: SIGNING_YOU_IN_HEADING,
+      subtitle: SIGNING_YOU_IN_SUBTITLE,
+      headerButtonLabel: 'Checking...',
+      guestBannerText: GUEST_MODE_BANNER_LABEL,
+      guestBannerActionLabel: GUEST_MODE_LOGIN_TO_SYNC_LABEL
+    };
+  }
+
+  // While auth session is still resolving without a local snapshot, show "Signing you in..."
+  // instead of flashing the Login form prematurely.
+  const isSigningInHandshake = Boolean(!isAuthenticated && isAuthLoading && (oauthPending || !guestAccepted));
 
   const shouldBlockDashboard = !isAuthenticated && (!guestAccepted || isSigningInHandshake);
   const isGuestModeActive = !isAuthenticated && guestAccepted && !isSigningInHandshake;
@@ -589,6 +612,7 @@ export function syncFullScreenLoginGateDom(options: {
   doc?: Document | null;
   isAuthenticated: boolean;
   isGuestAccepted: boolean;
+  hasCachedLocalSnapshot?: boolean;
   isOAuthCallbackPending?: boolean;
   isAuthLoading?: boolean;
   keepModalOpenForVoluntaryLogin?: boolean;
@@ -608,6 +632,7 @@ export function syncFullScreenLoginGateDom(options: {
   const gate = evaluateLoginGateState({
     isAuthenticated: options.isAuthenticated,
     isGuestAccepted: options.isGuestAccepted,
+    hasCachedLocalSnapshot: options.hasCachedLocalSnapshot,
     isAuthLoading: options.isAuthLoading,
     locationLike: options.isOAuthCallbackPending
       ? { hash: '#access_token=pending', search: '' }
@@ -718,6 +743,18 @@ export function syncFullScreenLoginGateDom(options: {
   }
 
   if (!options.isAuthenticated) {
+    // Cache-first local boot while Supabase auth is still resolving: keep dashboard unlocked
+    // without overwriting the header or sync indicator with Guest Mode copy.
+    if (options.isAuthLoading && options.hasCachedLocalSnapshot) {
+      if (guestSyncCtaBtn) guestSyncCtaBtn.classList.add('hidden');
+      return {
+        gateBlocking: false,
+        isSigningInHandshake: false,
+        workspaceHidden: false,
+        closeButtonHidden: true
+      };
+    }
+
     // Explicit Guest Mode
     if (closeBtn) closeBtn.classList.add('hidden');
     if (tabsBar) tabsBar.classList.add('hidden');

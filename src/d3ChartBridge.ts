@@ -50,24 +50,37 @@ import {
   validateProgramWizardConfig
 } from './utils/wizardValidation';
 import {
+  FIRST_UNSYNCED_AT_STORAGE_KEY,
   GUEST_GYM_STATE_STORAGE_KEY,
+  LAST_SIGNED_IN_EMAIL_STORAGE_KEY,
+  STALE_UNSYNCED_WARNING_MS,
   USER_GYM_STATE_STORAGE_KEY_PREFIX,
   applyOnboardingSubmissionToState,
+  classifyOfflineFirstSyncBannerState,
+  clearLastSignedInEmailFromStorage,
+  clearUnsyncedTimestamp,
   countTotalLoggedSetsInState,
   createAutoSupabaseSyncEngine,
   createNeutralDefaultGymState,
   createNeutralUserProfile,
+  extractEmailFromStoredSupabaseToken,
   fetchLatestCloudStateAsSingleSourceOfTruth,
+  formatActionableSyncError,
   getStateLastUpdatedIso,
+  hydrateCachedBootStateFromStorage,
   inferOnboardingCompletedFromCloudState,
   isIntentionalSyncAbortError,
+  markLocalWriteUnsynced,
   parseTimestampMs,
+  readFirstUnsyncedAtMs,
+  readLastSignedInEmailFromStorage,
   readScopedGymStateFromStorage,
   resetInMemoryStateForAccountTransition,
   resolveScopedGymStateStorageKey,
   resolveSingleSourceOfTruthState,
   shouldTriggerNewUserOnboarding,
   stampGymStateLastUpdated,
+  writeLastSignedInEmailToStorage,
   writeScopedGymStateToStorage
 } from './utils/workoutSyncEngine';
 import {
@@ -479,6 +492,7 @@ import {
   formatMmSs,
   inferMachineEquipmentFamily,
   isExerciseResolvedDone,
+  isSelectorizedPinLoadedMachineName,
   resolveActiveDayDefaultVisibility,
   resolveExplicitWeightInputLabel,
   resolveMachinePhotoAsset,
@@ -1738,6 +1752,19 @@ declare global {
     stampGymStateLastUpdated?: typeof stampGymStateLastUpdated;
     GUEST_GYM_STATE_STORAGE_KEY?: string;
     USER_GYM_STATE_STORAGE_KEY_PREFIX?: string;
+    LAST_SIGNED_IN_EMAIL_STORAGE_KEY?: string;
+    FIRST_UNSYNCED_AT_STORAGE_KEY?: string;
+    STALE_UNSYNCED_WARNING_MS?: number;
+    readFirstUnsyncedAtMs?: typeof readFirstUnsyncedAtMs;
+    markLocalWriteUnsynced?: typeof markLocalWriteUnsynced;
+    clearUnsyncedTimestamp?: typeof clearUnsyncedTimestamp;
+    formatActionableSyncError?: typeof formatActionableSyncError;
+    classifyOfflineFirstSyncBannerState?: typeof classifyOfflineFirstSyncBannerState;
+    extractEmailFromStoredSupabaseToken?: typeof extractEmailFromStoredSupabaseToken;
+    readLastSignedInEmailFromStorage?: typeof readLastSignedInEmailFromStorage;
+    writeLastSignedInEmailToStorage?: typeof writeLastSignedInEmailToStorage;
+    clearLastSignedInEmailFromStorage?: typeof clearLastSignedInEmailFromStorage;
+    hydrateCachedBootStateFromStorage?: typeof hydrateCachedBootStateFromStorage;
     resolveScopedGymStateStorageKey?: typeof resolveScopedGymStateStorageKey;
     createNeutralUserProfile?: typeof createNeutralUserProfile;
     createNeutralDefaultGymState?: typeof createNeutralDefaultGymState;
@@ -2048,6 +2075,7 @@ declare global {
     formatMmSs?: typeof formatMmSs;
     inferMachineEquipmentFamily?: typeof inferMachineEquipmentFamily;
     isExerciseResolvedDone?: typeof isExerciseResolvedDone;
+    isSelectorizedPinLoadedMachineName?: typeof isSelectorizedPinLoadedMachineName;
     resolveMachinePhotoAsset?: typeof resolveMachinePhotoAsset;
     resolvePinnedTimerDefaultVisibility?: typeof resolvePinnedTimerDefaultVisibility;
     resolveActiveDayDefaultVisibility?: typeof resolveActiveDayDefaultVisibility;
@@ -2348,6 +2376,19 @@ if (typeof window !== 'undefined') {
   window.stampGymStateLastUpdated = stampGymStateLastUpdated;
   window.GUEST_GYM_STATE_STORAGE_KEY = GUEST_GYM_STATE_STORAGE_KEY;
   window.USER_GYM_STATE_STORAGE_KEY_PREFIX = USER_GYM_STATE_STORAGE_KEY_PREFIX;
+  window.LAST_SIGNED_IN_EMAIL_STORAGE_KEY = LAST_SIGNED_IN_EMAIL_STORAGE_KEY;
+  window.FIRST_UNSYNCED_AT_STORAGE_KEY = FIRST_UNSYNCED_AT_STORAGE_KEY;
+  window.STALE_UNSYNCED_WARNING_MS = STALE_UNSYNCED_WARNING_MS;
+  window.readFirstUnsyncedAtMs = readFirstUnsyncedAtMs;
+  window.markLocalWriteUnsynced = markLocalWriteUnsynced;
+  window.clearUnsyncedTimestamp = clearUnsyncedTimestamp;
+  window.formatActionableSyncError = formatActionableSyncError;
+  window.classifyOfflineFirstSyncBannerState = classifyOfflineFirstSyncBannerState;
+  window.extractEmailFromStoredSupabaseToken = extractEmailFromStoredSupabaseToken;
+  window.readLastSignedInEmailFromStorage = readLastSignedInEmailFromStorage;
+  window.writeLastSignedInEmailToStorage = writeLastSignedInEmailToStorage;
+  window.clearLastSignedInEmailFromStorage = clearLastSignedInEmailFromStorage;
+  window.hydrateCachedBootStateFromStorage = hydrateCachedBootStateFromStorage;
   window.resolveScopedGymStateStorageKey = resolveScopedGymStateStorageKey;
   window.createNeutralUserProfile = createNeutralUserProfile;
   window.createNeutralDefaultGymState = createNeutralDefaultGymState;
@@ -2663,6 +2704,7 @@ if (typeof window !== 'undefined') {
   window.formatMmSs = formatMmSs;
   window.inferMachineEquipmentFamily = inferMachineEquipmentFamily;
   window.isExerciseResolvedDone = isExerciseResolvedDone;
+  window.isSelectorizedPinLoadedMachineName = isSelectorizedPinLoadedMachineName;
   window.resolveMachinePhotoAsset = resolveMachinePhotoAsset;
   window.resolvePinnedTimerDefaultVisibility = resolvePinnedTimerDefaultVisibility;
   window.resolveActiveDayDefaultVisibility = resolveActiveDayDefaultVisibility;

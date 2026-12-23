@@ -126,21 +126,21 @@ test('3. RP Hypertrophy smart rep fallback triggers when user steps an auto-bump
 
 test('4. Multi-frequency chronological source formatter outputs clean unboxed context', () => {
   const res = resolveMostRecentChronologicalSession({
-    exId: 'sat_seated_calf',
-    exName: 'Seated Weighted Calf Raise',
+    exId: 'fri_face_pull',
+    exName: 'Standing Face Pulls',
     currentWeek: 2,
-    currentDayIdx: 4,
+    currentDayIdx: 3,
     workoutLogs: {
-      w1_1_tue_calf_1: { weight: '90', reps: '15', unit: 'lbs', done: true, updatedAt: 1000 },
-      w2_1_tue_calf_1: { weight: '100', reps: '15', unit: 'lbs', done: true, updatedAt: 2000 }
+      w1_0_mon_face_pull_1: { weight: '45', reps: '15', unit: 'lbs', done: true, updatedAt: 1000 },
+      w2_0_mon_face_pull_1: { weight: '50', reps: '15', unit: 'lbs', done: true, updatedAt: 2000 }
     },
     rirFeedbackBySession: {
-      w2_d1_tue_calf: {
+      w2_d0_mon_face_pull: {
         rirBucket: '3+',
         week: 2,
-        dayIdx: 1,
-        exId: 'tue_calf',
-        familyKey: 'family_calf_raise',
+        dayIdx: 0,
+        exId: 'mon_face_pull',
+        familyKey: 'family_face_pull',
         loggedAtISO: '2026-12-01T12:00:00.000Z'
       }
     },
@@ -148,9 +148,9 @@ test('4. Multi-frequency chronological source formatter outputs clean unboxed co
   });
 
   const label = formatChronologicalSourceContext(res, false);
-  assert.ok(label.includes('Day 2 (Earlier This Week)'));
-  assert.ok(label.includes('105 lbs × 15'));
-  assert.ok(label.includes('+5 lbs from 3+ RIR'));
+  assert.ok(label.includes('Day 1 (Earlier This Week)'));
+  assert.ok(label.includes('52.5 lbs × 15'));
+  assert.ok(label.includes('+2.5 lbs from 3+ RIR'));
 });
 
 test('5. Hands-free 3-phase unilateral hold transitions Left -> 10s Switch -> Right -> Complete via wall clock', () => {

@@ -1398,7 +1398,7 @@ test('Universal 22-Exercise Machine Database, Plain English, 0-lb Bar Math, Stri
   assert.equal(effCalf.altVideoUrl, 'https://www.youtube.com/watch?v=z0FtV_s_GVA');
   assert.equal(effCalf.altVideoUrl2, 'https://www.youtube.com/watch?v=1cvpm--Y-4I');
   assert.equal(effCalf.barWeight, 0);
-  assert.equal(effCalf.loadMode, 'plate_2sides');
+  assert.equal(effCalf.loadMode, 'pin_stack');
 
   // 2-Option Machine Loading Math (Plate-Loaded 2 Sides vs Pin Stack, 0 lb bar)
   const plateMath = mod.computeMachineWeightMath(90, 'lbs', 'plate_2sides');

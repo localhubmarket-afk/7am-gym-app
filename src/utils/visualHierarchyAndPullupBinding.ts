@@ -321,6 +321,8 @@ export interface PullupEntryLike {
   done?: boolean;
   skipped?: boolean;
   manualRepOverride?: boolean;
+  autoPrefilled?: boolean;
+  pyramidCascaded?: boolean;
   unit?: string;
 }
 
@@ -367,12 +369,15 @@ export function resolveBoundPullupSetReps(input: ResolveBoundPullupRepsInput): s
     return String(safeTarget);
   }
 
-  if (rawSaved !== '') {
-    return rawSaved;
+  if (input.isPyramidSession) {
+    if (entry && (entry.manualRepOverride || entry.pyramidCascaded) && rawSaved !== '') {
+      return rawSaved;
+    }
+    return String(safeSet);
   }
 
-  if (input.isPyramidSession) {
-    return String(safeSet);
+  if (rawSaved !== '') {
+    return rawSaved;
   }
 
   return '';

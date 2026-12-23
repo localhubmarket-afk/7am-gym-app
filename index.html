@@ -3138,9 +3138,186 @@
     // =========================================================================
     const GUEST_STORAGE_KEY = 'gym_state_guest';
     const USER_STORAGE_KEY_PREFIX = 'gym_state_';
+    const LAST_SIGNED_IN_EMAIL_KEY = 'gym_last_signed_in_email';
+    const FIRST_UNSYNCED_AT_KEY = 'gym_first_unsynced_at';
+    const STALE_UNSYNCED_WARNING_MS_LOCAL = 24 * 60 * 60 * 1000;
     const LEGACY_SHARED_STORAGE_KEYS = ['bws_vegan_7am_app_v1', 'bws_5day_gym_state_v1'];
     const STORAGE_KEY = GUEST_STORAGE_KEY;
     const TODAY_DAY_INDEX = (new Date().getDay() + 6) % 7; // 0 = Mon ... 3 = Thu ... 6 = Sun
+
+    function readLastSignedInEmailInline() {
+      if (typeof window !== 'undefined' && typeof window.readLastSignedInEmailFromStorage === 'function') {
+        return window.readLastSignedInEmailFromStorage(localStorage);
+      }
+      try {
+        const direct = normalizeScopedAccountEmailInline(localStorage.getItem(LAST_SIGNED_IN_EMAIL_KEY));
+        if (direct) return direct;
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (typeof k === 'string' && (/^sb-[a-z0-9_-]+-auth-token$/i.test(k) || k === 'supabase.auth.token')) {
+            const raw = localStorage.getItem(k);
+            if (!raw || !raw.trim()) continue;
+            try {
+              const parsed = JSON.parse(raw);
+              const candidate =
+                (parsed && parsed.user && parsed.user.email) ||
+                (parsed && parsed.currentSession && parsed.currentSession.user && parsed.currentSession.user.email) ||
+                (parsed && parsed.session && parsed.session.user && parsed.session.user.email) ||
+                '';
+              const clean = normalizeScopedAccountEmailInline(candidate);
+              if (clean) return clean;
+            } catch (_parseErr) {}
+          }
+        }
+      } catch (_e) {}
+      return '';
+    }
+
+    function writeLastSignedInEmailInline(rawEmail) {
+      const clean = normalizeScopedAccountEmailInline(rawEmail);
+      if (!clean) return '';
+      if (typeof window !== 'undefined' && typeof window.writeLastSignedInEmailToStorage === 'function') {
+        return window.writeLastSignedInEmailToStorage(localStorage, clean);
+      }
+      try { localStorage.setItem(LAST_SIGNED_IN_EMAIL_KEY, clean); } catch (_e) {}
+      return clean;
+    }
+
+    function clearLastSignedInEmailInline() {
+      if (typeof window !== 'undefined' && typeof window.clearLastSignedInEmailFromStorage === 'function') {
+        window.clearLastSignedInEmailFromStorage(localStorage);
+        return;
+      }
+      try { localStorage.removeItem(LAST_SIGNED_IN_EMAIL_KEY); } catch (_e) {}
+    }
+
+    function readFirstUnsyncedAtMsInline() {
+      if (typeof window !== 'undefined' && typeof window.readFirstUnsyncedAtMs === 'function') {
+        return window.readFirstUnsyncedAtMs(localStorage);
+      }
+      try {
+        const raw = localStorage.getItem(FIRST_UNSYNCED_AT_KEY);
+        if (!raw) return null;
+        const num = Number(raw);
+        if (Number.isFinite(num) && num > 0) return num;
+        const parsed = Date.parse(raw);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    function markLocalWriteUnsyncedInline(nowMs) {
+      const safeNow = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+      if (typeof window !== 'undefined' && typeof window.markLocalWriteUnsynced === 'function') {
+        return window.markLocalWriteUnsynced(localStorage, safeNow);
+      }
+      const existing = readFirstUnsyncedAtMsInline();
+      if (existing !== null) return existing;
+      try { localStorage.setItem(FIRST_UNSYNCED_AT_KEY, String(Math.floor(safeNow))); } catch (_e) {}
+      return Math.floor(safeNow);
+    }
+
+    function clearUnsyncedTimestampInline() {
+      if (typeof window !== 'undefined' && typeof window.clearUnsyncedTimestamp === 'function') {
+        window.clearUnsyncedTimestamp(localStorage);
+        return;
+      }
+      try { localStorage.removeItem(FIRST_UNSYNCED_AT_KEY); } catch (_e) {}
+    }
+
+    function classifyOfflineFirstBannerInline(opts) {
+      const o = opts || {};
+      const firstMs = o.firstUnsyncedAtMs !== undefined ? o.firstUnsyncedAtMs : readFirstUnsyncedAtMsInline();
+      const nowMs = typeof o.nowMs === 'number' && Number.isFinite(o.nowMs) ? o.nowMs : Date.now();
+      if (typeof window !== 'undefined' && typeof window.classifyOfflineFirstSyncBannerState === 'function') {
+        return window.classifyOfflineFirstSyncBannerState({
+          isGuest: Boolean(o.isGuest),
+          isSyncing: Boolean(o.isSyncing),
+          isOnline: o.isOnline !== undefined ? Boolean(o.isOnline) : (typeof navigator === 'undefined' || navigator.onLine !== false),
+          failureKind: o.failureKind || 'none',
+          httpStatus: o.httpStatus !== undefined ? o.httpStatus : null,
+          errorMessage: o.errorMessage || null,
+          firstUnsyncedAtMs: firstMs,
+          nowMs
+        });
+      }
+      if (o.failureKind === 'server_rejection') {
+        const st = typeof o.httpStatus === 'number' ? o.httpStatus : null;
+        const fallback = st === 401 || st === 403
+          ? 'Session expired — sign in again to sync to the cloud.'
+          : (st !== null && st >= 500
+              ? 'Cloud server could not save right now — your workout is safe on this device.'
+              : (String(o.errorMessage || '').trim() || 'Could not save to cloud — your workout is safe on this device.'));
+        return { severity: 'red', phase: 'error', label: fallback, detail: fallback, isStaleOver24h: false, firstUnsyncedAtMs: firstMs };
+      }
+      const isStale = Boolean(firstMs && (nowMs - firstMs) >= STALE_UNSYNCED_WARNING_MS_LOCAL);
+      if (isStale) {
+        return {
+          severity: 'amber',
+          phase: 'stale_unsynced',
+          label: 'Unsynced changes from 24h+ ago — connect to sync',
+          detail: 'Unsynced changes from 24h+ ago — connect to sync',
+          isStaleOver24h: true,
+          firstUnsyncedAtMs: firstMs
+        };
+      }
+      return {
+        severity: 'neutral',
+        phase: 'saved_on_device',
+        label: 'Saved on device',
+        detail: 'Saved on device — will sync automatically when connected.',
+        isStaleOver24h: false,
+        firstUnsyncedAtMs: firstMs
+      };
+    }
+
+    let silentSyncRetryTimer = null;
+    let silentSyncRetryAttempt = 0;
+
+    function cancelSilentSyncRetryLocal() {
+      if (silentSyncRetryTimer !== null) {
+        clearTimeout(silentSyncRetryTimer);
+        silentSyncRetryTimer = null;
+      }
+      silentSyncRetryAttempt = 0;
+    }
+
+    function scheduleSilentSyncRetryLocal() {
+      if (silentSyncRetryTimer !== null) return;
+      const delays = [5000, 15000, 30000, 60000];
+      const waitMs = delays[Math.min(silentSyncRetryAttempt, delays.length - 1)];
+      silentSyncRetryAttempt += 1;
+      silentSyncRetryTimer = setTimeout(() => {
+        silentSyncRetryTimer = null;
+        const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+        if (!isOnlineNow) {
+          updateQuietOfflineSyncBannerLocal('offline');
+          return;
+        }
+        const acct = resolveActiveSyncAccountMetaLocal();
+        if (!acct.endpoint || acct.accountKey === 'guest_local') {
+          cancelSilentSyncRetryLocal();
+          return;
+        }
+        if (isPullingCloudTruth || isLoginMergeInProgress || isDestructiveCloudPushDelayedLocal()) {
+          return;
+        }
+        if (readFirstUnsyncedAtMsInline() !== null || getPendingSyncOutboxCountLocal() > 0) {
+          pushStateToCloud('background_retry');
+        }
+      }, waitMs);
+    }
+
+    function updateQuietOfflineSyncBannerLocal(failureKind) {
+      const firstMs = markLocalWriteUnsyncedInline();
+      const banner = classifyOfflineFirstBannerInline({
+        failureKind: failureKind || 'network',
+        firstUnsyncedAtMs: firstMs
+      });
+      updateCloudSyncBadgeUI(banner.phase, banner.label, banner.detail);
+      return banner;
+    }
 
     function normalizeScopedAccountEmailInline(rawEmail) {
       if (typeof window !== 'undefined' && typeof window.normalizeSyncEmail === 'function') {
@@ -3755,7 +3932,27 @@
     function loadState(emailOverride) {
       // Always strip stale #state=... URL hashes on boot so desktop never replays old Week 1-2 snapshots
       stripStaleStateUrlHashInline();
-      const targetEmail = emailOverride !== undefined ? emailOverride : getActiveAuthenticatedEmailInline();
+      let targetEmail = emailOverride !== undefined ? emailOverride : getActiveAuthenticatedEmailInline();
+
+      // Cache-first local boot: before Supabase getSession() finishes resolving asynchronously,
+      // synchronously hydrate the last signed-in user's cached `gym_state_<email>` from localStorage
+      // so returning users immediately see their real week (e.g., Week 6) with zero Login or Week 1 flash.
+      if (emailOverride === undefined && !targetEmail && !hasAcceptedGuestModeInline()) {
+        const cachedBootEmail = readLastSignedInEmailInline();
+        if (cachedBootEmail) {
+          const cachedBootState = readScopedStateFromStorageInline(cachedBootEmail);
+          if (cachedBootState) {
+            targetEmail = cachedBootEmail;
+            window.__bootCachedAuthEmail = cachedBootEmail;
+            window.__hasBootCachedSnapshot = true;
+            window.__isAuthLoading = true;
+            const bootBase = buildNeutralStateForEmailInline(cachedBootEmail);
+            const bootMerged = Object.assign({}, bootBase, cachedBootState);
+            return normalizeLoadedStateShape(bootMerged, { runSeedCheck: true, isHydratingExistingCloudRow: false });
+          }
+        }
+      }
+
       const base = buildNeutralStateForEmailInline(targetEmail);
       const loaded = readScopedStateFromStorageInline(targetEmail);
       if (!loaded) {
@@ -4514,15 +4711,23 @@
           ? 'synced'
           : (phase === 'syncing' || phase === 'paused_undo' || phase === 'connecting'
               ? 'syncing'
-              : 'error');
+              : (phase === 'saved_on_device' || phase === 'local_only'
+                  ? 'saved_on_device'
+                  : (phase === 'stale_unsynced'
+                      ? 'stale_unsynced'
+                      : 'error')));
 
-      const rawErrorText = String(detailMessage || message || 'Sync Error: Unable to reach cloud database').trim();
+      const rawErrorText = String(detailMessage || message || 'Could not save to cloud — your workout is safe on this device.').trim();
       const conciseErrorText = formatConciseSyncErrorInline(rawErrorText, 120);
       const displayLabel = normalizedPhase === 'synced'
         ? 'Synced'
         : normalizedPhase === 'syncing'
           ? 'Syncing'
-          : conciseErrorText;
+          : normalizedPhase === 'saved_on_device'
+            ? (message || 'Saved on device')
+            : normalizedPhase === 'stale_unsynced'
+              ? 'Unsynced changes from 24h+ ago — connect to sync'
+              : conciseErrorText;
 
       if (indicatorEl) {
         indicatorEl.setAttribute('data-sync-phase', normalizedPhase);
@@ -4531,6 +4736,10 @@
           indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-emerald-400/45 bg-emerald-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-emerald-200';
         } else if (normalizedPhase === 'syncing') {
           indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-amber-950/65 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200';
+        } else if (normalizedPhase === 'saved_on_device') {
+          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-slate-700/75 bg-slate-900/75 px-2.5 py-1 text-[0.6875rem] font-semibold text-slate-300';
+        } else if (normalizedPhase === 'stale_unsynced') {
+          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/60 bg-amber-950/65 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200';
         } else {
           indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-rose-400/70 bg-rose-950/85 px-2.5 py-1 text-[0.6875rem] font-bold text-rose-100';
         }
@@ -4540,7 +4749,11 @@
           ? 'w-2 h-2 rounded-full bg-emerald-400 shrink-0'
           : normalizedPhase === 'syncing'
             ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0'
-            : 'w-2 h-2 rounded-full bg-rose-400 shrink-0';
+            : normalizedPhase === 'saved_on_device'
+              ? 'w-2 h-2 rounded-full bg-slate-400 shrink-0'
+              : normalizedPhase === 'stale_unsynced'
+                ? 'w-2 h-2 rounded-full bg-amber-400 shrink-0'
+                : 'w-2 h-2 rounded-full bg-rose-400 shrink-0';
       }
       if (textEl) {
         textEl.textContent = displayLabel;
@@ -4555,7 +4768,11 @@
           ? 'w-1.5 h-1.5 rounded-full bg-emerald-400'
           : normalizedPhase === 'syncing'
             ? 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse'
-            : 'w-1.5 h-1.5 rounded-full bg-rose-400';
+            : normalizedPhase === 'saved_on_device'
+              ? 'w-1.5 h-1.5 rounded-full bg-slate-400'
+              : normalizedPhase === 'stale_unsynced'
+                ? 'w-1.5 h-1.5 rounded-full bg-amber-400'
+                : 'w-1.5 h-1.5 rounded-full bg-rose-400';
       }
 
       const badge = document.getElementById('cloud-sync-badge');
@@ -4563,8 +4780,10 @@
         badge.textContent = displayLabel;
         if (normalizedPhase === 'synced') {
           badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
-        } else if (normalizedPhase === 'syncing') {
+        } else if (normalizedPhase === 'syncing' || normalizedPhase === 'stale_unsynced') {
           badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300';
+        } else if (normalizedPhase === 'saved_on_device') {
+          badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300';
         } else {
           badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-rose-500/25 text-rose-200';
         }
@@ -4872,10 +5091,12 @@
             }
           }).catch(() => {});
         }
-        const reasonText = !isOnlineNow
-          ? 'Offline: Saved locally (sync queued for reconnect)'
-          : (!activeEndpoint ? 'Sync Error: Cloud endpoint URL unavailable' : 'Syncing account sign-in...');
-        updateCloudSyncBadgeUI(!isOnlineNow || !activeEndpoint ? 'error' : 'syncing', reasonText, reasonText);
+        if (isLoginMergeInProgress) {
+          updateCloudSyncBadgeUI('syncing', 'Syncing', 'Syncing account sign-in...');
+        } else {
+          updateQuietOfflineSyncBannerLocal(!isOnlineNow ? 'offline' : 'network');
+          scheduleSilentSyncRetryLocal();
+        }
         if (typeof updateOfflineConnectivityBannerUI === 'function') {
           updateOfflineConnectivityBannerUI();
         }
@@ -4895,6 +5116,8 @@
         .then((pushRes) => {
           if (pushRes && pushRes.saved === true) {
             clearAllSyncOutboxesLocal();
+            clearUnsyncedTimestampInline();
+            cancelSilentSyncRetryLocal();
             return {
               synced: true,
               queuedToOutbox: false,
@@ -4903,7 +5126,40 @@
               reason: syncReason
             };
           }
-          const errReason = (pushRes && pushRes.error) ? String(pushRes.error) : 'Sync Error: Cloud database rejected write';
+          // Intentional abort (superseded by a newer tap/write), undo pause, guest, or pending onboarding
+          // MUST NEVER flash a false red "Cloud database rejected write" error banner.
+          if (
+            pushRes &&
+            (pushRes.aborted === true ||
+              pushRes.paused === true ||
+              pushRes.pendingOnboarding === true ||
+              pushRes.guestLocalOnly === true)
+          ) {
+            return {
+              synced: false,
+              aborted: Boolean(pushRes.aborted),
+              queuedToOutbox: false,
+              blockedByUndoGuard: Boolean(pushRes.paused),
+              blockedByEmptyStateGuard: false,
+              reason: syncReason
+            };
+          }
+          // Normal network/offline/timeout failure stays in quiet offline-first state (<24h neutral, >=24h amber)
+          if (pushRes && pushRes.transientOffline === true) {
+            updateQuietOfflineSyncBannerLocal('network');
+            scheduleSilentSyncRetryLocal();
+            return {
+              synced: false,
+              queuedToOutbox: true,
+              blockedByUndoGuard: false,
+              blockedByEmptyStateGuard: false,
+              reason: syncReason,
+              error: pushRes.error || null
+            };
+          }
+          const errReason = (pushRes && pushRes.error)
+            ? String(pushRes.error)
+            : 'Could not save to cloud — your workout is safe on this device.';
           updateCloudSyncBadgeUI('error', errReason, errReason);
           return {
             synced: false,
@@ -4914,16 +5170,16 @@
             error: errReason
           };
         })
-        .catch((err) => {
-          const errMsg = 'Sync Error: ' + (err && err.message ? err.message : 'Unexpected sync exception');
-          updateCloudSyncBadgeUI('error', errMsg, errMsg);
+        .catch(() => {
+          const banner = updateQuietOfflineSyncBannerLocal('network');
+          scheduleSilentSyncRetryLocal();
           return {
             synced: false,
             queuedToOutbox: true,
             blockedByUndoGuard: false,
             blockedByEmptyStateGuard: false,
             reason: syncReason,
-            error: errMsg
+            error: banner.label
           };
         });
     }
@@ -5012,10 +5268,34 @@
         if (state && (state.isExplicitLoggedOutGuest || (state.userProfile && state.userProfile.explicitLoggedOut))) {
           updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         } else {
-          const msg = fallbackMessage || 'Working offline with saved local data';
-          updateCloudSyncBadgeUI('error', msg, msg);
+          const banner = classifyOfflineFirstBannerInline({
+            failureKind: 'network',
+            firstUnsyncedAtMs: readFirstUnsyncedAtMsInline()
+          });
+          updateCloudSyncBadgeUI(banner.phase, banner.label, fallbackMessage || banner.detail);
         }
       }
+    }
+
+    const CLOUD_WRITE_TIMEOUT_MS_LOCAL = 10000;
+
+    async function refreshSupabaseAuthTokenOnceLocal() {
+      try {
+        const sbClient =
+          (typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null) ||
+          window.supabaseClient ||
+          null;
+        if (!sbClient || !sbClient.auth || typeof sbClient.auth.refreshSession !== 'function') {
+          return null;
+        }
+        const refreshed = await sbClient.auth.refreshSession();
+        const nextSess = refreshed && refreshed.data ? refreshed.data.session : null;
+        if (nextSess && nextSess.user) {
+          window.__liveSupabaseSession = nextSess;
+          return nextSess;
+        }
+      } catch (_refreshErr) {}
+      return null;
     }
 
     function pushStateToCloud(pushReason, pushOpts) {
@@ -5046,11 +5326,7 @@
         updateCloudSyncBadgeUI('syncing', 'Syncing', 'Cloud push paused (5s undo window)...');
         return Promise.resolve({ saved: false, paused: true });
       }
-      if (
-        pushReason !== 'local_newer_sync' &&
-        pushReason !== 'background_input' &&
-        pushReason !== 'state_mutation'
-      ) {
+      if (pushReason !== 'local_newer_sync') {
         stampStateTimestampLocal();
       } else if (!state.last_updated && !state.updatedAt) {
         stampStateTimestampLocal();
@@ -5071,12 +5347,18 @@
         : payloadJson.length;
       const useUnloadKeepalive = Boolean(pushOpts && pushOpts.unload === true && byteLength < 60000);
 
-      const headers = {
-        'Content-Type': isVercelApi ? 'application/json' : 'text/plain;charset=utf-8'
+      const buildPushHeaders = (sessionObj) => {
+        const hdrs = {
+          'Content-Type': isVercelApi ? 'application/json' : 'text/plain;charset=utf-8'
+        };
+        if (isVercelApi && acctMeta.accountKey) {
+          hdrs['X-Account-Key'] = acctMeta.accountKey;
+        }
+        if (isVercelApi && sessionObj && typeof sessionObj.access_token === 'string' && sessionObj.access_token.trim()) {
+          hdrs.Authorization = 'Bearer ' + sessionObj.access_token.trim();
+        }
+        return hdrs;
       };
-      if (isVercelApi && acctMeta.accountKey) {
-        headers['X-Account-Key'] = acctMeta.accountKey;
-      }
 
       // Cancel any previous in-flight push intentionally superseded by this newer sync
       if (activeCloudPushController) {
@@ -5086,14 +5368,24 @@
       const pushAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       activeCloudPushController = pushAbortCtrl;
 
-      return fetchWithHardTimeoutInline(url, {
-        method: isFirebase ? 'PUT' : 'POST',
-        cache: 'no-store',
-        keepalive: useUnloadKeepalive,
-        signal: pushAbortCtrl ? pushAbortCtrl.signal : undefined,
-        headers,
-        body: payloadJson
-      }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL).then(async (r) => {
+      const executePushFetch = (sessionObj) =>
+        fetchWithHardTimeoutInline(url, {
+          method: isFirebase ? 'PUT' : 'POST',
+          cache: 'no-store',
+          keepalive: useUnloadKeepalive,
+          signal: pushAbortCtrl ? pushAbortCtrl.signal : undefined,
+          headers: buildPushHeaders(sessionObj),
+          body: payloadJson
+        }, CLOUD_WRITE_TIMEOUT_MS_LOCAL);
+
+      return executePushFetch(window.__liveSupabaseSession || null).then(async (r) => {
+        // Retry once after refreshing an expired Supabase token on HTTP 401
+        if (r.status === 401 && isVercelApi) {
+          const refreshedSession = await refreshSupabaseAuthTokenOnceLocal();
+          if (refreshedSession) {
+            r = await executePushFetch(refreshedSession);
+          }
+        }
         if (activeCloudPushController === pushAbortCtrl) activeCloudPushController = null;
         const rawText = await r.text();
         let res = {};
@@ -5110,17 +5402,33 @@
           const remoteTs = res.updatedAt || res.last_updated || new Date().toISOString();
           applyAuthoritativeRemoteStateLocal(res.data, remoteTs, 'cloud_pull');
           clearAllSyncOutboxesLocal();
+          clearUnsyncedTimestampInline();
+          cancelSilentSyncRetryLocal();
           updateCloudSyncBadgeUI('synced', 'Synced', 'Hydrated newer cloud progress from another device.');
           return { saved: true, conflictResolved: 'remote_newer', updatedAt: remoteTs };
         }
 
-        if (!r.ok || (res && (res.configured === false || res.saved === false))) {
-          const exactErr = (res && typeof res.error === 'string' && res.error.trim())
-            || (res && res.configured === false
-              ? 'Sync Error: Cloud DB not configured on server (missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).'
-              : `Sync Error: POST /api/state failed (HTTP ${r.status}).`);
-          updateCloudSyncBadgeUI('error', exactErr, exactErr);
-          return Object.assign({}, res, { saved: false, error: exactErr });
+        if (res && res.configured === false) {
+          updateCloudSyncBadgeUI('saved_on_device', 'Saved on device', 'Saved on device');
+          return Object.assign({}, res, { saved: false, transientOffline: true });
+        }
+
+        if (!r.ok || (res && res.saved === false)) {
+          const firstMs = markLocalWriteUnsyncedInline();
+          const rawServerErr = (res && typeof res.error === 'string' && res.error.trim()) || '';
+          const banner = classifyOfflineFirstBannerInline({
+            failureKind: 'server_rejection',
+            httpStatus: r.status,
+            errorMessage: rawServerErr,
+            firstUnsyncedAtMs: firstMs
+          });
+          updateCloudSyncBadgeUI('error', banner.label, banner.detail);
+          return Object.assign({}, res, {
+            saved: false,
+            serverRejection: true,
+            httpStatus: r.status,
+            error: banner.label
+          });
         }
 
         const serverTs = (res && typeof res.updatedAt === 'string' && res.updatedAt)
@@ -5137,6 +5445,8 @@
           eng.recordKnownCloudLoggedSetCount(window.countTotalLoggedSetsInState(state));
         }
         clearAllSyncOutboxesLocal();
+        clearUnsyncedTimestampInline();
+        cancelSilentSyncRetryLocal();
         updateCloudSyncBadgeUI('synced', 'Synced', 'All workout & nutrition data synced to cloud.');
         return Object.assign({}, res, { saved: true });
       }).catch((err) => {
@@ -5146,16 +5456,12 @@
         }
         const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
         const isTimeout = Boolean(err && (err.name === 'StartupTimeoutError' || /timed out/i.test(String(err.message || err))));
-        const exactNetErr = !isOnlineNow
-          ? 'Offline: Saved locally (will sync when online)'
-          : isTimeout
-            ? 'Sync timeout — saved locally on this device'
-            : ('Sync Error: ' + (err && err.message ? err.message : 'Network failure contacting /api/state'));
-        updateCloudSyncBadgeUI('error', exactNetErr, exactNetErr);
-        return { saved: false, error: exactNetErr };
+        const banner = updateQuietOfflineSyncBannerLocal(!isOnlineNow ? 'offline' : (isTimeout ? 'timeout' : 'network'));
+        scheduleSilentSyncRetryLocal();
+        return { saved: false, transientOffline: true, error: banner.label };
       }).finally(() => {
         if (!isPullingCloudTruth && cloudSyncTimeout === null && !isDestructiveCloudPushDelayedLocal()) {
-          ensureSyncBadgeNotStuckOnSyncingInline('Saved locally — cloud sync will retry');
+          ensureSyncBadgeNotStuckOnSyncingInline('Saved on device — will sync automatically');
         }
       });
     }
@@ -5525,8 +5831,12 @@
       }
       const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
       if (!isOnlineNow) {
-        const offMsg = 'Offline: Displaying saved local data (sync queued).';
-        updateCloudSyncBadgeUI('error', offMsg, offMsg);
+        const banner = classifyOfflineFirstBannerInline({
+          failureKind: 'offline',
+          isOnline: false,
+          firstUnsyncedAtMs: readFirstUnsyncedAtMsInline()
+        });
+        updateCloudSyncBadgeUI(banner.phase, banner.label, banner.detail);
         return Promise.resolve(false);
       }
 
@@ -5563,11 +5873,18 @@
             }
           }
           if (!r.ok || !res || res.configured === false || res.ok === false) {
-            const exactErr = (res && typeof res.error === 'string' && res.error.trim())
-              || (res && res.configured === false
-                ? 'Sync Error: Cloud DB not configured on server (missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).'
-                : `Sync Error: GET /api/state failed (HTTP ${r.status}).`);
-            updateCloudSyncBadgeUI('error', exactErr, exactErr);
+            if (res && res.configured === false) {
+              updateCloudSyncBadgeUI('saved_on_device', 'Saved on device', 'Saved on device');
+              return false;
+            }
+            const rawErr = (res && typeof res.error === 'string' && res.error.trim()) || '';
+            const banner = classifyOfflineFirstBannerInline({
+              failureKind: 'server_rejection',
+              httpStatus: r.status,
+              errorMessage: rawErr,
+              firstUnsyncedAtMs: readFirstUnsyncedAtMsInline()
+            });
+            updateCloudSyncBadgeUI('error', banner.label, banner.detail);
             return false;
           }
 
@@ -5630,16 +5947,17 @@
             return false;
           }
           const isTimeout = Boolean(err && (err.name === 'StartupTimeoutError' || /timed out/i.test(String(err.message || err))));
-          const exactErr = isTimeout
-            ? 'Sync timeout — displaying saved local data'
-            : ('Sync Error: ' + (err && err.message ? err.message : 'Network error reading /api/state'));
-          updateCloudSyncBadgeUI('error', exactErr, exactErr);
+          const banner = classifyOfflineFirstBannerInline({
+            failureKind: isTimeout ? 'timeout' : 'network',
+            firstUnsyncedAtMs: readFirstUnsyncedAtMsInline()
+          });
+          updateCloudSyncBadgeUI(banner.phase, banner.label, banner.detail);
           return false;
         })
         .finally(() => {
           isPullingCloudTruth = false;
           if (cloudSyncTimeout === null && !isDestructiveCloudPushDelayedLocal()) {
-            ensureSyncBadgeNotStuckOnSyncingInline('Displaying saved local data');
+            ensureSyncBadgeNotStuckOnSyncingInline('Saved on device');
           }
         });
     }
@@ -5795,6 +6113,9 @@
       // Save strictly to the per-user scoped localStorage key (`gym_state_<email>` or `gym_state_guest`)
       try {
         localStorage.setItem(activeScopedKey, jsonStr);
+        if (!isGuestLocalOnly && acctMeta.email) {
+          writeLastSignedInEmailInline(acctMeta.email);
+        }
       } catch (err) {}
       // Save to window.name scoped strictly to activeScopedKey so accounts never share window.name state
       try {
@@ -5826,8 +6147,8 @@
         const resolvedReason = syncReason || 'state_mutation';
         if (!isOnlineNow) {
           queueStateToSyncOutboxLocal(resolvedReason, null);
-          const offMsg = 'Offline: Saved locally (will sync when online)';
-          updateCloudSyncBadgeUI('error', offMsg, offMsg);
+          updateQuietOfflineSyncBannerLocal('offline');
+          scheduleSilentSyncRetryLocal();
           if (typeof updateOfflineConnectivityBannerUI === 'function') {
             updateOfflineConnectivityBannerUI();
           }
@@ -5843,8 +6164,7 @@
             pushStateToCloud(resolvedReason);
           }, debounceDelay);
         } else {
-          const noEndpointErr = 'Sync Error: Cloud endpoint URL unavailable.';
-          updateCloudSyncBadgeUI('error', noEndpointErr, noEndpointErr);
+          updateQuietOfflineSyncBannerLocal('network');
         }
       }
     }
@@ -7598,6 +7918,25 @@
       });
 
       // Also scan state.workoutLogs across ALL weeks & days by strict canonical exerciseID & Child Variant ID
+      const parseTsFlexibleInline = (entry) => {
+        if (!entry || typeof entry !== 'object') return 0;
+        const cands = [entry.completedAt, entry.loggedAt, entry.updatedAt];
+        let best = 0;
+        for (let i = 0; i < cands.length; i++) {
+          const raw = cands[i];
+          if (typeof raw === 'number' && Number.isFinite(raw) && raw > best) {
+            best = raw;
+          } else if (typeof raw === 'string' && raw.trim()) {
+            const p = Date.parse(raw.trim());
+            if (Number.isFinite(p) && p > best) best = p;
+            else {
+              const n = Number(raw.trim());
+              if (Number.isFinite(n) && n > best) best = n;
+            }
+          }
+        }
+        return best;
+      };
       if (state && state.workoutLogs && typeof state.workoutLogs === 'object') {
         const groupedBySlot = {};
         Object.keys(state.workoutLogs).forEach(k => {
@@ -7607,7 +7946,8 @@
           if (
             requiredChildVariantId &&
             entry.childVariantId &&
-            entry.childVariantId !== requiredChildVariantId
+            entry.childVariantId !== requiredChildVariantId &&
+            !(/__default$/i.test(requiredChildVariantId) && /__default$/i.test(entry.childVariantId))
           ) {
             return;
           }
@@ -7618,26 +7958,29 @@
           ) {
             return;
           }
-          const m = /^w(\d+)_(\d+)_(.+)_(\d+)$/.exec(k);
-          if (!m) return;
-          const wNum = parseInt(m[1], 10);
-          const dNum = parseInt(m[2], 10);
-          const rawKeyExId = m[3];
-          const sNum = parseInt(m[4], 10);
+          const mBonus = /^w(\d+)_d(\d+)_ai_bonus_(.+)_(?:s)?(\d+)$/i.exec(k);
+          const mWeek = !mBonus ? /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(k) : null;
+          const mLegacy = (!mBonus && !mWeek) ? /^(\d+)_(.+)_(\d+)$/i.exec(k) : null;
+          if (!mBonus && !mWeek && !mLegacy) return;
+          const wNum = mBonus ? parseInt(mBonus[1], 10) : (mWeek ? parseInt(mWeek[1], 10) : 1);
+          const dNum = mBonus ? parseInt(mBonus[2], 10) : (mWeek ? parseInt(mWeek[2], 10) : parseInt(mLegacy[1], 10));
+          const rawKeyExId = mBonus ? mBonus[3] : (mWeek ? mWeek[3] : mLegacy[2]);
+          const sNum = mBonus ? parseInt(mBonus[4], 10) : (mWeek ? parseInt(mWeek[4], 10) : parseInt(mLegacy[3], 10));
           if (wNum === Number(currentWeek) && dNum === Number(currentDayIdx)) return;
           if (resolveCanonicalExerciseIdInline(rawKeyExId, '') !== canonicalId) return;
+          const entryTs = parseTsFlexibleInline(entry);
           const slotTag = `w${wNum}_d${dNum}`;
           if (!groupedBySlot[slotTag]) {
             groupedBySlot[slotTag] = {
               exerciseID: canonicalId,
               childVariantId: entry.childVariantId || requiredChildVariantId || null,
-              timestamp: Number(entry.updatedAt) || (wNum * 100 + dNum),
+              timestamp: entryTs,
               week: wNum,
               dayIdx: dNum,
               sets: []
             };
-          } else if (Number(entry.updatedAt) > groupedBySlot[slotTag].timestamp) {
-            groupedBySlot[slotTag].timestamp = Number(entry.updatedAt);
+          } else if (entryTs > groupedBySlot[slotTag].timestamp) {
+            groupedBySlot[slotTag].timestamp = entryTs;
           }
           groupedBySlot[slotTag].sets.push({
             setIdx: sNum,
@@ -7650,8 +7993,12 @@
         });
         Object.values(groupedBySlot).forEach(g => {
           g.sets.sort((a, b) => Number(a.setIdx) - Number(b.setIdx));
-          const alreadyInHistory = candidates.some(c => Number(c.week) === g.week && Number(c.dayIdx) === g.dayIdx);
-          if (!alreadyInHistory) candidates.push(g);
+          const existingIdx = candidates.findIndex(c => Number(c.week) === g.week && Number(c.dayIdx) === g.dayIdx);
+          if (existingIdx < 0) {
+            candidates.push(g);
+          } else if (g.timestamp > (Number(candidates[existingIdx].timestamp) || 0)) {
+            candidates[existingIdx] = g;
+          }
         });
       }
 
@@ -13732,8 +14079,9 @@
       const n = Math.max(1, parseInt(loggedReps, 10) || k);
       const suggestedRepsBySet = {};
       for (let nextSet = k + 1; nextSet <= safeTotalSets; nextSet++) {
-        // Strict Pyramid Auto-Increment: Set k target reps strictly equals k (e.g., Set 6 = 6, Set 8 = 8, Set 9 = 9)
-        suggestedRepsBySet[nextSet] = String(nextSet);
+        // Pyramid Auto-Increment: logging `n` reps on Set `k` suggests `n + 1` for Set `k + 1`
+        // and `+1` per subsequent pyramid set (e.g., logging 1 on Set 1 -> 2, 3, 4, 5).
+        suggestedRepsBySet[nextSet] = String(Math.max(nextSet, n + (nextSet - k)));
       }
       return {
         restSec: Math.max(10, n * 10),
@@ -14130,7 +14478,7 @@
             optionId: 'seated_calf_press_extension_machine',
             name: 'Seated Calf Press / Extension Machine',
             subtypeLabel: 'Seated Calf Press / Extension Machine (Footplate Push)',
-            loadMode: 'plate_2sides',
+            loadMode: 'pin_stack',
             primaryVideoUrl: 'https://www.youtube.com/watch?v=ZmDiJvXx344',
             altVideoUrl: 'https://www.youtube.com/watch?v=z0FtV_s_GVA',
             altVideoUrl2: 'https://www.youtube.com/watch?v=1cvpm--Y-4I',
@@ -14183,7 +14531,7 @@
             optionId: 'seated_calf_press_for_standing_calf',
             name: 'Seated Calf Press / Extension Machine',
             subtypeLabel: 'Seated Calf Press / Extension Machine (Footplate Push)',
-            loadMode: 'plate_2sides',
+            loadMode: 'pin_stack',
             primaryVideoUrl: 'https://www.youtube.com/watch?v=ZmDiJvXx344',
             altVideoUrl: 'https://www.youtube.com/watch?v=z0FtV_s_GVA',
             altVideoUrl2: 'https://www.youtube.com/watch?v=1cvpm--Y-4I',
@@ -14353,12 +14701,16 @@
       const catalogById = getAllKnownExercisesByIdMap();
       let didChange = false;
 
-      // Upgrade any existing sat_seated_calf swap that used the old knee-lever video (z1N8ZRsb4bg) to Seated Calf Press / Extension Machine (ZmDiJvXx344)
+      // Upgrade any existing sat_seated_calf swap that used the old knee-lever video (z1N8ZRsb4bg)
+      // or legacy `plate_2sides` loadMode on Seated Calf Press / Extension Machine to pin_stack
       const existingCalf = state.exerciseSwaps.sat_seated_calf;
       if (
         existingCalf &&
         (existingCalf.videoUrl === 'https://www.youtube.com/watch?v=z1N8ZRsb4bg' ||
-          existingCalf.name === 'Seated Calf Raise Machine')
+          existingCalf.name === 'Seated Calf Raise Machine' ||
+          (/seated\s+calf\s+press/i.test(String(existingCalf.name || '')) &&
+            existingCalf.loadMode !== 'pin_stack' &&
+            !existingCalf.manualLoadModeOverride))
       ) {
         const calfCat = UNIVERSAL_MACHINE_SWAPS.find(c => c.categoryId === 'bent_knee_calf_raise');
         const calfOpt0 = calfCat && calfCat.options[0];
@@ -14369,7 +14721,7 @@
             optionIndex: 0,
             optionId: calfOpt0.optionId,
             name: calfOpt0.name,
-            loadMode: calfOpt0.loadMode,
+            loadMode: 'pin_stack',
             primaryVideoUrl: calfOpt0.primaryVideoUrl,
             altVideoUrl: calfOpt0.altVideoUrl,
             altVideoUrl2: calfOpt0.altVideoUrl2 || '',
@@ -14379,12 +14731,15 @@
             formSetup: calfOpt0.formSetup,
             scope: 'all'
           });
+          if (state.barbellConfig && state.barbellConfig.sat_seated_calf && !state.barbellConfig.sat_seated_calf.manualLoadModeOverride) {
+            state.barbellConfig.sat_seated_calf.machineLoadMode = 'pin_stack';
+          }
           upsertSharedMachineDatabase({
             originalExKey: 'sat_seated_calf',
             machineId: calfOpt0.optionId,
             machineName: calfOpt0.name,
             machineSubtype: calfOpt0.subtypeLabel || calfOpt0.name,
-            loadMode: calfOpt0.loadMode,
+            loadMode: 'pin_stack',
             simpleSteps: calfOpt0.formSetup,
             targetMuscles: calfOpt0.targetMuscle,
             videoUrl: calfOpt0.primaryVideoUrl,
@@ -15299,15 +15654,17 @@
         done: dataObj.done !== undefined ? !!dataObj.done : !!(prevW.done || prevU.done),
         skipped: dataObj.skipped !== undefined ? !!dataObj.skipped : !!(prevW.skipped || prevU.skipped),
         manualRepOverride: dataObj.manualRepOverride !== undefined ? !!dataObj.manualRepOverride : !!(prevW.manualRepOverride || prevU.manualRepOverride),
+        pyramidCascaded: dataObj.pyramidCascaded !== undefined ? !!dataObj.pyramidCascaded : !!(prevW.pyramidCascaded || prevU.pyramidCascaded),
+        autoPrefilled: dataObj.autoPrefilled !== undefined ? !!dataObj.autoPrefilled : Boolean(!dataObj.done && !dataObj.manualRepOverride && !dataObj.pyramidCascaded && (prevW.autoPrefilled || prevU.autoPrefilled)),
         unit: dataObj.unit || prevW.unit || getExerciseUnit(mapInfo.exId)
       };
 
       state.workoutLogs[wKey] = Object.assign({}, prevW, merged);
       if (w === 1) {
         state.workoutLogs[`${mapInfo.dayIdx}_${mapInfo.exId}_${setIdx}`] = Object.assign({}, state.workoutLogs[wKey]);
-        state.pullupLogs[uLegacyKey] = { reps: merged.reps, done: merged.done, skipped: merged.skipped, manualRepOverride: merged.manualRepOverride, weight: merged.weight };
+        state.pullupLogs[uLegacyKey] = { reps: merged.reps, done: merged.done, skipped: merged.skipped, manualRepOverride: merged.manualRepOverride, pyramidCascaded: merged.pyramidCascaded, autoPrefilled: merged.autoPrefilled, weight: merged.weight };
       }
-      state.pullupLogs[uWeekKey] = { reps: merged.reps, done: merged.done, skipped: merged.skipped, manualRepOverride: merged.manualRepOverride, weight: merged.weight };
+      state.pullupLogs[uWeekKey] = { reps: merged.reps, done: merged.done, skipped: merged.skipped, manualRepOverride: merged.manualRepOverride, pyramidCascaded: merged.pyramidCascaded, autoPrefilled: merged.autoPrefilled, weight: merged.weight };
       state.pullUpLogs = state.pullupLogs;
     }
 
@@ -16471,24 +16828,28 @@
       exList.forEach((ex) => {
         if (!ex || !ex.id) return;
         const totalSets = Math.max(1, Number(ex.sets) || 3);
+        const pullupDayNum = PULLUP_EX_ID_TO_DAY[ex.id] || 0;
+        const isPyramidEx = pullupDayNum ? isPullupSessionPyramidMode(pullupDayNum, safeW) : false;
         const lastSug = getPreviousWeekSuggestion(safeW, safeD, ex.id, totalSets, ex.name);
-        if (!lastSug || (String(lastSug.weight || '').trim() === '' && String(lastSug.reps || '').trim() === '')) return;
+        if (!isPyramidEx && (!lastSug || (String(lastSug.weight || '').trim() === '' && String(lastSug.reps || '').trim() === ''))) return;
         const exUnit = typeof getExerciseUnit === 'function' ? getExerciseUnit(ex.id) : (state.weightUnit || 'lbs');
-        let fillWeight = String(lastSug.weight || '').trim();
-        if (fillWeight !== '' && lastSug.unit && lastSug.unit !== exUnit && typeof convertAndRoundWeight === 'function') {
+        let fillWeight = lastSug ? String(lastSug.weight || '').trim() : (isPyramidEx ? '0' : '');
+        if (fillWeight !== '' && lastSug && lastSug.unit && lastSug.unit !== exUnit && typeof convertAndRoundWeight === 'function') {
           const conv = convertAndRoundWeight(fillWeight, lastSug.unit);
           if (conv) fillWeight = String(conv.rounded);
         }
-        const fillReps = String(lastSug.reps || '').trim();
+        const fillReps = lastSug ? String(lastSug.reps || '').trim() : '';
         const logKeyIndex = (assign && assign.isBonusRepeat && ex.id !== 'cable_ab_crunch')
           ? assign.logSlotKey
           : (ex.id === 'cable_ab_crunch' ? safeD : (dayObj.isWizardGenerated || dayObj.isAiBonusWorkout ? safeD : slotIdx));
 
         for (let s = 1; s <= totalSets; s++) {
           const logKey = `w${safeW}_${logKeyIndex}_${ex.id}_${s}`;
+          // Pyramid Day ALWAYS initializes unlogged sets as 1, 2, 3, 4, ... (never flat prior-set reps like 2 across all sets)
+          const setRepsVal = isPyramidEx ? String(s) : fillReps;
           state.workoutLogs[logKey] = {
             weight: fillWeight,
-            reps: fillReps,
+            reps: setRepsVal,
             done: false,
             isLogged: false,
             autoPrefilled: true,
@@ -17509,6 +17870,8 @@
             done: !!(wEntry ? wEntry.done : (uEntry && uEntry.done)),
             skipped: !!(wEntry ? wEntry.skipped : (uEntry && uEntry.skipped)),
             manualRepOverride: !!(wEntry ? wEntry.manualRepOverride : (uEntry && uEntry.manualRepOverride)),
+            pyramidCascaded: !!(wEntry ? wEntry.pyramidCascaded : (uEntry && uEntry.pyramidCascaded)),
+            autoPrefilled: !!(wEntry ? wEntry.autoPrefilled : (uEntry && uEntry.autoPrefilled)),
             unit: (wEntry && wEntry.unit) || getExerciseUnit(exId)
           };
         }
@@ -17557,50 +17920,52 @@
       return null;
     }
 
-    // For Daily Cable Abdominal Crunch: Pre-fill from the LAST set of the most recent prior day/week!
+    // For Daily Cable Abdominal Crunch: Scan ALL weeks & days and pick strictly most recent completion
     function getPreviousDayAbSuggestion(currentWeek, currentDayIdx, setIdx) {
-      // 1. Check earlier days in currentWeek (from yesterday back to Day 1)
-      for (let d = currentDayIdx - 1; d >= 0; d--) {
-        const prev = findLastCompletedSetEntryForSlot(currentWeek, d, 'cable_ab_crunch');
-        if (prev) {
-          return {
-            sourceLabel: `Day ${d + 1}`,
-            isDailyPrev: true,
-            weight: prev.weight,
-            reps: prev.reps,
-            unit: prev.unit || getExerciseUnit('cable_ab_crunch')
-          };
-        }
-      }
-      // 2. Check previous weeks from Day 7 down to Day 1
-      for (let w = currentWeek - 1; w >= 1; w--) {
-        for (let d = 6; d >= 0; d--) {
-          const prev = findLastCompletedSetEntryForSlot(w, d, 'cable_ab_crunch');
-          if (prev) {
-            return {
-              sourceLabel: `Wk ${w} • Day ${d + 1}`,
-              isDailyPrev: true,
-              weight: prev.weight,
-              reps: prev.reps,
-              unit: prev.unit || getExerciseUnit('cable_ab_crunch')
-            };
-          }
-        }
-      }
-      // 3. Also check later days in currentWeek if user logged days out of sequence
-      for (let d = 6; d > currentDayIdx; d--) {
-        const prev = findLastCompletedSetEntryForSlot(currentWeek, d, 'cable_ab_crunch');
-        if (prev) {
-          return {
-            sourceLabel: `Day ${d + 1}`,
-            isDailyPrev: true,
-            weight: prev.weight,
-            reps: prev.reps,
-            unit: prev.unit || getExerciseUnit('cable_ab_crunch')
-          };
-        }
-      }
-      return null;
+      const candidates = [];
+      const logs = (state && state.workoutLogs && typeof state.workoutLogs === 'object') ? state.workoutLogs : {};
+      Object.keys(logs).forEach((k) => {
+        const entry = logs[k];
+        if (!entry || entry.done !== true || entry.isLogged === false) return;
+        if (String(entry.weight || '').trim() === '' && String(entry.reps || '').trim() === '') return;
+        const mBonus = /^w(\d+)_d(\d+)_ai_bonus_(.+)_(?:s)?(\d+)$/i.exec(k);
+        const mWeek = !mBonus ? /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(k) : null;
+        const mLegacy = (!mBonus && !mWeek) ? /^(\d+)_(.+)_(\d+)$/i.exec(k) : null;
+        if (!mBonus && !mWeek && !mLegacy) return;
+        const wNum = mBonus ? parseInt(mBonus[1], 10) : (mWeek ? parseInt(mWeek[1], 10) : 1);
+        const dNum = mBonus ? parseInt(mBonus[2], 10) : (mWeek ? parseInt(mWeek[2], 10) : parseInt(mLegacy[1], 10));
+        const exKey = mBonus ? mBonus[3] : (mWeek ? mWeek[3] : mLegacy[2]);
+        const sNum = mBonus ? parseInt(mBonus[4], 10) : (mWeek ? parseInt(mWeek[4], 10) : parseInt(mLegacy[3], 10));
+        if (String(exKey || '').toLowerCase() !== 'cable_ab_crunch') return;
+        if (wNum === Number(currentWeek) && dNum === Number(currentDayIdx)) return;
+        const tsRaw = entry.completedAt || entry.loggedAt || entry.updatedAt;
+        const tsMs = typeof tsRaw === 'number' && Number.isFinite(tsRaw)
+          ? tsRaw
+          : (typeof tsRaw === 'string' && tsRaw.trim() ? (Date.parse(tsRaw.trim()) || Number(tsRaw.trim()) || 0) : 0);
+        candidates.push({
+          week: wNum,
+          dayIdx: dNum,
+          setIdx: sNum,
+          tsMs,
+          entry
+        });
+      });
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => {
+        if (b.tsMs !== a.tsMs) return b.tsMs - a.tsMs;
+        if (b.week !== a.week) return b.week - a.week;
+        if (b.dayIdx !== a.dayIdx) return b.dayIdx - a.dayIdx;
+        return b.setIdx - a.setIdx;
+      });
+      const best = candidates[0];
+      return {
+        week: best.week,
+        sourceLabel: best.week === Number(currentWeek) ? `Day ${best.dayIdx + 1}` : `Wk ${best.week} • Day ${best.dayIdx + 1}`,
+        isDailyPrev: true,
+        weight: best.entry.weight,
+        reps: best.entry.reps,
+        unit: best.entry.unit || getExerciseUnit('cable_ab_crunch')
+      };
     }
 
     function getPreviousWeekSuggestion(currentWeek, dayIdx, exId, setIdx, exName) {
@@ -17652,7 +18017,13 @@
         Object.keys(state.workoutLogs).forEach((lk) => {
           const item = state.workoutLogs[lk];
           if (!item || typeof item !== 'object') return;
-          if (item.childVariantId && item.childVariantId !== activeChildVariantId) return;
+          if (
+            item.childVariantId &&
+            item.childVariantId !== activeChildVariantId &&
+            !(isNonDefaultVariantActive === false && /__default$/i.test(item.childVariantId))
+          ) {
+            return;
+          }
           if (isNonDefaultVariantActive && !item.childVariantId) return;
           variantScopedWorkoutLogs[lk] = item;
         });
@@ -17816,20 +18187,54 @@
       return false;
     }
 
+    function isSelectorizedPinLoadedMachineInline(rawText) {
+      if (typeof window !== 'undefined' && typeof window.isSelectorizedPinLoadedMachineName === 'function') {
+        return window.isSelectorizedPinLoadedMachineName(rawText);
+      }
+      const text = String(rawText || '').trim().toLowerCase();
+      if (!text) return false;
+      if (/\b(plate[- ]?loaded|hammer\s+strength|45[°\s]*leg\s+press|angled\s+hack\s+squat|bent[- ]?knee\s+lever\s+calf)\b/i.test(text)) {
+        return false;
+      }
+      return /\b(seated\s+calf\s+press|calf\s+press\s*\/\s*extension|calf\s+extension\s+machine|selectorized|pin[- ]?stack|pin[- ]?loaded|leg\s+ext(ension)?|leg\s+curl|lat\s+pulldown|seated\s+cable|hip\s+abduct|pec\s+deck|chest\s+press\s+machine|shoulder\s+press\s+machine|standing\s+calf\s+raise\s+machine|assisted\s+pull[- ]?up)\b/i.test(text);
+    }
+
     function getMachineLoadMode(exId, week = state.currentWeek || 1, dayIdx = state.selectedDayIndex || 0) {
       const cid = String(exId || '').trim();
-      if (state.barbellConfig && state.barbellConfig[cid] && (state.barbellConfig[cid].machineLoadMode === 'pin_stack' || state.barbellConfig[cid].machineLoadMode === 'plate_2sides')) {
-        return state.barbellConfig[cid].machineLoadMode;
-      }
-      const altSlotKey = `w${week}_d${dayIdx}_${cid}`;
+      const safeWeek = typeof week === 'number' && Number.isFinite(week) ? week : (state.currentWeek || 1);
+      const safeDayIdx = typeof dayIdx === 'number' && Number.isFinite(dayIdx) ? dayIdx : (state.selectedDayIndex || 0);
+      const altSlotKey = `w${safeWeek}_d${safeDayIdx}_${cid}`;
       const sw = (state.exerciseSwaps && (state.exerciseSwaps[altSlotKey] || state.exerciseSwaps[cid])) ||
                  (state.sharedMachineDatabase && state.sharedMachineDatabase[cid]) ||
                  null;
+      const machineDescriptor = [
+        sw && sw.optionId,
+        sw && sw.name,
+        sw && sw.subtypeLabel,
+        sw && sw.machineName,
+        sw && sw.machineSubtype,
+        typeof week === 'object' && week ? week.name : ''
+      ].filter(Boolean).join(' ');
+
+      const barCfg = state.barbellConfig && state.barbellConfig[cid];
+      if (barCfg && barCfg.manualLoadModeOverride && (barCfg.machineLoadMode === 'pin_stack' || barCfg.machineLoadMode === 'plate_2sides')) {
+        return barCfg.machineLoadMode;
+      }
+      if (sw && sw.manualLoadModeOverride && (sw.loadMode === 'pin_stack' || sw.loadMode === 'plate_2sides')) {
+        return sw.loadMode;
+      }
+      // Selectorized / pin-stack machines (including Seated Calf Press / Extension Machine) must never split weight /side
+      if (isSelectorizedPinLoadedMachineInline(machineDescriptor)) {
+        return 'pin_stack';
+      }
+      if (barCfg && (barCfg.machineLoadMode === 'pin_stack' || barCfg.machineLoadMode === 'plate_2sides')) {
+        return barCfg.machineLoadMode;
+      }
       if (sw && (sw.loadMode === 'pin_stack' || sw.loadMode === 'plate_2sides')) {
         return sw.loadMode;
       }
-      const matchedCat = matchExerciseToUniversalMachineSwaps({ id: cid, name: cid });
-      const optIdx = getDefaultUniversalOptionIndexForExercise({ id: cid, name: cid }, matchedCat);
+      const matchedCat = matchExerciseToUniversalMachineSwaps({ id: cid, name: machineDescriptor || cid });
+      const optIdx = getDefaultUniversalOptionIndexForExercise({ id: cid, name: machineDescriptor || cid }, matchedCat);
       const opt = matchedCat && matchedCat.options && (matchedCat.options[optIdx] || matchedCat.options[0]);
       return (opt && opt.loadMode === 'pin_stack') ? 'pin_stack' : 'plate_2sides';
     }
@@ -17840,13 +18245,16 @@
       const cleanMode = mode === 'pin_stack' ? 'pin_stack' : 'plate_2sides';
       const cfg = getBarbellConfig(cid);
       cfg.machineLoadMode = cleanMode;
+      cfg.manualLoadModeOverride = true;
       cfg.barWeightLbs = 0;
       cfg.barWeightKg = 0;
       if (state.exerciseSwaps && state.exerciseSwaps[cid]) {
         state.exerciseSwaps[cid].loadMode = cleanMode;
+        state.exerciseSwaps[cid].manualLoadModeOverride = true;
       }
       if (state.sharedMachineDatabase && state.sharedMachineDatabase[cid]) {
         state.sharedMachineDatabase[cid].loadMode = cleanMode;
+        state.sharedMachineDatabase[cid].manualLoadModeOverride = true;
       }
     }
 
@@ -21855,7 +22263,7 @@
         const isBarbellEx = !isTimedHold && !isBodyweightRepsOnly && (BARBELL_EX_IDS.includes(ex.id) || isMachineEx);
         const barCfg = isBarbellEx ? getBarbellConfig(ex.id) : null;
         const barWeight = isBarbellEx ? getBarbellBarWeight(ex.id, exUnit) : 0;
-        const machineLoadMode = isMachineEx ? getMachineLoadMode(ex.id, ex) : 'plate_2sides';
+        const machineLoadMode = isMachineEx ? getMachineLoadMode(ex.id, week, dayIdx) : 'plate_2sides';
         if (isBarbellEx && !barCfg.openCustomSets) barCfg.openCustomSets = {};
 
         // CRITICAL GUARDRAIL: Declare topSideStep and topBothStep strictly BEFORE the for (let s = 1; s <= ex.sets; s++) loop
@@ -21970,7 +22378,8 @@
                     ? (defaultKgConverted ? defaultKgConverted.rounded : 0)
                     : (baseDefaultLbs > 0 ? Math.max(2.5, baseDefaultLbs) : 0)));
 
-          const rawLoggedWeight = (existing && existing.weight !== undefined && existing.weight !== '') ? String(existing.weight) : '';
+          const isStaleAutoPrefill = Boolean(existing && !isDone && !isSkippedSet && existing.autoPrefilled === true && !existing.manualEdited && !existing.manualRepOverride);
+          const rawLoggedWeight = (!isStaleAutoPrefill && existing && existing.weight !== undefined && existing.weight !== '') ? String(existing.weight) : '';
           let prevWeekCarryWeight = '';
           if (hasChronoSuggestion && prevSuggestion.weight !== undefined && prevSuggestion.weight !== '') {
             if (prevSuggestion.unit && prevSuggestion.unit !== exUnit) {
@@ -21995,6 +22404,8 @@
           const isThreeGripsPullupEx = pullupDayNum ? isPullupSessionThreeGripsMode(pullupDayNum, week) : false;
           const baseRepPlaceholder = pullupDayNum ? getPullupDefaultReps(pullupDayNum, s, week) : ex.reps;
           const defaultNumericReps = parseTargetRepsNumber(ex.reps, pullupDayNum, s, week);
+          const hasExplicitPyramidReps = Boolean(existing && (existing.manualRepOverride || existing.pyramidCascaded) && existing.reps !== undefined && existing.reps !== '');
+          const hasExplicitNonAutoReps = Boolean(!isStaleAutoPrefill && existing && existing.reps !== undefined && existing.reps !== '');
 
           let suggestedWeightVal = '';
           let suggestedRepsVal = '';
@@ -22005,26 +22416,28 @@
             suggestedWeightVal = '';
             suggestedRepsVal = '';
           } else if (isDone) {
-            suggestedWeightVal = rawLoggedWeight !== '' ? rawLoggedWeight : String(defaultTotalPlaceholder);
+            suggestedWeightVal = (existing && existing.weight !== undefined && existing.weight !== '') ? String(existing.weight) : String(defaultTotalPlaceholder);
             suggestedRepsVal = (existing && existing.reps !== undefined && existing.reps !== '') ? String(existing.reps) : String(defaultNumericReps);
           } else if (s > 1 && priorLoggedTodayEntry) {
             suggestedWeightVal = rawLoggedWeight !== ''
               ? rawLoggedWeight
               : ((priorLoggedTodayEntry.weight !== undefined && priorLoggedTodayEntry.weight !== '') ? String(priorLoggedTodayEntry.weight) : String(defaultTotalPlaceholder));
             if (isPyramidPullupEx) {
-              suggestedRepsVal = (existing && existing.reps !== undefined && existing.reps !== '')
+              suggestedRepsVal = hasExplicitPyramidReps
                 ? String(existing.reps)
                 : String(s);
-            } else if (existing && existing.reps !== undefined && existing.reps !== '') {
+            } else if (hasExplicitNonAutoReps) {
               suggestedRepsVal = String(existing.reps);
             } else {
               suggestedRepsVal = (priorLoggedTodayEntry.reps !== undefined && priorLoggedTodayEntry.reps !== '') ? String(priorLoggedTodayEntry.reps) : String(defaultNumericReps);
             }
           } else if (!isSet1LoggedToday && (hasChronoSuggestion || mostRecentHistoricalWeight || (prevSuggestion && (prevWeekCarryWeight !== '' || (prevSuggestion.reps !== undefined && prevSuggestion.reps !== ''))))) {
             suggestedWeightVal = rawLoggedWeight !== '' ? rawLoggedWeight : (prevWeekCarryWeight !== '' ? prevWeekCarryWeight : String(defaultTotalPlaceholder));
-            suggestedRepsVal = (existing && existing.reps !== undefined && existing.reps !== '')
-              ? String(existing.reps)
-              : (isPyramidPullupEx ? String(s) : ((prevSuggestion && prevSuggestion.reps !== undefined && prevSuggestion.reps !== '') ? String(prevSuggestion.reps) : ''));
+            suggestedRepsVal = isPyramidPullupEx
+              ? (hasExplicitPyramidReps ? String(existing.reps) : String(s))
+              : (hasExplicitNonAutoReps
+                  ? String(existing.reps)
+                  : ((prevSuggestion && prevSuggestion.reps !== undefined && prevSuggestion.reps !== '') ? String(prevSuggestion.reps) : ''));
             if (hasChronoSuggestion && prevSuggestion.chronoLabel) {
               prevWeekHintHtml = `<div data-prev-week-hint="${logKey}" data-testid="chrono-source-hint-${logKey}" class="text-[0.6875rem] font-semibold text-sky-300 leading-snug pb-1 border-b border-slate-800/70" style="grid-column: 1 / -1;">${prevSuggestion.chronoLabel}</div>`;
             } else {
@@ -22037,9 +22450,9 @@
             }
           } else {
             suggestedWeightVal = rawLoggedWeight !== '' ? rawLoggedWeight : (prevWeekCarryWeight !== '' ? prevWeekCarryWeight : '');
-            suggestedRepsVal = (existing && existing.reps !== undefined && existing.reps !== '')
-              ? String(existing.reps)
-              : (isPyramidPullupEx ? String(s) : '');
+            suggestedRepsVal = isPyramidPullupEx
+              ? (hasExplicitPyramidReps ? String(existing.reps) : String(s))
+              : (hasExplicitNonAutoReps ? String(existing.reps) : '');
           }
 
           const weightPlaceholder = prevWeekCarryWeight !== '' ? prevWeekCarryWeight : String(defaultTotalPlaceholder);
@@ -25946,6 +26359,10 @@
             state.workoutLogs[key][field] = inp.value;
           }
           state.workoutLogs[key].unit = exUnit;
+          state.workoutLogs[key].manualEdited = true;
+          if (field === 'reps') {
+            state.workoutLogs[key].manualRepOverride = true;
+          }
           delete state.workoutLogs[key].autoPrefilled;
 
           if (week === 1) {
@@ -26572,6 +26989,8 @@
                   weight: String(loggedW),
                   reps: String(nextSuggestedReps),
                   done: false,
+                  autoPrefilled: false,
+                  pyramidCascaded: Boolean(isPyramidMode),
                   unit: exUnit
                 });
                 if (week === 1) {
@@ -28862,9 +29281,13 @@
                     ? (syncedEntry.manualRepOverride && syncedEntry.reps !== '' && syncedEntry.reps !== undefined
                         ? String(syncedEntry.reps)
                         : String(state.pullupTrainingSetReps || 3))
-                    : ((syncedEntry.reps !== '' && syncedEntry.reps !== undefined)
-                        ? String(syncedEntry.reps)
-                        : (isPyramidSession ? String(s) : ''))));
+                    : (isPyramidSession
+                        ? ((syncedEntry.manualRepOverride || syncedEntry.pyramidCascaded) && syncedEntry.reps !== '' && syncedEntry.reps !== undefined
+                            ? String(syncedEntry.reps)
+                            : String(s))
+                        : ((syncedEntry.reps !== '' && syncedEntry.reps !== undefined)
+                            ? String(syncedEntry.reps)
+                            : ''))));
           const dynRest = getPullupSetRestSec(d.dayNum, s, boundPullupReps || defaultRepPlaceholder, d.restSec, week);
 
           if (isThreeGripsSession && (s === 1 || s === 4 || s === 7)) {
@@ -28981,19 +29404,19 @@
 
         return `
           <div id="pullup-session-card-${d.dayNum}" class="${isPullupActive ? 'border-2 border-sky-400 bg-slate-900 shadow-lg shadow-sky-950/50' : (isCardDone ? 'bg-slate-900/70 border border-emerald-500/40 opacity-90' : 'bg-slate-900/80 border border-slate-800 opacity-90')} rounded-2xl p-3.5 space-y-2.5 transition-all">
-            <div class="flex items-start justify-between gap-2">
-              <button type="button" data-pullup-collapse-day="${dayIdxForPullup}" data-pullup-session-num="${d.dayNum}" data-pullup-ex-id="${exIdForDay}" data-pullup-complete="${isCardDone ? '1' : '0'}" aria-expanded="${isCardCollapsed ? 'false' : 'true'}" class="pullup-collapse-btn text-left bg-transparent border-0 p-0 cursor-pointer flex-1 min-w-0 block">
-                <span class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-[0.625rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md ${isPullupActive ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-emerald-400'}">Wk ${week} • ${assignedDayObj.dayShort} (${assignedDayObj.daySub})</span>
-                  <span class="pullup-sets-status-badge text-[0.625rem] font-bold px-2 py-0.5 rounded-full border ${isCardDone ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300' : 'bg-slate-800 border-slate-700 text-slate-300'}">${doneSetsCount}/${d.setsCount} Sets</span>
-                  ${isRecommendedHardestBadge ? `<span class="text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200">Recommended Hardest Day</span>` : ''}
-                </span>
-                <span role="heading" aria-level="3" class="block ${isPullupActive ? 'text-base font-extrabold text-white mt-1' : 'text-sm font-bold text-slate-100 mt-0.5'} transition-colors">${d.title}</span>
-                ${isPullupActive ? `<span class="block text-xs text-slate-300 mt-0.5 leading-relaxed">${d.desc}</span>` : ''}
-              </button>
-              <button type="button" data-pullup-day-num="${d.dayNum}" data-rest-sec="${d.restSec}" data-ex-name="${d.title}" class="pullup-quick-timer shrink-0 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-xs font-extrabold px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 transition">
-                <span class="live-pullup-timer-dot w-2 h-2 rounded-full ${timerRunning ? 'bg-emerald-400 animate-ping' : 'bg-sky-400'} inline-block"></span>
-                <span class="live-pullup-timer-readout font-mono">${timerRunning ? `${formatTime(state.timerSeconds)} (${d.restSec}s)` : getPullupIdleTimerBadgeText(d.dayNum, d.restSec, week)}</span>
+            <div data-pullup-card-header="${d.dayNum}" class="flex flex-col gap-2 w-full min-w-0">
+              <div data-pullup-header-row="badges" class="flex flex-wrap items-center gap-1.5 w-full min-w-0">
+                <span class="text-[0.625rem] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md ${isPullupActive ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-emerald-400'}">Wk ${week} • ${assignedDayObj.dayShort} (${assignedDayObj.daySub})</span>
+                <span class="pullup-sets-status-badge text-[0.625rem] font-bold px-2 py-0.5 rounded-full border ${isCardDone ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300' : 'bg-slate-800 border-slate-700 text-slate-300'}">${doneSetsCount}/${d.setsCount} Sets</span>
+                ${isRecommendedHardestBadge ? `<span class="text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200">Recommended Hardest Day</span>` : ''}
+                <button type="button" data-pullup-day-num="${d.dayNum}" data-rest-sec="${d.restSec}" data-ex-name="${d.title}" class="pullup-quick-timer min-h-[44px] min-w-[44px] max-w-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-[0.6875rem] font-extrabold px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1.5 transition">
+                  <span class="live-pullup-timer-dot w-2 h-2 rounded-full ${timerRunning ? 'bg-emerald-400 animate-ping' : 'bg-sky-400'} inline-block shrink-0"></span>
+                  <span class="live-pullup-timer-readout font-mono whitespace-normal break-normal">${timerRunning ? `${formatTime(state.timerSeconds)} (${d.restSec}s)` : getPullupIdleTimerBadgeText(d.dayNum, d.restSec, week)}</span>
+                </button>
+              </div>
+              <button type="button" data-pullup-collapse-day="${dayIdxForPullup}" data-pullup-session-num="${d.dayNum}" data-pullup-ex-id="${exIdForDay}" data-pullup-complete="${isCardDone ? '1' : '0'}" aria-expanded="${isCardCollapsed ? 'false' : 'true'}" class="pullup-collapse-btn text-left bg-transparent border-0 p-0 cursor-pointer w-full min-w-0 block">
+                <span role="heading" aria-level="3" data-pullup-card-title="${d.dayNum}" class="block w-full whitespace-normal break-normal ${isPullupActive ? 'text-base font-extrabold text-white' : 'text-sm font-bold text-slate-100'} transition-colors">${d.title}</span>
+                ${isPullupActive ? `<span data-pullup-card-desc="${d.dayNum}" class="block w-full whitespace-normal break-normal text-xs text-slate-300 mt-1 leading-relaxed">${d.desc}</span>` : ''}
               </button>
             </div>
 
@@ -29285,7 +29708,7 @@
                 const existingNext = getLogEntry(week, assignedCalIdx, mapInfo.exId, kNext);
                 if (!existingNext || (!existingNext.done && !existingNext.skipped) || cascadeMap[kNext] !== undefined) {
                   const suggestedNextReps = cascadeMap[kNext] !== undefined ? cascadeMap[kNext] : String(kNext);
-                  syncPullupStateBothWays(week, dayNum, kNext, { reps: suggestedNextReps, done: existingNext ? !!existingNext.done : false });
+                  syncPullupStateBothWays(week, dayNum, kNext, { reps: suggestedNextReps, done: existingNext ? !!existingNext.done : false, pyramidCascaded: true, autoPrefilled: false });
                 }
               }
             } else {
@@ -37746,6 +38169,7 @@
         const opts = options || {};
         const isAuthed = isUserCurrentlyAuthenticatedLocal();
         const isGuestAccepted = hasAcceptedGuestModeInline();
+        const hasCachedLocalSnapshot = Boolean(window.__hasBootCachedSnapshot);
         const effectiveAuthLoading = Boolean(window.__isAuthLoading || window.__oauthExchangeInFlight);
         const isOAuthPending = Boolean(!isAuthed && (isOAuthCallbackPendingInline() || window.__oauthExchangeInFlight) && effectiveAuthLoading);
         if (opts.oauthErrorMessage) {
@@ -37756,6 +38180,7 @@
             doc: document,
             isAuthenticated: isAuthed,
             isGuestAccepted,
+            hasCachedLocalSnapshot,
             isOAuthCallbackPending: isOAuthPending,
             isAuthLoading: effectiveAuthLoading,
             keepModalOpenForVoluntaryLogin: Boolean(opts.keepModalOpenForVoluntaryLogin),
@@ -37765,7 +38190,24 @@
         const mainEl = document.getElementById('main-content-container');
         const headerEl = document.querySelector('header');
         const tabsBar = document.getElementById('athlete-hub-tabs-bar');
-        const shouldBlock = !isAuthed && (!isGuestAccepted || isOAuthPending);
+        // Cache-first local boot: never flash Login while auth is still resolving if a cached snapshot exists
+        if (!isAuthed && effectiveAuthLoading && hasCachedLocalSnapshot && !isOAuthPending) {
+          if (mainEl) {
+            mainEl.classList.remove('hidden');
+            mainEl.removeAttribute('aria-hidden');
+          }
+          if (headerEl) {
+            headerEl.classList.remove('hidden');
+            headerEl.removeAttribute('aria-hidden');
+          }
+          if (smartLoginModal) {
+            smartLoginModal.removeAttribute('data-login-gate');
+            smartLoginModal.classList.add('hidden');
+          }
+          return { gateBlocking: false, isSigningInHandshake: false, workspaceHidden: false, closeButtonHidden: true };
+        }
+        const isSigningInWait = Boolean(!isAuthed && effectiveAuthLoading && (isOAuthPending || !isGuestAccepted));
+        const shouldBlock = !isAuthed && (!isGuestAccepted || isSigningInWait);
         if (shouldBlock) {
           if (programWizardModal) programWizardModal.classList.add('hidden');
           if (mainEl) {
@@ -37778,23 +38220,23 @@
           }
           if (smartLoginModal) {
             smartLoginModal.classList.remove('hidden');
-            smartLoginModal.setAttribute('data-login-gate', isOAuthPending ? 'signing-in' : 'blocking');
+            smartLoginModal.setAttribute('data-login-gate', isSigningInWait ? 'signing-in' : 'blocking');
           }
           if (closeSmartLoginBtn) closeSmartLoginBtn.classList.add('hidden');
           if (tabsBar) tabsBar.classList.add('hidden');
           if (smartLoginBadge) smartLoginBadge.classList.add('hidden');
           if (newAccountFormWrap) {
-            newAccountFormWrap.classList.toggle('hidden', isOAuthPending);
+            newAccountFormWrap.classList.toggle('hidden', isSigningInWait);
           }
           if (smartLoginTitle) {
-            smartLoginTitle.textContent = isOAuthPending ? 'Signing you in...' : 'Please Log In';
+            smartLoginTitle.textContent = isSigningInWait ? 'Signing you in...' : 'Please Log In';
           }
           if (smartLoginSub) {
-            smartLoginSub.textContent = isOAuthPending
+            smartLoginSub.textContent = isSigningInWait
               ? 'Completing your sign-in and syncing your workouts...'
               : 'Sign in to sync your workouts and nutrition across devices.';
           }
-          return { gateBlocking: true, isSigningInHandshake: isOAuthPending, workspaceHidden: true, closeButtonHidden: true };
+          return { gateBlocking: true, isSigningInHandshake: isSigningInWait, workspaceHidden: true, closeButtonHidden: true };
         }
         if (mainEl) {
           mainEl.classList.remove('hidden');
@@ -37856,16 +38298,19 @@
         if (!cleanEmail) return null;
 
         const prevOwnerEmail = normalizeScopedAccountEmailInline(
-          activeInMemorySessionEmail || (state && state.userProfile && state.userProfile.email)
+          activeInMemorySessionEmail || window.__bootCachedAuthEmail || (state && state.userProfile && state.userProfile.email)
         );
         const wasExplicitGuestBefore = options.wasGuestSession !== undefined
           ? Boolean(options.wasGuestSession && !prevOwnerEmail)
           : Boolean(hasAcceptedGuestModeInline() && !prevOwnerEmail);
+        const alreadyHydratedSameUserFromBootCache = Boolean(
+          window.__hasBootCachedSnapshot && prevOwnerEmail && prevOwnerEmail === cleanEmail
+        );
 
         // Strict Cross-Account Isolation:
-        // Whenever switching accounts (or signing in without an explicit Guest Mode opt-in),
-        // wipe in-memory state immediately and load ONLY `gym_state_<cleanEmail>` (if previously cached for this exact user).
-        if ((prevOwnerEmail && prevOwnerEmail !== cleanEmail) || !wasExplicitGuestBefore) {
+        // Wipe in-memory state when switching accounts or signing in cold,
+        // while keeping an already cache-hydrated snapshot for the exact same user seamless (zero Week 1 flash!).
+        if (!alreadyHydratedSameUserFromBootCache && ((prevOwnerEmail && prevOwnerEmail !== cleanEmail) || !wasExplicitGuestBefore)) {
           clearInMemoryStateOnAccountChangeLocal(cleanEmail);
           const sameUserScopedCache = readScopedStateFromStorageInline(cleanEmail);
           if (sameUserScopedCache) {
@@ -37876,6 +38321,9 @@
           }
         }
         activeInMemorySessionEmail = cleanEmail;
+        window.__hasBootCachedSnapshot = false;
+        window.__bootCachedAuthEmail = cleanEmail;
+        writeLastSignedInEmailInline(cleanEmail);
 
         // 1. Confirm session, clear Guest opt-in, lift login gate immediately, and THEN strip OAuth URL params
         window.__oauthExchangeInFlight = false;
@@ -38330,10 +38778,15 @@
             window.__oauthExchangeInFlight = false;
             window.__authHydrationInFlight = false;
             window.__isAuthLoading = false;
+            window.__hasBootCachedSnapshot = false;
+            window.__bootCachedAuthEmail = '';
             window.__liveSupabaseSession = null;
             lastInterceptedAuthEmail = '';
             lastReconciledSessionKey = '';
             activeInMemorySessionEmail = '';
+            clearLastSignedInEmailInline();
+            clearUnsyncedTimestampInline();
+            cancelSilentSyncRetryLocal();
             clearGuestModeAcceptanceInline();
             clearInMemoryStateOnAccountChangeLocal('');
             if (programWizardModal) programWizardModal.classList.add('hidden');
@@ -38389,6 +38842,16 @@
           window.__isAuthLoading = Boolean(authState && authState.isAuthLoading);
           if (!window.__isAuthLoading) {
             window.__authHydrationInFlight = false;
+            // If Supabase auth explicitly resolved with NO session (not an offline timeout with stored token),
+            // clear the optimistic boot cache and route cleanly to Login.
+            const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+            const isTimeoutEvent = event === 'AUTH_TIMEOUT_FALLBACK';
+            if (!window.__liveSupabaseSession && window.__hasBootCachedSnapshot && !isOfflineNow && !isTimeoutEvent) {
+              window.__hasBootCachedSnapshot = false;
+              window.__bootCachedAuthEmail = '';
+              clearLastSignedInEmailInline();
+              clearInMemoryStateOnAccountChangeLocal('');
+            }
           }
           syncHeaderAuthButtonUI(window.__liveSupabaseSession, window.__isAuthLoading);
           if (!window.__isAuthLoading) {
@@ -39564,6 +40027,11 @@
       }
 
       function applyPostLogoutUiResetLocal(feedbackMessage) {
+        window.__hasBootCachedSnapshot = false;
+        window.__bootCachedAuthEmail = '';
+        clearLastSignedInEmailInline();
+        clearUnsyncedTimestampInline();
+        cancelSilentSyncRetryLocal();
         clearGuestModeAcceptanceInline();
         lastReconciledSessionKey = '';
         if (leadNameInp) leadNameInp.value = '';
@@ -41846,11 +42314,33 @@
       const isLiveAuthenticatedOnBoot = isUserCurrentlyAuthenticatedLocal();
       const hasExplicitGuestOptIn = hasAcceptedGuestModeInline();
       const hasPendingOAuthRedirect = Boolean(!bootOAuthErrorMsg && (isOAuthCallbackPendingInline() || window.__oauthExchangeInFlight));
+      const hasCacheFirstBootSnapshot = Boolean(
+        !bootOAuthErrorMsg &&
+        !isLiveAuthenticatedOnBoot &&
+        window.__hasBootCachedSnapshot &&
+        window.__bootCachedAuthEmail
+      );
 
       if (isLiveAuthenticatedOnBoot) {
+        window.__hasBootCachedSnapshot = false;
         state.isGuestMode = false;
         if (state.userProfile) state.userProfile.isGuest = false;
         claimAllPreviousLocalAndCloudDataIntoProfile({ isStartupInit: true });
+      } else if (hasCacheFirstBootSnapshot) {
+        // Cache-first local boot: preserve the synchronously hydrated Week N snapshot while Supabase auth reconciles silently
+        window.__isAuthLoading = true;
+        state.isGuestMode = false;
+        if (state.userProfile) {
+          state.userProfile.isGuest = false;
+          state.userProfile.explicitLoggedOut = false;
+          if (!state.userProfile.email) state.userProfile.email = window.__bootCachedAuthEmail;
+        }
+        const bootBanner = classifyOfflineFirstBannerInline({
+          failureKind: (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'offline' : 'none',
+          isOnline: typeof navigator === 'undefined' || navigator.onLine !== false,
+          firstUnsyncedAtMs: readFirstUnsyncedAtMsInline()
+        });
+        updateCloudSyncBadgeUI(bootBanner.phase === 'synced' ? 'saved_on_device' : bootBanner.phase, bootBanner.phase === 'synced' ? 'Saved on device' : bootBanner.label, bootBanner.detail);
       } else {
         // Never treat a cached local email/name as signed in when no active authenticated session exists
         state.isGuestMode = true;
@@ -41871,10 +42361,11 @@
       if (bootOAuthErrorMsg) {
         window.__oauthExchangeInFlight = false;
         window.__authHydrationInFlight = false;
+        window.__hasBootCachedSnapshot = false;
         window.__isAuthLoading = false;
         stripOAuthUrlTokensAfterSessionHydratedLocal();
         showLeadAuthError(bootOAuthErrorMsg);
-      } else if (!hasPendingOAuthRedirect && !window.__authHydrationInFlight) {
+      } else if (!hasPendingOAuthRedirect && !window.__authHydrationInFlight && !hasCacheFirstBootSnapshot) {
         window.__isAuthLoading = false;
       }
 
@@ -41883,7 +42374,7 @@
       } else if (typeof syncHeaderAuthButtonUI === 'function') {
         syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, Boolean(window.__isAuthLoading));
       }
-      syncSmartLoginFormUI(!isLiveAuthenticatedOnBoot);
+      syncSmartLoginFormUI(!isLiveAuthenticatedOnBoot && !hasCacheFirstBootSnapshot);
       syncFullScreenLoginGateLocal({
         keepModalOpenForVoluntaryLogin: false,
         oauthErrorMessage: bootOAuthErrorMsg || null
@@ -41897,7 +42388,7 @@
       const startupEndpoint = getActiveCloudEndpoint();
       if (startupEndpoint && !activeSignInReconciliationPromise) {
         pullStateFromCloud({ forceRemoteTruth: false });
-      } else if (!isLiveAuthenticatedOnBoot) {
+      } else if (!isLiveAuthenticatedOnBoot && !hasCacheFirstBootSnapshot) {
         updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
       }
 
@@ -41908,12 +42399,18 @@
           window.__oauthExchangeInFlight = false;
           window.__authHydrationInFlight = false;
           window.__isAuthLoading = false;
+          const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+          if (!window.__liveSupabaseSession && window.__hasBootCachedSnapshot && isOnlineNow && !hasStoredSupabaseSessionHintInline()) {
+            window.__hasBootCachedSnapshot = false;
+            window.__bootCachedAuthEmail = '';
+            clearLastSignedInEmailInline();
+          }
           const headerLblEl = document.getElementById('header-login-label');
           if (headerLblEl && /checking/i.test(String(headerLblEl.textContent || ''))) {
             syncHeaderAuthButtonUI(window.__liveSupabaseSession || null, false);
           }
           syncFullScreenLoginGateLocal({ keepModalOpenForVoluntaryLogin: false });
-          ensureSyncBadgeNotStuckOnSyncingInline('Sync timeout — displaying saved local data');
+          ensureSyncBadgeNotStuckOnSyncingInline('Saved on device');
         } catch (_watchdogErr) {}
       }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL + 200);
       let lastResumeSyncAt = Date.now();
@@ -41926,7 +42423,17 @@
         if (now - lastResumeSyncAt < 2500) return;
         lastResumeSyncAt = now;
         if (getActiveCloudEndpoint() && !isDestructiveCloudPushDelayedLocal()) {
-          pullStateFromCloud({ forceRemoteTruth: false });
+          if (readFirstUnsyncedAtMsInline() !== null || getPendingSyncOutboxCountLocal() > 0) {
+            flushSyncOutboxAndNotifyLocal({ silent: true })
+              .catch(() => 0)
+              .finally(() => {
+                if (getActiveCloudEndpoint() && !isDestructiveCloudPushDelayedLocal() && !isLoginMergeInProgress) {
+                  pullStateFromCloud({ forceRemoteTruth: false });
+                }
+              });
+          } else {
+            pullStateFromCloud({ forceRemoteTruth: false });
+          }
         }
       };
       document.addEventListener('visibilitychange', triggerResumeCloudPull);
@@ -41937,11 +42444,13 @@
         }
         const onlineAcct = resolveActiveSyncAccountMetaLocal();
         if (!onlineAcct.endpoint || !onlineAcct.email || onlineAcct.accountKey === 'guest_local') {
-          updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
+          if (!window.__hasBootCachedSnapshot) {
+            updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
+          }
           return;
         }
         // Step 3: Push all queued changes in sync_outbox to Supabase in the background FIRST, then inspect cloud non-destructively
-        flushSyncOutboxAndNotifyLocal({ silent: false })
+        flushSyncOutboxAndNotifyLocal({ silent: true })
           .catch(() => 0)
           .finally(() => {
             if (getActiveCloudEndpoint() && !isDestructiveCloudPushDelayedLocal() && !isLoginMergeInProgress) {
@@ -41952,10 +42461,13 @@
       window.addEventListener('offline', () => {
         const offlineAcct = resolveActiveSyncAccountMetaLocal();
         if (!offlineAcct.endpoint || !offlineAcct.email || offlineAcct.accountKey === 'guest_local') {
-          updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
+          if (window.__hasBootCachedSnapshot) {
+            updateQuietOfflineSyncBannerLocal('offline');
+          } else {
+            updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
+          }
         } else {
-          const offMsg = 'Offline: Saved locally (will sync when online)';
-          updateCloudSyncBadgeUI('error', offMsg, offMsg);
+          updateQuietOfflineSyncBannerLocal('offline');
         }
         if (typeof updateOfflineConnectivityBannerUI === 'function') {
           updateOfflineConnectivityBannerUI();

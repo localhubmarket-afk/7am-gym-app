@@ -304,8 +304,17 @@ function parseWorkoutLogKeyParts(key: string): {
   exId: string;
   setIdx: number;
 } | null {
-  // Matches both `w2_0_mon_bench_1` and legacy `0_mon_bench_1`
-  const mWeek = /^w(\d+)_(\d+)_(.+)_(\d+)$/i.exec(key);
+  // Matches `w2_d5_ai_bonus_mon_bench_1`, `w2_0_mon_bench_1`, `w2_d1_mon_bench_s1`, and legacy `0_mon_bench_1`
+  const mBonus = /^w(\d+)_d(\d+)_ai_bonus_(.+)_(?:s)?(\d+)$/i.exec(key);
+  if (mBonus) {
+    return {
+      week: parseInt(mBonus[1], 10),
+      slotOrDay: parseInt(mBonus[2], 10),
+      exId: mBonus[3],
+      setIdx: parseInt(mBonus[4], 10)
+    };
+  }
+  const mWeek = /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(key);
   if (mWeek) {
     return {
       week: parseInt(mWeek[1], 10),
@@ -954,12 +963,29 @@ export interface ExplicitWeightLabelResult {
 }
 
 /**
+ * Identifies selectorized / pin-stack machines (such as Seated Calf Press / Extension Machine,
+ * Leg Extension, Leg Curl, Lat Pulldown, and Hip Abduction) that use a single total-weight pin stack
+ * and must NEVER display a bilateral `/side × 2` plate split.
+ */
+export function isSelectorizedPinLoadedMachineName(rawText?: string | null): boolean {
+  const text = String(rawText || '').trim().toLowerCase();
+  if (!text) return false;
+  if (/\b(plate[- ]?loaded|hammer\s+strength|45[°\s]*leg\s+press|angled\s+hack\s+squat|bent[- ]?knee\s+lever\s+calf)\b/i.test(text)) {
+    return false;
+  }
+  return /\b(seated\s+calf\s+press|calf\s+press\s*\/\s*extension|calf\s+extension\s+machine|selectorized|pin[- ]?stack|pin[- ]?loaded|leg\s+ext(ension)?|leg\s+curl|lat\s+pulldown|seated\s+cable|hip\s+abduct|pec\s+deck|chest\s+press\s+machine|shoulder\s+press\s+machine|standing\s+calf\s+raise\s+machine|assisted\s+pull[- ]?up)\b/i.test(
+    text
+  );
+}
+
+/**
  * Resolves explicit, equipment-aware weight stepper labels that match existing
  * tonnage math 100% (without altering stored set weights):
  * - Barbell -> TOTAL WEIGHT (LBS) + "45 bar + X/side" helper
  * - Dumbbell -> PER DUMBBELL (LBS)
  * - Single-arm cable / unilateral -> PER SIDE (LBS)
- * - Plate-loaded machines -> TOTAL WEIGHT (LBS) + "X/side × 2" helper (matches stored total weight)
+ * - Explicitly bilateral plate-loaded machines -> TOTAL WEIGHT (LBS) + "X/side × 2" helper
+ * - Selectorized / pin-loaded machines (including Seated Calf Press / Extension Machine) -> clean TOTAL WEIGHT (LBS) with zero `/side` split
  */
 export function resolveExplicitWeightInputLabel(
   input: ExplicitWeightLabelInput
@@ -984,8 +1010,24 @@ export function resolveExplicitWeightInputLabel(
     .join(' ')
     .toLowerCase();
 
-  const isPlateLoadedMachine = Boolean(input.isMachine && input.machineLoadMode !== 'pin_stack');
-  if (isPlateLoadedMachine) {
+  const isSelectorizedMachine =
+    input.machineLoadMode === 'pin_stack' ||
+    isSelectorizedPinLoadedMachineName(combined);
+
+  if (input.isMachine && isSelectorizedMachine) {
+    return {
+      label: `TOTAL WEIGHT (${unitClean})`,
+      helperText: '',
+      mode: 'machine_total'
+    };
+  }
+
+  const isExplicitBilateralPlateLoadedMachine = Boolean(
+    input.isMachine &&
+      input.machineLoadMode === 'plate_2sides' &&
+      !isSelectorizedMachine
+  );
+  if (isExplicitBilateralPlateLoadedMachine) {
     const perSide =
       typeof input.perSideWeight === 'number' && Number.isFinite(input.perSideWeight) && input.perSideWeight >= 0
         ? input.perSideWeight
@@ -993,6 +1035,14 @@ export function resolveExplicitWeightInputLabel(
     return {
       label: `TOTAL WEIGHT (${unitClean})`,
       helperText: perSide !== null ? `${perSide} ${unitLower}/side × 2` : 'both sides combined',
+      mode: 'machine_total'
+    };
+  }
+
+  if (input.isMachine) {
+    return {
+      label: `TOTAL WEIGHT (${unitClean})`,
+      helperText: '',
       mode: 'machine_total'
     };
   }

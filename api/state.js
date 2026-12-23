@@ -101,7 +101,15 @@ function scrubPlaceholderIdentitiesFromStateData(dataObj) {
 }
 
 function normalizeEmailCandidate(raw) {
-  const clean = String(raw || '').trim().toLowerCase();
+  let decoded = String(raw || '').trim();
+  if (decoded.includes('%')) {
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      // Keep raw string if malformed percent-encoding
+    }
+  }
+  const clean = decoded.trim().toLowerCase();
   if (!clean || clean === 'default' || clean === 'guest' || clean === 'anonymous' || clean === 'guest_local') return '';
   if (clean.startsWith('user_')) {
     const stripped = clean.slice(5).trim();
@@ -122,7 +130,11 @@ export function resolveAccountRecordIdentity(req, bodyObj) {
         ? query.accountId.trim()
         : '';
   const bodyAccountKey =
-    bodyObj && typeof bodyObj.account_key === 'string' ? bodyObj.account_key.trim() : '';
+    bodyObj && typeof bodyObj.account_key === 'string'
+      ? bodyObj.account_key.trim()
+      : bodyObj && typeof bodyObj.accountId === 'string'
+        ? bodyObj.accountId.trim()
+        : '';
 
   const queryEmail = normalizeEmailCandidate(query.email || queryAccountKey || headerAccountKey);
   const bodyProfileEmail =
@@ -149,6 +161,19 @@ export function resolveAccountRecordIdentity(req, bodyObj) {
   return { activeEmail: '', recordId: null };
 }
 
+function parseTimestampCandidateMs(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return raw;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const parsed = Date.parse(raw.trim());
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const num = Number(raw.trim());
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+}
+
 function getRowTimestampMs(row) {
   if (!row || typeof row !== 'object') return 0;
   const candidates = [
@@ -157,7 +182,7 @@ function getRowTimestampMs(row) {
     row.updated_at
   ];
   return candidates.reduce((best, raw) => {
-    const ms = typeof raw === 'string' && raw.trim() ? Date.parse(raw) || 0 : 0;
+    const ms = parseTimestampCandidateMs(raw);
     return ms > best ? ms : best;
   }, 0);
 }
@@ -172,12 +197,10 @@ function getRowTimestampIso(row) {
   let bestIso = null;
   let bestMs = 0;
   for (const raw of entries) {
-    if (typeof raw === 'string' && raw.trim()) {
-      const ms = Date.parse(raw) || 0;
-      if (ms >= bestMs && ms > 0) {
-        bestMs = ms;
-        bestIso = new Date(ms).toISOString();
-      }
+    const ms = parseTimestampCandidateMs(raw);
+    if (ms >= bestMs && ms > 0) {
+      bestMs = ms;
+      bestIso = new Date(ms).toISOString();
     }
   }
   return bestIso;
@@ -304,6 +327,16 @@ export function createStateApiHandler(deps = {}) {
     let parseError = null;
     const bodyObj = (() => {
       if (req.body == null || req.body === '') return {};
+      if (typeof Buffer !== 'undefined' && Buffer.isBuffer(req.body)) {
+        const text = req.body.toString('utf8').trim();
+        if (!text) return {};
+        try {
+          return JSON.parse(text);
+        } catch (err) {
+          parseError = err instanceof Error ? err.message : 'Invalid JSON request body';
+          return null;
+        }
+      }
       if (typeof req.body === 'string') {
         try {
           return JSON.parse(req.body);
@@ -442,13 +475,10 @@ export function createStateApiHandler(deps = {}) {
     if (req.method === 'POST') {
       try {
         const nowIso = new Date().toISOString();
-        const clientTsRaw =
-          typeof bodyObj.updatedAt === 'string' && bodyObj.updatedAt.trim()
-            ? bodyObj.updatedAt.trim()
-            : typeof bodyObj.last_updated === 'string' && bodyObj.last_updated.trim()
-              ? bodyObj.last_updated.trim()
-              : '';
-        const clientMs = clientTsRaw ? Date.parse(clientTsRaw) || 0 : 0;
+        const clientMs = Math.max(
+          parseTimestampCandidateMs(bodyObj.updatedAt),
+          parseTimestampCandidateMs(bodyObj.last_updated)
+        );
         const effectiveIso = clientMs > 0 ? new Date(clientMs).toISOString() : nowIso;
 
         const isStartFreshOverwrite = Boolean(

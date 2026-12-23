@@ -151,11 +151,16 @@ test('3. 3-Button RIR progressive overload computes smart weight bumps, holds, a
   assert.equal(bumpPin.unitLabel, 'pin');
 });
 
-test('4. Chronological multi-frequency engine picks earlier same-week session + applies RIR and isolates Gym A/B', () => {
-  // Verify calf raises across Day 2 and Day 5 share family key, while Gym B stays isolated
-  assert.equal(
+test('4. Chronological multi-frequency engine picks earlier same-week session + applies RIR and isolates distinct calf variations & Gym A/B', () => {
+  // Distinct calf variations (Standing Calf Raise vs Seated Calf Press) MUST remain strictly isolated
+  assert.notEqual(
     resolveMultiFrequencyFamilyKey('tue_calf', 'Standing Dumbbell Calf Raise'),
-    resolveMultiFrequencyFamilyKey('sat_seated_calf', 'Seated Weighted Calf Raise')
+    resolveMultiFrequencyFamilyKey('sat_seated_calf', 'Seated Calf Press / Extension Machine')
+  );
+  // Same-exercise multi-frequency lifts (Face Pulls across Day 1 & Day 4) still share a family key, while Gym B stays isolated
+  assert.equal(
+    resolveMultiFrequencyFamilyKey('mon_face_pull', 'Standing Face Pulls'),
+    resolveMultiFrequencyFamilyKey('fri_face_pull', 'Standing Face Pulls')
   );
   assert.notEqual(
     resolveMultiFrequencyFamilyKey('mon_face_pull', 'Standing Face Pulls', 'Gym A'),
@@ -163,28 +168,28 @@ test('4. Chronological multi-frequency engine picks earlier same-week session + 
   );
 
   const logs = {
-    // Prior week Day 2: 90 lbs
-    w1_1_tue_calf_1: { weight: '90', reps: '15', unit: 'lbs' as const, done: true, updatedAt: 1000 },
-    // Same week (Week 2) Day 2 (earlier this week!): 100 lbs with 3+ RIR logged!
-    w2_1_tue_calf_1: { weight: '100', reps: '15', unit: 'lbs' as const, done: true, updatedAt: 2000 }
+    // Prior week Day 1: 45 lbs
+    w1_0_mon_face_pull_1: { weight: '45', reps: '15', unit: 'lbs' as const, done: true, updatedAt: 1000 },
+    // Same week (Week 2) Day 1 (earlier this week!): 50 lbs with 3+ RIR logged!
+    w2_0_mon_face_pull_1: { weight: '50', reps: '15', unit: 'lbs' as const, done: true, updatedAt: 2000 }
   };
   const rirFeedback = {
-    w2_d1_tue_calf: {
+    w2_d0_mon_face_pull: {
       rirBucket: '3+' as const,
       week: 2,
-      dayIdx: 1,
-      exId: 'tue_calf',
-      familyKey: 'family_calf_raise',
+      dayIdx: 0,
+      exId: 'mon_face_pull',
+      familyKey: 'family_face_pull',
       loggedAtISO: '2026-12-01T12:00:00.000Z'
     }
   };
 
-  // On Week 2 Day 5 (dayIdx 4), Seated Calf Raise should pick Week 2 Day 2 (100 lbs) + 3+ RIR bump (+5 lbs -> 105 lbs)!
+  // On Week 2 Day 4 (dayIdx 3), Face Pull should pick Week 2 Day 1 (50 lbs) + 3+ RIR bump (+2.5 lbs -> 52.5 lbs)!
   const res = resolveMostRecentChronologicalSession({
-    exId: 'sat_seated_calf',
-    exName: 'Seated Weighted Calf Raise',
+    exId: 'fri_face_pull',
+    exName: 'Standing Face Pulls',
     currentWeek: 2,
-    currentDayIdx: 4,
+    currentDayIdx: 3,
     workoutLogs: logs,
     rirFeedbackBySession: rirFeedback,
     targetUnit: 'lbs'
@@ -192,10 +197,10 @@ test('4. Chronological multi-frequency engine picks earlier same-week session + 
 
   assert.ok(res);
   assert.equal(res.sourceWeek, 2);
-  assert.equal(res.sourceDayIdx, 1);
-  assert.equal(res.baseWeight, 100);
+  assert.equal(res.sourceDayIdx, 0);
+  assert.equal(res.baseWeight, 50);
   assert.equal(res.rirApplied, '3+');
-  assert.equal(res.suggestedWeight, 105);
+  assert.equal(res.suggestedWeight, 52.5);
   assert.ok(res.sourceLabel.includes('Earlier This Week'));
 });
 
