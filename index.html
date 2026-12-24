@@ -7959,13 +7959,14 @@
             return;
           }
           const mBonus = /^w(\d+)_d(\d+)_ai_bonus_(.+)_(?:s)?(\d+)$/i.exec(k);
-          const mWeek = !mBonus ? /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(k) : null;
-          const mLegacy = (!mBonus && !mWeek) ? /^(\d+)_(.+)_(\d+)$/i.exec(k) : null;
-          if (!mBonus && !mWeek && !mLegacy) return;
-          const wNum = mBonus ? parseInt(mBonus[1], 10) : (mWeek ? parseInt(mWeek[1], 10) : 1);
-          const dNum = mBonus ? parseInt(mBonus[2], 10) : (mWeek ? parseInt(mWeek[2], 10) : parseInt(mLegacy[1], 10));
-          const rawKeyExId = mBonus ? mBonus[3] : (mWeek ? mWeek[3] : mLegacy[2]);
-          const sNum = mBonus ? parseInt(mBonus[4], 10) : (mWeek ? parseInt(mWeek[4], 10) : parseInt(mLegacy[3], 10));
+          const mBonusSlot = !mBonus ? /^w(\d+)_d(\d+)_bonus_slot\d+_(.+)_(?:s)?(\d+)$/i.exec(k) : null;
+          const mWeek = (!mBonus && !mBonusSlot) ? /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(k) : null;
+          const mLegacy = (!mBonus && !mBonusSlot && !mWeek) ? /^(\d+)_(.+)_(\d+)$/i.exec(k) : null;
+          if (!mBonus && !mBonusSlot && !mWeek && !mLegacy) return;
+          const wNum = mBonus ? parseInt(mBonus[1], 10) : (mBonusSlot ? parseInt(mBonusSlot[1], 10) : (mWeek ? parseInt(mWeek[1], 10) : 1));
+          const dNum = mBonus ? parseInt(mBonus[2], 10) : (mBonusSlot ? parseInt(mBonusSlot[2], 10) : (mWeek ? parseInt(mWeek[2], 10) : parseInt(mLegacy[1], 10)));
+          const rawKeyExId = mBonus ? mBonus[3] : (mBonusSlot ? mBonusSlot[3] : (mWeek ? mWeek[3] : mLegacy[2]));
+          const sNum = mBonus ? parseInt(mBonus[4], 10) : (mBonusSlot ? parseInt(mBonusSlot[4], 10) : (mWeek ? parseInt(mWeek[4], 10) : parseInt(mLegacy[3], 10)));
           if (wNum === Number(currentWeek) && dNum === Number(currentDayIdx)) return;
           if (resolveCanonicalExerciseIdInline(rawKeyExId, '') !== canonicalId) return;
           const entryTs = parseTsFlexibleInline(entry);
@@ -7988,7 +7989,11 @@
             reps: String(entry.reps ?? ''),
             unit: entry.unit || 'lbs',
             done: true,
-            isLogged: true
+            isLogged: true,
+            rirBucket: entry.rirBucket,
+            tooHeavy: entry.tooHeavy,
+            feedback: entry.feedback,
+            effort: entry.effort
           });
         });
         Object.values(groupedBySlot).forEach(g => {
@@ -8003,14 +8008,38 @@
       }
 
       if (candidates.length === 0) return null;
-      candidates.sort((a, b) => {
-        const tsDiff = (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0);
-        if (tsDiff !== 0) return tsDiff;
-        const wkDiff = (Number(b.week) || 0) - (Number(a.week) || 0);
-        if (wkDiff !== 0) return wkDiff;
-        return (Number(b.dayIdx) || 0) - (Number(a.dayIdx) || 0);
-      });
-      return candidates[0];
+      const curW = Number(currentWeek) || 1;
+      const curD = Number(currentDayIdx) || 0;
+      const isPriorCand = (c) => Number(c.week) < curW || (Number(c.week) === curW && Number(c.dayIdx) < curD);
+      const tsCands = candidates
+        .filter(c => (Number(c.timestamp) || 0) > 0)
+        .slice()
+        .sort((a, b) => {
+          const tsDiff = (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0);
+          if (tsDiff !== 0) return tsDiff;
+          const priorDiff = (isPriorCand(b) ? 1 : 0) - (isPriorCand(a) ? 1 : 0);
+          if (priorDiff !== 0) return priorDiff;
+          const wkDiff = (Number(b.week) || 0) - (Number(a.week) || 0);
+          if (wkDiff !== 0) return wkDiff;
+          return (Number(b.dayIdx) || 0) - (Number(a.dayIdx) || 0);
+        });
+      const untsAll = candidates.filter(c => (Number(c.timestamp) || 0) <= 0);
+      const untsPrior = untsAll
+        .filter(isPriorCand)
+        .slice()
+        .sort((a, b) => ((Number(b.week) || 0) - (Number(a.week) || 0)) || ((Number(b.dayIdx) || 0) - (Number(a.dayIdx) || 0)));
+      const bestTs = tsCands[0] || null;
+      const bestUnts = untsPrior[0] || null;
+      if (bestTs && bestUnts) {
+        if (
+          Number(bestUnts.week) > Number(bestTs.week) ||
+          (Number(bestUnts.week) === Number(bestTs.week) && isPriorCand(bestTs) && Number(bestUnts.dayIdx) > Number(bestTs.dayIdx))
+        ) {
+          return bestUnts;
+        }
+        return bestTs;
+      }
+      return bestTs || bestUnts || untsAll.slice().sort((a, b) => ((Number(b.week) || 0) - (Number(a.week) || 0)) || ((Number(b.dayIdx) || 0) - (Number(a.dayIdx) || 0)))[0] || null;
     }
 
     function getLastSetFromSessionInline(sess) {
@@ -8018,6 +8047,7 @@
       const loggedSets = sess.sets
         .filter(st =>
           st &&
+          st.skipped !== true &&
           st.done !== false &&
           st.isLogged !== false &&
           (String(st.weight || '').trim() !== '' || String(st.reps || '').trim() !== '')
@@ -8025,12 +8055,27 @@
         .slice()
         .sort((a, b) => Number(a.setIdx) - Number(b.setIdx));
       if (loggedSets.length === 0) return null;
+      const isTooHeavyInline = (st) =>
+        st.tooHeavy === true ||
+        st.rirBucket === '0' ||
+        /\b(too[\s_-]*heavy|0\s*rir)\b/i.test(`${String(st.feedback || '')} ${String(st.effort || '')}`);
       let lastSet = loggedSets[loggedSets.length - 1];
       for (let i = loggedSets.length - 1; i >= 0; i--) {
         const wStr = String(loggedSets[i].weight ?? '').trim();
         if (wStr !== '' && wStr !== '0') {
           lastSet = loggedSets[i];
           break;
+        }
+      }
+      const lastW = parseFloat(String(lastSet.weight ?? ''));
+      if (isTooHeavyInline(lastSet) && Number.isFinite(lastW) && lastW > 0) {
+        for (let i = loggedSets.length - 1; i >= 0; i--) {
+          const cand = loggedSets[i];
+          const candW = parseFloat(String(cand.weight ?? ''));
+          if (!isTooHeavyInline(cand) && Number.isFinite(candW) && candW > 0 && candW < lastW) {
+            lastSet = cand;
+            break;
+          }
         }
       }
       return lastSet;
@@ -17922,49 +17967,80 @@
 
     // For Daily Cable Abdominal Crunch: Scan ALL weeks & days and pick strictly most recent completion
     function getPreviousDayAbSuggestion(currentWeek, currentDayIdx, setIdx) {
-      const candidates = [];
+      const grouped = {};
       const logs = (state && state.workoutLogs && typeof state.workoutLogs === 'object') ? state.workoutLogs : {};
       Object.keys(logs).forEach((k) => {
         const entry = logs[k];
-        if (!entry || entry.done !== true || entry.isLogged === false) return;
+        if (!entry || entry.skipped === true || entry.done !== true || entry.isLogged === false) return;
         if (String(entry.weight || '').trim() === '' && String(entry.reps || '').trim() === '') return;
         const mBonus = /^w(\d+)_d(\d+)_ai_bonus_(.+)_(?:s)?(\d+)$/i.exec(k);
-        const mWeek = !mBonus ? /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(k) : null;
-        const mLegacy = (!mBonus && !mWeek) ? /^(\d+)_(.+)_(\d+)$/i.exec(k) : null;
-        if (!mBonus && !mWeek && !mLegacy) return;
-        const wNum = mBonus ? parseInt(mBonus[1], 10) : (mWeek ? parseInt(mWeek[1], 10) : 1);
-        const dNum = mBonus ? parseInt(mBonus[2], 10) : (mWeek ? parseInt(mWeek[2], 10) : parseInt(mLegacy[1], 10));
-        const exKey = mBonus ? mBonus[3] : (mWeek ? mWeek[3] : mLegacy[2]);
-        const sNum = mBonus ? parseInt(mBonus[4], 10) : (mWeek ? parseInt(mWeek[4], 10) : parseInt(mLegacy[3], 10));
+        const mBonusSlot = !mBonus ? /^w(\d+)_d(\d+)_bonus_slot\d+_(.+)_(?:s)?(\d+)$/i.exec(k) : null;
+        const mWeek = (!mBonus && !mBonusSlot) ? /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(k) : null;
+        const mLegacy = (!mBonus && !mBonusSlot && !mWeek) ? /^(\d+)_(.+)_(\d+)$/i.exec(k) : null;
+        if (!mBonus && !mBonusSlot && !mWeek && !mLegacy) return;
+        const wNum = mBonus ? parseInt(mBonus[1], 10) : (mBonusSlot ? parseInt(mBonusSlot[1], 10) : (mWeek ? parseInt(mWeek[1], 10) : 1));
+        const dNum = mBonus ? parseInt(mBonus[2], 10) : (mBonusSlot ? parseInt(mBonusSlot[2], 10) : (mWeek ? parseInt(mWeek[2], 10) : parseInt(mLegacy[1], 10)));
+        const exKey = mBonus ? mBonus[3] : (mBonusSlot ? mBonusSlot[3] : (mWeek ? mWeek[3] : mLegacy[2]));
+        const sNum = mBonus ? parseInt(mBonus[4], 10) : (mBonusSlot ? parseInt(mBonusSlot[4], 10) : (mWeek ? parseInt(mWeek[4], 10) : parseInt(mLegacy[3], 10)));
         if (String(exKey || '').toLowerCase() !== 'cable_ab_crunch') return;
         if (wNum === Number(currentWeek) && dNum === Number(currentDayIdx)) return;
         const tsRaw = entry.completedAt || entry.loggedAt || entry.updatedAt;
         const tsMs = typeof tsRaw === 'number' && Number.isFinite(tsRaw)
           ? tsRaw
           : (typeof tsRaw === 'string' && tsRaw.trim() ? (Date.parse(tsRaw.trim()) || Number(tsRaw.trim()) || 0) : 0);
-        candidates.push({
-          week: wNum,
-          dayIdx: dNum,
+        const slotTag = `w${wNum}_d${dNum}`;
+        if (!grouped[slotTag]) {
+          grouped[slotTag] = { week: wNum, dayIdx: dNum, tsMs, sets: [] };
+        } else if (tsMs > grouped[slotTag].tsMs) {
+          grouped[slotTag].tsMs = tsMs;
+        }
+        grouped[slotTag].sets.push({
           setIdx: sNum,
-          tsMs,
-          entry
+          weight: entry.weight,
+          reps: entry.reps,
+          unit: entry.unit,
+          done: true,
+          isLogged: true,
+          rirBucket: entry.rirBucket,
+          tooHeavy: entry.tooHeavy,
+          feedback: entry.feedback,
+          effort: entry.effort
         });
       });
-      if (candidates.length === 0) return null;
-      candidates.sort((a, b) => {
+      const sessions = Object.values(grouped);
+      if (sessions.length === 0) return null;
+      const curW = Number(currentWeek) || 1;
+      const curD = Number(currentDayIdx) || 0;
+      const isPriorAb = (s) => s.week < curW || (s.week === curW && s.dayIdx < curD);
+      const tsSess = sessions.filter(s => s.tsMs > 0).slice().sort((a, b) => {
         if (b.tsMs !== a.tsMs) return b.tsMs - a.tsMs;
+        const pDiff = (isPriorAb(b) ? 1 : 0) - (isPriorAb(a) ? 1 : 0);
+        if (pDiff !== 0) return pDiff;
         if (b.week !== a.week) return b.week - a.week;
-        if (b.dayIdx !== a.dayIdx) return b.dayIdx - a.dayIdx;
-        return b.setIdx - a.setIdx;
+        return b.dayIdx - a.dayIdx;
       });
-      const best = candidates[0];
+      const untsAll = sessions.filter(s => s.tsMs <= 0);
+      const untsPrior = untsAll.filter(isPriorAb).slice().sort((a, b) => (b.week - a.week) || (b.dayIdx - a.dayIdx));
+      const bestTs = tsSess[0] || null;
+      const bestUnts = untsPrior[0] || null;
+      let bestSess = null;
+      if (bestTs && bestUnts) {
+        bestSess = (bestUnts.week > bestTs.week || (bestUnts.week === bestTs.week && isPriorAb(bestTs) && bestUnts.dayIdx > bestTs.dayIdx))
+          ? bestUnts
+          : bestTs;
+      } else {
+        bestSess = bestTs || bestUnts || untsAll.slice().sort((a, b) => (b.week - a.week) || (b.dayIdx - a.dayIdx))[0] || null;
+      }
+      if (!bestSess) return null;
+      const chosen = getLastSetFromSessionInline(bestSess);
+      if (!chosen) return null;
       return {
-        week: best.week,
-        sourceLabel: best.week === Number(currentWeek) ? `Day ${best.dayIdx + 1}` : `Wk ${best.week} • Day ${best.dayIdx + 1}`,
+        week: bestSess.week,
+        sourceLabel: `Wk ${bestSess.week} • Day ${bestSess.dayIdx + 1}`,
         isDailyPrev: true,
-        weight: best.entry.weight,
-        reps: best.entry.reps,
-        unit: best.entry.unit || getExerciseUnit('cable_ab_crunch')
+        weight: chosen.weight,
+        reps: chosen.reps,
+        unit: chosen.unit || getExerciseUnit('cable_ab_crunch')
       };
     }
 
@@ -17996,7 +18072,7 @@
             week: isolatedProg.lastSessionWeek || currentWeek,
             sourceLabel:
               isolatedProg.lastSessionWeek === currentWeek
-                ? `Day ${(isolatedProg.lastSessionDayIdx || 0) + 1} • ${isolatedProg.variantName}`
+                ? `Wk ${isolatedProg.lastSessionWeek} • Day ${(isolatedProg.lastSessionDayIdx || 0) + 1} • ${isolatedProg.variantName}`
                 : `Wk ${isolatedProg.lastSessionWeek} • ${isolatedProg.variantName}`,
             isDailyPrev: true,
             exerciseID: canonicalId,
@@ -18032,6 +18108,19 @@
       // Pillar 2: Chronological Multi-Frequency Historical Progression + 3-Button RIR Auto-Adjustment
       const activeGymTag = (state.gymLocationByEx && state.gymLocationByEx[exId]) || null;
       const isPinMode = Boolean(state.cableLogModeByEx && state.cableLogModeByEx[exId] === 'pin_plate');
+      const assignForExclusion = typeof getDayAssignment === 'function' ? getDayAssignment(currentWeek, dayIdx) : null;
+      const activeLogSlotIdx = (exId === 'cable_ab_crunch' || (assignForExclusion && assignForExclusion.isBonusRepeat))
+        ? dayIdx
+        : (assignForExclusion && typeof assignForExclusion.templateSlotIndex === 'number' ? assignForExclusion.templateSlotIndex : dayIdx);
+      const exNamesLookup = typeof buildExerciseNamesLookupForWrapUp === 'function'
+        ? buildExerciseNamesLookupForWrapUp()
+        : {};
+      if (typeof CABLE_CRUNCH_EXERCISE !== 'undefined' && CABLE_CRUNCH_EXERCISE && CABLE_CRUNCH_EXERCISE.id) {
+        exNamesLookup[CABLE_CRUNCH_EXERCISE.id] = CABLE_CRUNCH_EXERCISE.name;
+      }
+      if (exId && exName) {
+        exNamesLookup[exId] = exName;
+      }
       if (typeof window.resolveMostRecentChronologicalSession === 'function') {
         const chrono = window.resolveMostRecentChronologicalSession({
           exId,
@@ -18040,8 +18129,11 @@
           gymLocationTag: activeGymTag,
           currentWeek,
           currentDayIdx: dayIdx,
+          currentSlotIdx: activeLogSlotIdx,
           workoutLogs: variantScopedWorkoutLogs,
+          exerciseHistory: !isNonDefaultVariantActive ? (state.exerciseHistory || null) : null,
           rirFeedbackBySession: state.rirFeedbackBySession || {},
+          exerciseNameById: exNamesLookup,
           targetUnit: getExerciseUnit(exId),
           isCablePinMode: isPinMode
         });
@@ -18075,9 +18167,7 @@
       if (lastKnownSession && lastSet && (String(lastSet.weight || '').trim() !== '' || String(lastSet.reps || '').trim() !== '')) {
         return {
           week: lastKnownSession.week,
-          sourceLabel: lastKnownSession.week === currentWeek
-            ? `Day ${lastKnownSession.dayIdx + 1}`
-            : `Wk ${lastKnownSession.week} • Day ${lastKnownSession.dayIdx + 1}`,
+          sourceLabel: `Wk ${lastKnownSession.week} • Day ${lastKnownSession.dayIdx + 1}`,
           isDailyPrev: true,
           exerciseID: canonicalId,
           childVariantId: activeChildVariantId,
@@ -22309,10 +22399,12 @@
         const mostRecentHistoricalWeight = (typeof window.resolveMostRecentSuccessfulWeight === 'function' && !isBodyweightRepsOnly && !isTimedHold)
           ? window.resolveMostRecentSuccessfulWeight({
               exerciseId: ex.id,
+              exerciseName: ex.name,
               canonicalExerciseId: ex.exerciseID || resolveCanonicalExerciseIdInline(ex.id, ex.name),
               targetUnit: exUnit,
               currentWeek: week,
               currentDayIdx: dayIdx,
+              currentSlotIdx: ex.id === 'cable_ab_crunch' ? dayIdx : slotIdx,
               workoutLogs: state.workoutLogs,
               exerciseHistory: state.exerciseHistory
             })

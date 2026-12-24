@@ -304,7 +304,7 @@ function parseWorkoutLogKeyParts(key: string): {
   exId: string;
   setIdx: number;
 } | null {
-  // Matches `w2_d5_ai_bonus_mon_bench_1`, `w2_0_mon_bench_1`, `w2_d1_mon_bench_s1`, and legacy `0_mon_bench_1`
+  // Matches `w2_d5_ai_bonus_mon_bench_1`, `w2_d5_bonus_slot1_mon_bench_1`, `w2_0_mon_bench_1`, `w2_d1_mon_bench_s1`, and legacy `0_mon_bench_1`
   const mBonus = /^w(\d+)_d(\d+)_ai_bonus_(.+)_(?:s)?(\d+)$/i.exec(key);
   if (mBonus) {
     return {
@@ -312,6 +312,15 @@ function parseWorkoutLogKeyParts(key: string): {
       slotOrDay: parseInt(mBonus[2], 10),
       exId: mBonus[3],
       setIdx: parseInt(mBonus[4], 10)
+    };
+  }
+  const mBonusSlot = /^w(\d+)_d(\d+)_bonus_slot\d+_(.+)_(?:s)?(\d+)$/i.exec(key);
+  if (mBonusSlot) {
+    return {
+      week: parseInt(mBonusSlot[1], 10),
+      slotOrDay: parseInt(mBonusSlot[2], 10),
+      exId: mBonusSlot[3],
+      setIdx: parseInt(mBonusSlot[4], 10)
     };
   }
   const mWeek = /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(key);
@@ -335,33 +344,106 @@ function parseWorkoutLogKeyParts(key: string): {
   return null;
 }
 
+function isHistoricalEntryTooHeavy(entry: Record<string, unknown> | null | undefined): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  if (entry.tooHeavy === true || entry.rirBucket === '0') return true;
+  const text = `${String(entry.feedback || '')} ${String(entry.effort || '')}`.trim();
+  return /\b(too[\s_-]*heavy|0\s*rir)\b/i.test(text);
+}
+
 /**
  * Queries synced workoutLogs and exerciseHistory (hydrated from Supabase /api/state)
- * for the user's most recent successful set for an exercise and returns that weight
- * as the default starting weight in the user's active unit.
+ * for the user's most recent completed session for an exercise across ALL weeks and days
+ * (including earlier days in the SAME week) and returns the last working set weight
+ * in the user's active unit while respecting explicit "Too Heavy" feedback.
  */
 export function resolveMostRecentSuccessfulWeight(
-  input: HistoricalWeightLookupInput
+  input: HistoricalWeightLookupInput & {
+    exerciseName?: string;
+    currentSlotIdx?: number | null;
+  }
 ): HistoricalWeightResult | null {
   const targetExId = String(input.exerciseId || '').trim().toLowerCase();
   const targetCanon = String(input.canonicalExerciseId || '').trim().toLowerCase();
+  const targetNormName = String(input.exerciseName || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
   const targetUnit: 'lbs' | 'kg' = input.targetUnit === 'kg' ? 'kg' : 'lbs';
   const curWeek = Number(input.currentWeek || 0);
   const curDay = typeof input.currentDayIdx === 'number' ? input.currentDayIdx : -1;
+  const hasCurSlot = typeof input.currentSlotIdx === 'number' && input.currentSlotIdx >= 0;
+  const curSlot = hasCurSlot ? Math.floor(input.currentSlotIdx as number) : -1;
 
-  interface Candidate {
+  interface SetRec {
     weight: number;
     reps: string;
-    sourceLabel: string;
-    ts: number;
-    week: number;
-    dayOrSlot: number;
     setIdx: number;
+    isTooHeavy: boolean;
   }
 
-  const candidates: Candidate[] = [];
+  interface SessionBucket {
+    week: number;
+    dayOrSlot: number;
+    ts: number;
+    sets: SetRec[];
+  }
 
-  // 1. Scan structured exerciseHistory sessions (synced across weeks & devices)
+  const isExcludedCurrent = (w: number, d: number): boolean => {
+    if (curWeek <= 0 || w !== curWeek) return false;
+    if (curDay >= 0 && d === curDay) return true;
+    if (hasCurSlot && d === curSlot) return true;
+    return false;
+  };
+
+  const buckets: Record<string, SessionBucket> = {};
+
+  // 1. Scan flat workoutLogs dictionary (direct Supabase & local logs)
+  const logs = input.workoutLogs || {};
+  Object.entries(logs).forEach(([logKey, entry]) => {
+    if (!entry || typeof entry !== 'object') return;
+    const entryRec = entry as Record<string, unknown>;
+    if (entry.skipped) return;
+    const isCompleted = entry.done === true || (entry.done === undefined && entryRec.isLogged === true);
+    if (!isCompleted || entryRec.isLogged === false) return;
+
+    const parts = parseWorkoutLogKeyParts(logKey);
+    if (!parts) return;
+    const partIdLower = parts.exId.toLowerCase();
+    const entryNormName = String(entryRec.exName || '')
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    const matchesId =
+      partIdLower === targetExId ||
+      (targetCanon && partIdLower === targetCanon) ||
+      (targetExId && partIdLower.endsWith(`_${targetExId}`)) ||
+      (targetNormName.length >= 3 && entryNormName === targetNormName);
+    if (!matchesId) return;
+
+    if (isExcludedCurrent(parts.week, parts.slotOrDay)) return;
+
+    const parsedW = parseFloat(String(entry.weight ?? ''));
+    if (!Number.isFinite(parsedW) || parsedW <= 0) return;
+    const converted = convertWeightUnit(parsedW, entry.unit, targetUnit);
+    const ts = toTimestampMs(entry.completedAt || entry.loggedAt || entry.updatedAt);
+    const bKey = `w${parts.week}_d${parts.slotOrDay}`;
+    if (!buckets[bKey]) {
+      buckets[bKey] = { week: parts.week, dayOrSlot: parts.slotOrDay, ts, sets: [] };
+    } else if (ts > buckets[bKey].ts) {
+      buckets[bKey].ts = ts;
+    }
+    buckets[bKey].sets.push({
+      weight: converted,
+      reps: String(entry.reps ?? '').trim(),
+      setIdx: parts.setIdx,
+      isTooHeavy: isHistoricalEntryTooHeavy(entryRec)
+    });
+  });
+
+  // 2. Scan structured exerciseHistory sessions (synced across weeks & devices)
   const historyMap = input.exerciseHistory || {};
   const historyBuckets = new Set<string>();
   if (targetCanon && Array.isArray(historyMap[targetCanon])) historyBuckets.add(targetCanon);
@@ -378,77 +460,96 @@ export function resolveMostRecentSuccessfulWeight(
       if (!sess || !Array.isArray(sess.sets)) return;
       const sWeek = Number(sess.week || 0);
       const sDay = typeof sess.dayIdx === 'number' ? sess.dayIdx : 0;
-      const isCurrentSession = curWeek > 0 && curDay >= 0 && sWeek === curWeek && sDay === curDay;
-      if (isCurrentSession) return;
+      if (isExcludedCurrent(sWeek, sDay)) return;
+      const bKey = `w${sWeek}_d${sDay}`;
+      if (buckets[bKey] && buckets[bKey].sets.length > 0) return;
 
-      const sessTs = toTimestampMs(sess.updatedAt || sess.completedAt);
+      const sessTs = toTimestampMs(sess.completedAt || sess.updatedAt);
+      const validSets: SetRec[] = [];
       sess.sets.forEach((st, idx) => {
-        if (!st || st.skipped) return;
-        if (st.done === false) return;
+        if (!st || st.skipped || st.done === false) return;
         const parsedW = parseFloat(String(st.weight ?? ''));
         if (!Number.isFinite(parsedW) || parsedW <= 0) return;
         const converted = convertWeightUnit(parsedW, st.unit, targetUnit);
-        candidates.push({
+        validSets.push({
           weight: converted,
           reps: String(st.reps ?? '').trim(),
-          sourceLabel: sWeek > 0 ? `Wk ${sWeek}` : 'Last Session',
-          ts: sessTs,
-          week: sWeek,
-          dayOrSlot: sDay,
-          setIdx: Number(st.setIdx || idx + 1)
+          setIdx: Number(st.setIdx || idx + 1),
+          isTooHeavy: isHistoricalEntryTooHeavy(st as Record<string, unknown>)
         });
       });
+      if (validSets.length > 0) {
+        buckets[bKey] = { week: sWeek, dayOrSlot: sDay, ts: sessTs, sets: validSets };
+      }
     });
   });
 
-  // 2. Scan flat workoutLogs dictionary (direct Supabase & local logs)
-  const logs = input.workoutLogs || {};
-  Object.entries(logs).forEach(([logKey, entry]) => {
-    if (!entry || !entry.done || entry.skipped) return;
-    const parts = parseWorkoutLogKeyParts(logKey);
-    if (!parts) return;
-    const partIdLower = parts.exId.toLowerCase();
-    const matchesId =
-      partIdLower === targetExId ||
-      (targetCanon && partIdLower === targetCanon) ||
-      (targetExId && partIdLower.endsWith(`_${targetExId}`));
-    if (!matchesId) return;
+  const allSessions = Object.values(buckets).filter((b) => b.sets.length > 0);
+  if (allSessions.length === 0) return null;
 
-    // Exclude current day/week session so today's Set 1 pulls from the most recent PRIOR session
-    if (curWeek > 0 && parts.week === curWeek && curDay >= 0 && parts.slotOrDay === curDay) {
-      return;
+  const isStrictlyPrior = (s: SessionBucket): boolean =>
+    curWeek <= 0 || s.week < curWeek || (s.week === curWeek && (curDay < 0 || s.dayOrSlot < curDay));
+
+  const timestamped = allSessions
+    .filter((s) => s.ts > 0)
+    .slice()
+    .sort((a, b) => {
+      if (b.ts !== a.ts) return b.ts - a.ts;
+      const priorDiff = (isStrictlyPrior(b) ? 1 : 0) - (isStrictlyPrior(a) ? 1 : 0);
+      if (priorDiff !== 0) return priorDiff;
+      if (b.week !== a.week) return b.week - a.week;
+      return b.dayOrSlot - a.dayOrSlot;
+    });
+
+  const untimestampedAll = allSessions.filter((s) => s.ts <= 0);
+  const untimestampedPrior = untimestampedAll
+    .filter((s) => isStrictlyPrior(s))
+    .slice()
+    .sort((a, b) => (b.week !== a.week ? b.week - a.week : b.dayOrSlot - a.dayOrSlot));
+
+  const bestTs = timestamped[0] || null;
+  const bestUnts = untimestampedPrior[0] || null;
+  let bestSession: SessionBucket | null = null;
+  if (bestTs && bestUnts) {
+    if (
+      bestUnts.week > bestTs.week ||
+      (bestUnts.week === bestTs.week && isStrictlyPrior(bestTs) && bestUnts.dayOrSlot > bestTs.dayOrSlot)
+    ) {
+      bestSession = bestUnts;
+    } else {
+      bestSession = bestTs;
     }
+  } else {
+    bestSession =
+      bestTs ||
+      bestUnts ||
+      untimestampedAll.slice().sort((a, b) => (b.week !== a.week ? b.week - a.week : b.dayOrSlot - a.dayOrSlot))[0] ||
+      null;
+  }
 
-    const parsedW = parseFloat(String(entry.weight ?? ''));
-    if (!Number.isFinite(parsedW) || parsedW <= 0) return;
-    const converted = convertWeightUnit(parsedW, entry.unit, targetUnit);
-    candidates.push({
-      weight: converted,
-      reps: String(entry.reps ?? '').trim(),
-      sourceLabel: parts.week > 0 ? `Wk ${parts.week}` : 'Last Session',
-      ts: toTimestampMs(entry.updatedAt || entry.completedAt || entry.loggedAt),
-      week: parts.week,
-      dayOrSlot: parts.slotOrDay,
-      setIdx: parts.setIdx
-    });
-  });
+  if (!bestSession) return null;
+  bestSession.sets.sort((a, b) => a.setIdx - b.setIdx);
+  let chosen = bestSession.sets[bestSession.sets.length - 1];
+  if (chosen.isTooHeavy) {
+    for (let i = bestSession.sets.length - 1; i >= 0; i--) {
+      if (!bestSession.sets[i].isTooHeavy && bestSession.sets[i].weight < chosen.weight) {
+        chosen = bestSession.sets[i];
+        break;
+      }
+    }
+  }
 
-  if (candidates.length === 0) return null;
+  const sourceLabel =
+    bestSession.week > 0
+      ? `Wk ${bestSession.week} • Day ${bestSession.dayOrSlot + 1}`
+      : 'Last Session';
 
-  candidates.sort((a, b) => {
-    if (b.ts !== a.ts) return b.ts - a.ts;
-    if (b.week !== a.week) return b.week - a.week;
-    if (b.dayOrSlot !== a.dayOrSlot) return b.dayOrSlot - a.dayOrSlot;
-    return b.setIdx - a.setIdx;
-  });
-
-  const best = candidates[0];
   return {
-    weight: best.weight,
-    formattedWeight: String(best.weight),
+    weight: chosen.weight,
+    formattedWeight: String(chosen.weight),
     unit: targetUnit,
-    reps: best.reps,
-    sourceLabel: best.sourceLabel,
+    reps: chosen.reps,
+    sourceLabel,
     foundInHistory: true
   };
 }

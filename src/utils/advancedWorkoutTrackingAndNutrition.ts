@@ -453,15 +453,67 @@ export interface HistoricalSetEntry {
   unit?: 'lbs' | 'kg';
   done?: boolean;
   isLogged?: boolean;
+  skipped?: boolean;
   updatedAt?: number | string;
   completedAt?: number | string;
   loggedAt?: number | string;
   exName?: string;
+  canonicalId?: string;
+  exerciseID?: string;
+  gymLocationTag?: string;
+  childVariantId?: string;
+  rirBucket?: RirEffortBucket;
+  tooHeavy?: boolean;
+  feedback?: string;
+  effort?: string;
 }
 
-function parseFlexibleLogTimestampMs(entry: HistoricalSetEntry | null | undefined): number {
+export interface HistoricalExerciseSessionInput {
+  week?: number;
+  dayIdx?: number;
+  timestamp?: number | string;
+  updatedAt?: number | string;
+  completedAt?: number | string;
+  childVariantId?: string;
+  sets?: Array<HistoricalSetEntry & { setIdx?: number }>;
+}
+
+function normalizeExerciseNameForRecency(rawName?: string | null): string {
+  return String(rawName || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function isSetExplicitlyTooHeavy(entry: HistoricalSetEntry | null | undefined): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  if (entry.tooHeavy === true) return true;
+  if (entry.rirBucket === '0') return true;
+  const text = `${String(entry.feedback || '')} ${String(entry.effort || '')}`.trim();
+  return /\b(too[\s_-]*heavy|0\s*rir)\b/i.test(text);
+}
+
+function extractSetRirBucket(entry: HistoricalSetEntry | null | undefined): RirEffortBucket | null {
+  if (!entry || typeof entry !== 'object') return null;
+  if (isSetExplicitlyTooHeavy(entry)) return '0';
+  if (entry.rirBucket === '0' || entry.rirBucket === '1-2' || entry.rirBucket === '3+') {
+    return entry.rirBucket;
+  }
+  const text = `${String(entry.feedback || '')} ${String(entry.effort || '')}`.trim();
+  if (/\b(too[\s_-]*light|3\+\s*rir)\b/i.test(text)) return '3+';
+  if (/\b(just[\s_-]*right|1[\s–-]*2\s*rir)\b/i.test(text)) return '1-2';
+  return null;
+}
+
+function parseFlexibleLogTimestampMs(entry: {
+  completedAt?: number | string;
+  loggedAt?: number | string;
+  updatedAt?: number | string;
+  timestamp?: number | string;
+} | null | undefined): number {
   if (!entry || typeof entry !== 'object') return 0;
-  const candidates = [entry.completedAt, entry.loggedAt, entry.updatedAt];
+  const candidates = [entry.completedAt, entry.loggedAt, entry.updatedAt, entry.timestamp];
   let best = 0;
   for (const raw of candidates) {
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > best) {
@@ -496,6 +548,15 @@ function parseWorkoutLogKeyForRecency(key: string): {
       setIdx: parseInt(mBonus[4], 10)
     };
   }
+  const mBonusSlot = /^w(\d+)_d(\d+)_bonus_slot\d+_(.+)_(?:s)?(\d+)$/i.exec(key);
+  if (mBonusSlot) {
+    return {
+      week: parseInt(mBonusSlot[1], 10),
+      dayIdx: parseInt(mBonusSlot[2], 10),
+      exId: mBonusSlot[3],
+      setIdx: parseInt(mBonusSlot[4], 10)
+    };
+  }
   const mWeek = /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(key);
   if (mWeek) {
     return {
@@ -517,6 +578,57 @@ function parseWorkoutLogKeyForRecency(key: string): {
   return null;
 }
 
+function selectMostRecentSessionByRecency<
+  T extends { week: number; dayIdx: number; latestUpdatedAt: number }
+>(sessions: readonly T[], targetWeek: number, targetDayIdx: number): T | null {
+  if (!Array.isArray(sessions) || sessions.length === 0) return null;
+
+  const isStrictlyPrior = (s: T): boolean =>
+    s.week < targetWeek || (s.week === targetWeek && s.dayIdx < targetDayIdx);
+
+  const timestamped = sessions
+    .filter((s) => s.latestUpdatedAt > 0)
+    .slice()
+    .sort((a, b) => {
+      if (b.latestUpdatedAt !== a.latestUpdatedAt) return b.latestUpdatedAt - a.latestUpdatedAt;
+      const priorDiff = (isStrictlyPrior(b) ? 1 : 0) - (isStrictlyPrior(a) ? 1 : 0);
+      if (priorDiff !== 0) return priorDiff;
+      if (b.week !== a.week) return b.week - a.week;
+      return b.dayIdx - a.dayIdx;
+    });
+
+  const untimestampedAll = sessions.filter((s) => s.latestUpdatedAt <= 0);
+  const untimestampedPrior = untimestampedAll
+    .filter((s) => isStrictlyPrior(s))
+    .slice()
+    .sort((a, b) => {
+      if (b.week !== a.week) return b.week - a.week;
+      return b.dayIdx - a.dayIdx;
+    });
+
+  const bestTs = timestamped[0] || null;
+  const bestUnts = untimestampedPrior[0] || null;
+
+  if (bestTs && bestUnts) {
+    // Never let an older week's timestamp beat a newer week's completed session that lacks a timestamp.
+    if (bestUnts.week > bestTs.week) return bestUnts;
+    if (bestUnts.week === bestTs.week && isStrictlyPrior(bestTs) && bestUnts.dayIdx > bestTs.dayIdx) {
+      return bestUnts;
+    }
+    return bestTs;
+  }
+
+  if (bestTs) return bestTs;
+  if (bestUnts) return bestUnts;
+
+  // Fallback only if every remaining session is an untimestamped future slot
+  const untimestampedFallback = untimestampedAll.slice().sort((a, b) => {
+    if (b.week !== a.week) return b.week - a.week;
+    return b.dayIdx - a.dayIdx;
+  });
+  return untimestampedFallback[0] || null;
+}
+
 export interface ChronologicalProgressionResult {
   found: boolean;
   sourceWeek: number | null;
@@ -533,11 +645,14 @@ export interface ChronologicalProgressionResult {
 
 /**
  * Chronological Multi-Frequency Historical Progression Engine:
- * Finds the most recent completed session strictly BEFORE (currentWeek, currentDayIdx)
- * — prioritizing earlier days in the SAME week first, then prior weeks —
- * matching either the exact exercise ID, canonical ID, or shared multi-frequency family key
- * (while keeping Gym A vs Gym B location tags isolated).
- * Applies RIR weight adjustment if RIR feedback was logged on that session.
+ * Scans ALL completed sessions across EVERY other (week, day) slot — including
+ * earlier days in the SAME week (e.g., daily Abs), out-of-order timestamped days,
+ * and all prior weeks — strictly excluding the currently viewed (week, day) slot.
+ * Sorts by latest valid completion timestamp descending first, falling back to
+ * highest (week, day) strictly before the current slot when timestamps are missing
+ * or tied, while never letting an older timestamped week beat a newer untimestamped week.
+ * Carries over the last completed working set weight & reps and respects explicit
+ * "Too Heavy" feedback stored on the set or session.
  */
 export function resolveMostRecentChronologicalSession(input: {
   exId: string;
@@ -546,7 +661,9 @@ export function resolveMostRecentChronologicalSession(input: {
   gymLocationTag?: string | null;
   currentWeek: number;
   currentDayIdx: number;
+  currentSlotIdx?: number | null;
   workoutLogs: Record<string, HistoricalSetEntry> | null | undefined;
+  exerciseHistory?: Record<string, HistoricalExerciseSessionInput[]> | null;
   rirFeedbackBySession?: Record<string, RirSessionFeedbackEntry> | null;
   exerciseNameById?: Record<string, string> | null;
   targetUnit?: 'lbs' | 'kg';
@@ -554,6 +671,12 @@ export function resolveMostRecentChronologicalSession(input: {
 }): ChronologicalProgressionResult | null {
   const targetWeek = Math.max(1, Math.floor(Number(input.currentWeek) || 1));
   const targetDayIdx = Math.max(0, Math.floor(Number(input.currentDayIdx) || 0));
+  const hasExplicitSlotIdx =
+    typeof input.currentSlotIdx === 'number' &&
+    Number.isFinite(input.currentSlotIdx) &&
+    input.currentSlotIdx >= 0;
+  const targetSlotIdx = hasExplicitSlotIdx ? Math.floor(input.currentSlotIdx as number) : -1;
+
   const targetFamily = resolveMultiFrequencyFamilyKey(
     input.exId,
     input.exName,
@@ -561,21 +684,44 @@ export function resolveMostRecentChronologicalSession(input: {
   );
   const targetRawLower = String(input.exId || '').toLowerCase();
   const targetCanonicalLower = String(input.canonicalId || '').toLowerCase();
+  const targetNormName = normalizeExerciseNameForRecency(input.exName);
+  const targetGymSlug = normalizeGymLocationSlug(input.gymLocationTag || '');
+
+  interface SessionSetRecord {
+    setIdx: number;
+    weight: number;
+    reps: string;
+    unit: 'lbs' | 'kg';
+    isTooHeavy: boolean;
+    rirBucket: RirEffortBucket | null;
+  }
 
   interface SessionBucket {
     week: number;
     dayIdx: number;
     exId: string;
     latestUpdatedAt: number;
-    sets: Array<{ setIdx: number; weight: number; reps: string; unit: 'lbs' | 'kg' }>;
+    sets: SessionSetRecord[];
   }
 
   const buckets: Record<string, SessionBucket> = {};
   const logs = input.workoutLogs || {};
 
+  const isExcludedCurrentSlot = (wNum: number, dNum: number): boolean => {
+    if (wNum !== targetWeek) return false;
+    if (dNum === targetDayIdx) return true;
+    if (hasExplicitSlotIdx && dNum === targetSlotIdx) return true;
+    return false;
+  };
+
   Object.keys(logs).forEach((key) => {
     const entry = logs[key];
-    if (!entry || entry.done !== true || entry.isLogged === false) return;
+    if (!entry || typeof entry !== 'object') return;
+    if (entry.skipped === true) return;
+    const isCompleted =
+      entry.done === true || (entry.done === undefined && entry.isLogged === true);
+    if (!isCompleted || entry.isLogged === false) return;
+
     const parsedKey = parseWorkoutLogKeyForRecency(key);
     if (!parsedKey) return;
 
@@ -584,27 +730,39 @@ export function resolveMostRecentChronologicalSession(input: {
     const logExId = parsedKey.exId;
     const sNum = parsedKey.setIdx;
 
-    // Exclude ONLY the exact active (targetWeek, targetDayIdx) session so ALL other
-    // completed sessions across ALL weeks and days are scanned for true recency.
-    if (wNum === targetWeek && dNum === targetDayIdx) return;
+    if (isExcludedCurrentSlot(wNum, dNum)) return;
 
     const logExName =
       entry.exName || (input.exerciseNameById && input.exerciseNameById[logExId]) || '';
-    const logFamily = resolveMultiFrequencyFamilyKey(logExId, logExName, null);
+    const logGymTag = entry.gymLocationTag || null;
+    const logFamily = resolveMultiFrequencyFamilyKey(logExId, logExName, logGymTag);
+    const logTagMatch = /__([a-z0-9_]+)$/i.exec(logExId);
+    const logGymSlug = normalizeGymLocationSlug(
+      logGymTag || (logTagMatch ? logTagMatch[1] : '')
+    );
+
+    const logExIdLower = logExId.toLowerCase();
+    const entryCanonLower = String(entry.canonicalId || entry.exerciseID || '').toLowerCase();
 
     const exactMatch =
-      logExId.toLowerCase() === targetRawLower ||
-      (targetCanonicalLower !== '' && logExId.toLowerCase() === targetCanonicalLower);
+      logExIdLower === targetRawLower ||
+      (targetCanonicalLower !== '' &&
+        (logExIdLower === targetCanonicalLower || entryCanonLower === targetCanonicalLower));
     const familyMatch = logFamily === targetFamily;
+    const logNormName = normalizeExerciseNameForRecency(logExName);
+    const normalizedNameMatch =
+      targetNormName.length >= 3 &&
+      logNormName === targetNormName &&
+      logGymSlug === targetGymSlug;
 
-    if (!exactMatch && !familyMatch) return;
+    if (!exactMatch && !familyMatch && !normalizedNameMatch) return;
 
     const weightNum = parseFloat(String(entry.weight ?? ''));
     const repsStr = String(entry.reps ?? '').trim();
     if ((!Number.isFinite(weightNum) || weightNum <= 0) && repsStr === '') return;
 
     const entryTs = parseFlexibleLogTimestampMs(entry);
-    const slotKey = `w${wNum}_d${dNum}_${logExId}`;
+    const slotKey = `w${wNum}_d${dNum}_${logExIdLower}`;
     if (!buckets[slotKey]) {
       buckets[slotKey] = {
         week: wNum,
@@ -621,32 +779,104 @@ export function resolveMostRecentChronologicalSession(input: {
       setIdx: sNum,
       weight: Number.isFinite(weightNum) && weightNum > 0 ? weightNum : 0,
       reps: repsStr,
-      unit: entry.unit === 'kg' ? 'kg' : 'lbs'
+      unit: entry.unit === 'kg' ? 'kg' : 'lbs',
+      isTooHeavy: isSetExplicitlyTooHeavy(entry),
+      rirBucket: extractSetRirBucket(entry)
     });
   });
+
+  // Also merge structured exerciseHistory sessions if supplied (never miss synced history records)
+  if (input.exerciseHistory && typeof input.exerciseHistory === 'object') {
+    const historyKeys = new Set<string>();
+    Object.keys(input.exerciseHistory).forEach((hk) => {
+      const hkl = hk.toLowerCase();
+      if (
+        hkl === targetRawLower ||
+        (targetCanonicalLower !== '' && hkl === targetCanonicalLower) ||
+        resolveMultiFrequencyFamilyKey(hk, '', null) === targetFamily
+      ) {
+        historyKeys.add(hk);
+      }
+    });
+
+    historyKeys.forEach((hk) => {
+      const sessList = input.exerciseHistory?.[hk];
+      if (!Array.isArray(sessList)) return;
+      sessList.forEach((sess) => {
+        if (!sess || !Array.isArray(sess.sets) || sess.sets.length === 0) return;
+        const wNum = Math.max(1, Math.floor(Number(sess.week) || 1));
+        const dNum = Math.max(0, Math.floor(Number(sess.dayIdx) || 0));
+        if (isExcludedCurrentSlot(wNum, dNum)) return;
+
+        // Avoid duplicating a session slot already populated from workoutLogs
+        const hasLogBucketForSlot = Object.values(buckets).some(
+          (b) => b.week === wNum && b.dayIdx === dNum && b.sets.length > 0
+        );
+        if (hasLogBucketForSlot) return;
+
+        const sessTs = parseFlexibleLogTimestampMs(sess);
+        const slotKey = `hist_w${wNum}_d${dNum}_${hk.toLowerCase()}`;
+        const validSets: SessionSetRecord[] = [];
+        sess.sets.forEach((st, idx) => {
+          if (!st || st.skipped === true) return;
+          if (st.done === false || st.isLogged === false) return;
+          const weightNum = parseFloat(String(st.weight ?? ''));
+          const repsStr = String(st.reps ?? '').trim();
+          if ((!Number.isFinite(weightNum) || weightNum <= 0) && repsStr === '') return;
+          validSets.push({
+            setIdx: Number(st.setIdx) || idx + 1,
+            weight: Number.isFinite(weightNum) && weightNum > 0 ? weightNum : 0,
+            reps: repsStr,
+            unit: st.unit === 'kg' ? 'kg' : 'lbs',
+            isTooHeavy: isSetExplicitlyTooHeavy(st),
+            rirBucket: extractSetRirBucket(st)
+          });
+        });
+
+        if (validSets.length > 0) {
+          buckets[slotKey] = {
+            week: wNum,
+            dayIdx: dNum,
+            exId: input.exId,
+            latestUpdatedAt: sessTs,
+            sets: validSets
+          };
+        }
+      });
+    });
+  }
 
   const sessions = Object.values(buckets).filter((s) => s.sets.length > 0);
   if (sessions.length === 0) return null;
 
-  // Sort strictly by most recent completion: latest timestamp first,
-  // falling back to highest week then highest day when timestamps are missing or tied.
-  sessions.sort((a, b) => {
-    if (b.latestUpdatedAt !== a.latestUpdatedAt) {
-      return b.latestUpdatedAt - a.latestUpdatedAt;
-    }
-    if (b.week !== a.week) return b.week - a.week;
-    return b.dayIdx - a.dayIdx;
-  });
+  const latest = selectMostRecentSessionByRecency(sessions, targetWeek, targetDayIdx);
+  if (!latest) return null;
 
-  const latest = sessions[0];
   latest.sets.sort((a, b) => a.setIdx - b.setIdx);
 
-  // Pick last non-zero weight set (or last set if bodyweight)
+  // Inspect completed working sets within the most recent session:
+  // pick the last completed working set with positive weight (or last completed set for bodyweight).
   let chosenSet = latest.sets[latest.sets.length - 1];
   for (let i = latest.sets.length - 1; i >= 0; i--) {
     if (latest.sets[i].weight > 0) {
       chosenSet = latest.sets[i];
       break;
+    }
+  }
+
+  // Respect explicit "Too Heavy" feedback stored on that last stepped-up working set:
+  // If the user stepped up on the last set (e.g., 25 lbs -> 30 lbs) and explicitly marked it
+  // "Too Heavy", do NOT carry over the higher "Too Heavy" weight — stay at the last comfortable
+  // working weight from that session instead.
+  let heldBackFromTooHeavyStepUp = false;
+  if (chosenSet.isTooHeavy && chosenSet.weight > 0) {
+    for (let i = latest.sets.length - 1; i >= 0; i--) {
+      const cand = latest.sets[i];
+      if (!cand.isTooHeavy && cand.weight > 0 && cand.weight < chosenSet.weight) {
+        chosenSet = cand;
+        heldBackFromTooHeavyStepUp = true;
+        break;
+      }
     }
   }
 
@@ -659,7 +889,7 @@ export function resolveMostRecentChronologicalSession(input: {
     if (conv) baseWeightInDesiredUnit = conv.rounded;
   }
 
-  // Check if RIR feedback exists for that exact source session
+  // Check if RIR feedback exists for that exact source session (session map OR set-level feedback)
   const rirMap = input.rirFeedbackBySession || {};
   const candidateRirKeys = [
     `w${latest.week}_d${latest.dayIdx}_${latest.exId}`,
@@ -686,15 +916,37 @@ export function resolveMostRecentChronologicalSession(input: {
   }
 
   const sourceLabel =
-    latest.week === targetWeek
-      ? `Day ${latest.dayIdx + 1} (Earlier This Week)`
+    latest.week === targetWeek && latest.dayIdx < targetDayIdx
+      ? `Wk ${latest.week} • Day ${latest.dayIdx + 1} (Earlier This Week)`
       : `Wk ${latest.week} • Day ${latest.dayIdx + 1}`;
 
-  if (matchedRir) {
+  if (heldBackFromTooHeavyStepUp) {
+    return {
+      found: true,
+      sourceWeek: latest.week,
+      sourceDayIdx: latest.dayIdx,
+      sourceLabel,
+      baseWeight: baseWeightInDesiredUnit,
+      suggestedWeight: baseWeightInDesiredUnit,
+      reps: chosenSet.reps,
+      unit: desiredUnit,
+      rirApplied: '0',
+      rirAdjustmentDelta: 0,
+      explanationText: `Based on ${sourceLabel} (Too Heavy on top set): holding steady at ${baseWeightInDesiredUnit} ${input.isCablePinMode ? 'pin' : desiredUnit} for crisp form.`
+    };
+  }
+
+  const effectiveRirBucket: RirEffortBucket | null = chosenSet.isTooHeavy
+    ? '0'
+    : matchedRir
+    ? matchedRir.rirBucket
+    : chosenSet.rirBucket;
+
+  if (effectiveRirBucket) {
     const rirAdj = calculateRirNextSessionWeight({
       lastWeight: baseWeightInDesiredUnit,
       unit: desiredUnit,
-      rirBucket: matchedRir.rirBucket,
+      rirBucket: effectiveRirBucket,
       isCablePinMode: input.isCablePinMode,
       isCompoundOrLower: isCompoundOrLowerExercise(`${input.exId} ${input.exName}`)
     });
@@ -707,9 +959,9 @@ export function resolveMostRecentChronologicalSession(input: {
       suggestedWeight: rirAdj.suggestedWeight,
       reps: chosenSet.reps,
       unit: desiredUnit,
-      rirApplied: matchedRir.rirBucket,
+      rirApplied: effectiveRirBucket,
       rirAdjustmentDelta: rirAdj.deltaWeight,
-      explanationText: `Based on ${sourceLabel} (${matchedRir.rirBucket} RIR): ${rirAdj.eli12Summary}`
+      explanationText: `Based on ${sourceLabel} (${effectiveRirBucket} RIR): ${rirAdj.eli12Summary}`
     };
   }
 

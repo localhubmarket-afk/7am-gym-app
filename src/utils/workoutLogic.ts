@@ -10511,6 +10511,11 @@ export interface HistoricalSessionSet {
   unit?: 'lbs' | 'kg';
   done?: boolean;
   isLogged?: boolean;
+  skipped?: boolean;
+  rirBucket?: '0' | '1-2' | '3+';
+  tooHeavy?: boolean;
+  feedback?: string;
+  effort?: string;
 }
 
 export interface HistoricalExerciseSession {
@@ -10534,37 +10539,86 @@ export function getLastSetWeightFromMostRecentSession(
 } | null {
   if (!Array.isArray(sessions) || sessions.length === 0) return null;
 
-  const eligible = sessions
-    .filter((sess) => {
-      if (!sess || !Array.isArray(sess.sets) || sess.sets.length === 0) return false;
-      if (Number(sess.week) === Number(currentWeek) && Number(sess.dayIdx) === Number(currentDayIdx)) {
-        return false;
-      }
-      // Must have at least one logged/non-empty set (ignore explicitly unlogged placeholders)
-      return sess.sets.some(
-        (st) =>
-          st &&
-          st.done !== false &&
-          st.isLogged !== false &&
-          (String(st.weight ?? '').trim() !== '' || String(st.reps ?? '').trim() !== '')
-      );
-    })
+  const curW = Number(currentWeek) || 1;
+  const curD = Number(currentDayIdx) || 0;
+
+  const eligible = sessions.filter((sess) => {
+    if (!sess || !Array.isArray(sess.sets) || sess.sets.length === 0) return false;
+    if (Number(sess.week) === curW && Number(sess.dayIdx) === curD) {
+      return false;
+    }
+    // Must have at least one logged/non-empty set (ignore explicitly unlogged or skipped placeholders)
+    return sess.sets.some(
+      (st) =>
+        st &&
+        st.skipped !== true &&
+        st.done !== false &&
+        st.isLogged !== false &&
+        (String(st.weight ?? '').trim() !== '' || String(st.reps ?? '').trim() !== '')
+    );
+  });
+
+  if (eligible.length === 0) return null;
+
+  const isStrictlyPrior = (s: HistoricalExerciseSession): boolean =>
+    Number(s.week) < curW || (Number(s.week) === curW && Number(s.dayIdx) < curD);
+
+  const timestamped = eligible
+    .filter((s) => (Number(s.timestamp) || 0) > 0)
     .slice()
     .sort((a, b) => {
       const tsDiff = (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0);
       if (tsDiff !== 0) return tsDiff;
+      const priorDiff = (isStrictlyPrior(b) ? 1 : 0) - (isStrictlyPrior(a) ? 1 : 0);
+      if (priorDiff !== 0) return priorDiff;
       const wkDiff = (Number(b.week) || 0) - (Number(a.week) || 0);
       if (wkDiff !== 0) return wkDiff;
       return (Number(b.dayIdx) || 0) - (Number(a.dayIdx) || 0);
     });
 
-  if (eligible.length === 0) return null;
-  const mostRecent = eligible[0];
+  const untimestampedAll = eligible.filter((s) => (Number(s.timestamp) || 0) <= 0);
+  const untimestampedPrior = untimestampedAll
+    .filter((s) => isStrictlyPrior(s))
+    .slice()
+    .sort((a, b) => {
+      const wkDiff = (Number(b.week) || 0) - (Number(a.week) || 0);
+      if (wkDiff !== 0) return wkDiff;
+      return (Number(b.dayIdx) || 0) - (Number(a.dayIdx) || 0);
+    });
+
+  const bestTs = timestamped[0] || null;
+  const bestUnts = untimestampedPrior[0] || null;
+  let mostRecent: HistoricalExerciseSession | null = null;
+  if (bestTs && bestUnts) {
+    if (
+      Number(bestUnts.week) > Number(bestTs.week) ||
+      (Number(bestUnts.week) === Number(bestTs.week) &&
+        isStrictlyPrior(bestTs) &&
+        Number(bestUnts.dayIdx) > Number(bestTs.dayIdx))
+    ) {
+      mostRecent = bestUnts;
+    } else {
+      mostRecent = bestTs;
+    }
+  } else {
+    mostRecent =
+      bestTs ||
+      bestUnts ||
+      untimestampedAll.slice().sort((a, b) => {
+        const wkDiff = (Number(b.week) || 0) - (Number(a.week) || 0);
+        if (wkDiff !== 0) return wkDiff;
+        return (Number(b.dayIdx) || 0) - (Number(a.dayIdx) || 0);
+      })[0] ||
+      null;
+  }
+
+  if (!mostRecent) return null;
 
   const loggedSets = mostRecent.sets
     .filter(
       (st) =>
         st &&
+        st.skipped !== true &&
         st.done !== false &&
         st.isLogged !== false &&
         (String(st.weight ?? '').trim() !== '' || String(st.reps ?? '').trim() !== '')
@@ -10573,6 +10627,11 @@ export function getLastSetWeightFromMostRecentSession(
     .sort((a, b) => Number(a.setIdx) - Number(b.setIdx));
 
   if (loggedSets.length === 0) return null;
+
+  const isTooHeavySet = (st: HistoricalSessionSet): boolean =>
+    st.tooHeavy === true ||
+    st.rirBucket === '0' ||
+    /\b(too[\s_-]*heavy|0\s*rir)\b/i.test(`${String(st.feedback || '')} ${String(st.effort || '')}`);
 
   // Pick the LAST set with a non-empty weight (or the absolute last logged set for bodyweight exercises)
   let lastSet = loggedSets[loggedSets.length - 1];
@@ -10584,6 +10643,19 @@ export function getLastSetWeightFromMostRecentSession(
     }
   }
 
+  // Respect explicit "Too Heavy" feedback on a stepped-up last working set
+  const lastW = parseFloat(String(lastSet.weight ?? ''));
+  if (isTooHeavySet(lastSet) && Number.isFinite(lastW) && lastW > 0) {
+    for (let i = loggedSets.length - 1; i >= 0; i--) {
+      const cand = loggedSets[i];
+      const candW = parseFloat(String(cand.weight ?? ''));
+      if (!isTooHeavySet(cand) && Number.isFinite(candW) && candW > 0 && candW < lastW) {
+        lastSet = cand;
+        break;
+      }
+    }
+  }
+
   const srcWeek = Number(mostRecent.week) || 1;
   const srcDayIdx = Number(mostRecent.dayIdx) || 0;
   return {
@@ -10592,10 +10664,7 @@ export function getLastSetWeightFromMostRecentSession(
     unit: lastSet.unit === 'kg' ? 'kg' : 'lbs',
     sourceWeek: srcWeek,
     sourceDayIdx: srcDayIdx,
-    sourceLabel:
-      srcWeek === Number(currentWeek)
-        ? `Day ${srcDayIdx + 1}`
-        : `Wk ${srcWeek} • Day ${srcDayIdx + 1}`
+    sourceLabel: `Wk ${srcWeek} • Day ${srcDayIdx + 1}`
   };
 }
 

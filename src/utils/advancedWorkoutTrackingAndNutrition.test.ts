@@ -25,6 +25,10 @@ import {
   validateAdvancedTrackingEli12Copy
 } from './advancedWorkoutTrackingAndNutrition';
 import { FRESH_SIDE_SALAD_CATALOG } from './deepReviewNutritionWorkoutMedia';
+import { formatChronologicalSourceContext } from './postSetProgressionAndUnilateralHold';
+import { evaluateExerciseDoubleProgressionFromGymState } from './doubleProgressionEngine';
+import { resolveMostRecentSuccessfulWeight } from './workoutInterfaceUpgrades';
+import { getLastSetWeightFromMostRecentSession } from './workoutLogic';
 
 test('1. Wall-clock rest timer computes exact remaining seconds across sleep, lock, and reload', () => {
   const startMs = 1_700_000_000_000;
@@ -391,5 +395,220 @@ test('10. Compact horizontal RIR segmented control uses concise labels, supports
   assert.ok(rirSnippet.includes('rir-segmented-track'), 'RIR module must use horizontal .rir-segmented-track');
   assert.ok(rirSnippet.includes('rir-segment-pill'), 'RIR buttons must use .rir-segment-pill');
   assert.equal(rirSnippet.includes('opt.subLabel'), false, 'RIR segmented buttons must NOT render verbose subtext in default view');
+});
+
+test('11. Test A (Weekly carry-over): Week 6 Set 1 references Week 5 (not Week 2), carries over stepped-up Set 3 weight (30 lbs), and respects Too Heavy', () => {
+  const wk2Ts = Date.UTC(2026, 10, 15, 7, 15, 0);
+  const wk5Ts = Date.UTC(2026, 11, 15, 7, 15, 0);
+
+  // Scenario A1: Standard timestamps — Week 2 Day 3 at 25 lbs x 10; Week 5 Day 3 Set 1-2 at 25 lbs x 10, Set 3 at 30 lbs x 7
+  const logs = {
+    w2_2_thu_flat_db_1: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk2Ts },
+    w2_2_thu_flat_db_2: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk2Ts + 60_000 },
+    w2_2_thu_flat_db_3: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk2Ts + 120_000 },
+    w5_2_thu_flat_db_1: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk5Ts },
+    w5_2_thu_flat_db_2: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk5Ts + 60_000 },
+    w5_2_thu_flat_db_3: { weight: '30', reps: '7', unit: 'lbs' as const, done: true, updatedAt: wk5Ts + 120_000 }
+  };
+
+  const res = resolveMostRecentChronologicalSession({
+    exId: 'thu_flat_db',
+    exName: 'Flat Dumbbell Press',
+    currentWeek: 6,
+    currentDayIdx: 2,
+    currentSlotIdx: 2,
+    workoutLogs: logs,
+    targetUnit: 'lbs'
+  });
+
+  assert.ok(res);
+  assert.equal(res.sourceWeek, 5);
+  assert.equal(res.sourceDayIdx, 2);
+  assert.equal(res.sourceLabel, 'Wk 5 • Day 3');
+  assert.equal(res.suggestedWeight, 30);
+  assert.equal(res.reps, '7');
+  assert.equal(formatChronologicalSourceContext(res, false), 'From Wk 5 • Day 3 · 30 lbs × 7');
+
+  // Scenario A2: Mixed timestamps (Week 2 has updatedAt, Week 5 lacks updatedAt) — NEVER fall back to Week 2!
+  const mixedTsLogs = {
+    w2_2_thu_flat_db_3: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk2Ts },
+    w5_2_thu_flat_db_1: { weight: '25', reps: '10', unit: 'lbs' as const, done: true },
+    w5_2_thu_flat_db_2: { weight: '25', reps: '10', unit: 'lbs' as const, done: true },
+    w5_2_thu_flat_db_3: { weight: '30', reps: '7', unit: 'lbs' as const, done: true }
+  };
+  const mixedRes = resolveMostRecentChronologicalSession({
+    exId: 'thu_flat_db',
+    exName: 'Flat Dumbbell Press',
+    currentWeek: 6,
+    currentDayIdx: 2,
+    workoutLogs: mixedTsLogs,
+    targetUnit: 'lbs'
+  });
+  assert.ok(mixedRes);
+  assert.equal(mixedRes.sourceWeek, 5);
+  assert.equal(mixedRes.suggestedWeight, 30);
+  assert.equal(mixedRes.reps, '7');
+
+  const histWeightRes = resolveMostRecentSuccessfulWeight({
+    exerciseId: 'thu_flat_db',
+    exerciseName: 'Flat Dumbbell Press',
+    targetUnit: 'lbs',
+    currentWeek: 6,
+    currentDayIdx: 2,
+    workoutLogs: mixedTsLogs
+  });
+  assert.ok(histWeightRes);
+  assert.equal(histWeightRes.weight, 30);
+  assert.equal(histWeightRes.sourceLabel, 'Wk 5 • Day 3');
+
+  // Scenario A3: Explicit "Too Heavy" feedback on Set 3 (30 lbs) must NOT bump Set 1 up to 30 lbs
+  const tooHeavyLogs = {
+    w2_2_thu_flat_db_3: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk2Ts },
+    w5_2_thu_flat_db_1: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk5Ts },
+    w5_2_thu_flat_db_2: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk5Ts + 60_000 },
+    w5_2_thu_flat_db_3: {
+      weight: '30',
+      reps: '7',
+      unit: 'lbs' as const,
+      done: true,
+      rirBucket: '0' as const,
+      feedback: 'Too Heavy',
+      updatedAt: wk5Ts + 120_000
+    }
+  };
+  const tooHeavyRes = resolveMostRecentChronologicalSession({
+    exId: 'thu_flat_db',
+    exName: 'Flat Dumbbell Press',
+    currentWeek: 6,
+    currentDayIdx: 2,
+    workoutLogs: tooHeavyLogs,
+    targetUnit: 'lbs'
+  });
+  assert.ok(tooHeavyRes);
+  assert.equal(tooHeavyRes.sourceWeek, 5);
+  assert.equal(tooHeavyRes.suggestedWeight, 25);
+  assert.equal(tooHeavyRes.rirApplied, '0');
+});
+
+test('12. Test B (Daily / same-week Abs): Week 6 Day 2 references Wk 6 • Day 1 (not Week 3) and reflects 82.5 lbs / 15 reps for both prefill and progression', () => {
+  const wk3Ts = Date.UTC(2026, 10, 28, 7, 30, 0);
+  const wk6Day1Ts = Date.UTC(2026, 11, 22, 7, 30, 0);
+
+  const logs = {
+    // Older Week 3 Day 2 & Day 5 Cable Crunch at 87.5 lbs x 10
+    w3_1_cable_ab_crunch_1: { weight: '87.5', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk3Ts - 86_400_000 },
+    w3_1_cable_ab_crunch_2: { weight: '87.5', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk3Ts - 86_340_000 },
+    w3_1_cable_ab_crunch_3: { weight: '87.5', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk3Ts - 86_280_000 },
+    w3_4_cable_ab_crunch_1: { weight: '87.5', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk3Ts },
+    w3_4_cable_ab_crunch_2: { weight: '87.5', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk3Ts + 60_000 },
+    w3_4_cable_ab_crunch_3: { weight: '87.5', reps: '10', unit: 'lbs' as const, done: true, updatedAt: wk3Ts + 120_000 },
+    // Yesterday (Week 6 Day 1) Cable Crunch at 82.5 lbs x 15
+    w6_0_cable_ab_crunch_1: { weight: '82.5', reps: '15', unit: 'lbs' as const, done: true, updatedAt: wk6Day1Ts },
+    w6_0_cable_ab_crunch_2: { weight: '82.5', reps: '15', unit: 'lbs' as const, done: true, updatedAt: wk6Day1Ts + 60_000 },
+    w6_0_cable_ab_crunch_3: { weight: '82.5', reps: '15', unit: 'lbs' as const, done: true, updatedAt: wk6Day1Ts + 120_000 },
+    // Today (Week 6 Day 2) Set 1 logged — MUST be excluded from the prior-session reference!
+    w6_1_cable_ab_crunch_1: { weight: '85', reps: '12', unit: 'lbs' as const, done: true, updatedAt: wk6Day1Ts + 86_400_000 }
+  };
+
+  const chrono = resolveMostRecentChronologicalSession({
+    exId: 'cable_ab_crunch',
+    exName: 'Cable Abdominal Crunch (Daily Core)',
+    currentWeek: 6,
+    currentDayIdx: 1,
+    currentSlotIdx: 1,
+    workoutLogs: logs,
+    targetUnit: 'lbs'
+  });
+
+  assert.ok(chrono);
+  assert.equal(chrono.sourceWeek, 6);
+  assert.equal(chrono.sourceDayIdx, 0);
+  assert.ok(chrono.sourceLabel.includes('Wk 6 • Day 1'));
+  assert.equal(chrono.suggestedWeight, 82.5);
+  assert.equal(chrono.reps, '15');
+
+  const label = formatChronologicalSourceContext(chrono, false);
+  assert.ok(label.includes('From Wk 6 • Day 1'));
+  assert.ok(label.includes('82.5 lbs × 15'));
+
+  // Double Progression target before logging today's sets reflects yesterday's Wk 6 Day 1 (82.5 lbs x 15), NOT Wk 3 (87.5 lbs x 10)
+  const logsBeforeToday = { ...logs };
+  delete (logsBeforeToday as Record<string, unknown>).w6_1_cable_ab_crunch_1;
+  const dp = evaluateExerciseDoubleProgressionFromGymState({
+    gymState: { workoutLogs: logsBeforeToday },
+    exerciseId: 'cable_ab_crunch',
+    exerciseName: 'Cable Abdominal Crunch (Daily Core)',
+    currentWeek: 6,
+    daySlotIndex: 1,
+    targetSets: 3,
+    repRangeLabel: '10-15',
+    baselineWeight: 50,
+    unit: 'lbs'
+  });
+  assert.equal(dp.previousWeight, 82.5);
+  assert.equal(dp.previousMinRepsHit, 15);
+  assert.equal(dp.action, 'increase_weight');
+  assert.equal(dp.nextTargetWeight, 87.5);
+});
+
+test('13. Test C (Timestamp tie-breaker / out-of-order day + bonus slot): newer completion timestamp on another day slot wins over older timestamp', () => {
+  const olderTs = Date.UTC(2026, 11, 20, 7, 30, 0);
+  const newerTs = Date.UTC(2026, 11, 22, 18, 0, 0);
+
+  const logs = {
+    // Week 6 Day 1 logged 2 days ago at 80 lbs x 12
+    w6_0_cable_ab_crunch_3: { weight: '80', reps: '12', unit: 'lbs' as const, done: true, completedAt: olderTs },
+    // Week 6 Day 5 logged out of order MORE RECENTLY at 85 lbs x 14
+    w6_4_cable_ab_crunch_3: { weight: '85', reps: '14', unit: 'lbs' as const, done: true, completedAt: newerTs }
+  };
+
+  // Viewing Week 6 Day 2 -> Day 5 wins by newer completion timestamp
+  const chrono = resolveMostRecentChronologicalSession({
+    exId: 'cable_ab_crunch',
+    exName: 'Cable Abdominal Crunch',
+    currentWeek: 6,
+    currentDayIdx: 1,
+    workoutLogs: logs,
+    targetUnit: 'lbs'
+  });
+  assert.ok(chrono);
+  assert.equal(chrono.sourceWeek, 6);
+  assert.equal(chrono.sourceDayIdx, 4);
+  assert.equal(chrono.sourceLabel, 'Wk 6 • Day 5');
+  assert.equal(chrono.suggestedWeight, 85);
+  assert.equal(chrono.reps, '14');
+
+  // Bonus repeat slot key (`w5_d4_bonus_slot2_...`) is also resolved accurately
+  const bonusLogs = {
+    w2_2_thu_flat_db_3: { weight: '25', reps: '10', unit: 'lbs' as const, done: true, completedAt: olderTs },
+    w5_d4_bonus_slot2_thu_flat_db_3: { weight: '32.5', reps: '8', unit: 'lbs' as const, done: true, completedAt: newerTs }
+  };
+  const bonusRes = resolveMostRecentChronologicalSession({
+    exId: 'thu_flat_db',
+    exName: 'Flat Dumbbell Press',
+    currentWeek: 6,
+    currentDayIdx: 2,
+    workoutLogs: bonusLogs,
+    targetUnit: 'lbs'
+  });
+  assert.ok(bonusRes);
+  assert.equal(bonusRes.sourceWeek, 5);
+  assert.equal(bonusRes.sourceDayIdx, 4);
+  assert.equal(bonusRes.suggestedWeight, 32.5);
+  assert.equal(bonusRes.reps, '8');
+
+  // getLastSetWeightFromMostRecentSession also respects timestamp tie-breaker and Too Heavy guard
+  const lastHist = getLastSetWeightFromMostRecentSession(
+    [
+      { week: 6, dayIdx: 0, timestamp: olderTs, sets: [{ setIdx: 1, weight: '80', reps: '12', done: true }] },
+      { week: 6, dayIdx: 4, timestamp: newerTs, sets: [{ setIdx: 1, weight: '85', reps: '14', done: true }] }
+    ],
+    6,
+    1
+  );
+  assert.ok(lastHist);
+  assert.equal(lastHist.sourceLabel, 'Wk 6 • Day 5');
+  assert.equal(lastHist.weight, '85');
+  assert.equal(lastHist.reps, '14');
 });
 
