@@ -60,7 +60,7 @@ export type VariantLoadMode =
   | 'bodyweight';
 
 export interface ChildVariantMedia {
-  machinePhoto: string;
+  machinePhoto: string | null;
   videoUrl: string;
   originalMediaPreserved: true;
 }
@@ -79,7 +79,7 @@ export interface ChildVariantRecord {
   loadMode: VariantLoadMode;
   gymLocation: string;
   isDefaultVariant: boolean;
-  machinePhoto: string;
+  machinePhoto: string | null;
   videoUrl: string;
   media: ChildVariantMedia;
   createdAt: string;
@@ -156,7 +156,7 @@ export interface LegacyExerciseCatalogItem {
   sets?: number;
   reps?: string;
   restSec?: number;
-  machinePhoto?: string;
+  machinePhoto?: string | null;
   videoUrl?: string;
   equipType?: string;
   equipLabel?: string;
@@ -259,7 +259,7 @@ interface ParentSlotTaxonomySeed {
   equipmentLabel: string;
   loadMode: VariantLoadMode;
   defaultVideoUrl: string;
-  defaultMachinePhoto: string;
+  defaultMachinePhoto: string | null;
   prescribedSets: number;
   prescribedReps: string;
   restSec: number;
@@ -366,7 +366,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Incline Bench (30°) + Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/kNvy2_9Ji2w',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '10-12',
     restSec: 120
@@ -411,7 +411,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Dual Cable Tower (High Pulleys)',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://youtu.be/JfZjng7jAKs',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '10-15',
     restSec: 105
@@ -426,7 +426,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Single Low Cable Pulley',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://youtu.be/1muit9qEctY',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '15-20',
     restSec: 105
@@ -441,7 +441,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'High Cable Pulley + Double Rope',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://youtu.be/02g7XtSRXug',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 2,
     prescribedReps: '10',
     restSec: 60
@@ -471,7 +471,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Pair of Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/Xu4DxwKWzl4',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.leg_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10',
     restSec: 60
@@ -501,7 +501,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Pair of Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/JB20RuTOaFc',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.leg_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10 / leg',
     restSec: 120
@@ -516,7 +516,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Pair of Dumbbells + Elevation Plate',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/q2Eigaa9dKU',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.leg_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '10-15',
     restSec: 90
@@ -531,7 +531,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Floor Mat',
     loadMode: 'bodyweight',
     defaultVideoUrl: 'https://youtu.be/o4LGPtKjbhU',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 2,
     prescribedReps: '30s / side',
     restSec: 60
@@ -546,7 +546,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Low Incline Bench (15-30°) + Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/kpzUeELReEA',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10',
     restSec: 150
@@ -561,7 +561,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Dual Cable Tower + 75° Bench',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://youtu.be/Y8E3dHNsSTU',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '10-15',
     restSec: 105
@@ -576,7 +576,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Flat Bench + Pair of Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/g14dhC5KYBM',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10',
     restSec: 120
@@ -591,7 +591,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Pair of Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/zcO3sgAeLA0',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '15-20',
     restSec: 105
@@ -606,7 +606,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Cable Pulley + Rope Attachment',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://www.youtube.com/watch?v=7yoTblFCUQM',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '10-15',
     restSec: 105
@@ -621,7 +621,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'High Cable Pulley + Double Rope',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://youtu.be/MlfCS_7ZLXA',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10',
     restSec: 105
@@ -636,7 +636,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Seated Cable Row Machine (Neutral Handle)',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://youtu.be/ZaEnZ47cDTk',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '10-12',
     restSec: 120
@@ -651,7 +651,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Seated Cable Row Machine (Wide Bar)',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://youtu.be/k9G7BykDD4o',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '12-15',
     restSec: 105
@@ -666,7 +666,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Incline Bench (60°) + Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/3D56VDVkQnM',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10',
     restSec: 105
@@ -681,7 +681,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Pair of Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/OrGL-ymYREg',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10',
     restSec: 105
@@ -696,7 +696,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'High Cable Pulley + Double Rope',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://youtu.be/02g7XtSRXug',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 2,
     prescribedReps: '10',
     restSec: 60
@@ -726,7 +726,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Flat Bench + Pair of Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/sqadB2rroz0',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.leg_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10 / leg',
     restSec: 60
@@ -741,7 +741,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Flat Bench + Padded Barbell',
     loadMode: 'barbell_plates',
     defaultVideoUrl: 'https://youtu.be/_vBMijiZoxE',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.barbell_rack,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '10-15',
     restSec: 120
@@ -786,7 +786,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Bench + Elevation Plates + Dumbbells',
     loadMode: 'dumbbell_pair',
     defaultVideoUrl: 'https://youtu.be/2TkLMol2bCo',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.leg_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '8-10',
     restSec: 60
@@ -801,7 +801,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'High Cable Pulley + Rope Attachment',
     loadMode: 'cable_stack',
     defaultVideoUrl: 'https://www.youtube.com/watch?v=aBd6T01PBqw',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.cable_pulldown,
+    defaultMachinePhoto: null,
     prescribedSets: 3,
     prescribedReps: '10-15',
     restSec: 90
@@ -816,7 +816,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Floor Mat',
     loadMode: 'bodyweight',
     defaultVideoUrl: 'https://youtu.be/WHE90NWlCKI',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 2,
     prescribedReps: '5-8 / side',
     restSec: 60
@@ -831,7 +831,7 @@ export const PROGRAMMED_EXERCISE_SLOT_TAXONOMY: Readonly<Record<string, ParentSl
     equipmentLabel: 'Treadmill, Bike, or Floor Stretching',
     loadMode: 'bodyweight',
     defaultVideoUrl: 'https://youtu.be/WHE90NWlCKI',
-    defaultMachinePhoto: MACHINE_PHOTO_PATHS.press_machine,
+    defaultMachinePhoto: null,
     prescribedSets: 1,
     prescribedReps: '10-15 min',
     restSec: 60
@@ -962,7 +962,7 @@ function inferTaxonomyForAdHocExercise(ex: LegacyExerciseCatalogItem): ParentSlo
     defaultVideoUrl:
       String(ex.videoUrl || '').trim() ||
       `https://www.youtube.com/results?search_query=${encodeURIComponent((ex.name || ex.id) + ' proper form tutorial')}`,
-    defaultMachinePhoto: String(ex.machinePhoto || '').trim() || resolvedPhoto.photoUrl,
+    defaultMachinePhoto: String(ex.machinePhoto || '').trim() || resolvedPhoto.photoUrl || null,
     prescribedSets: Math.max(1, Number(ex.sets) || 3),
     prescribedReps: String(ex.reps || '8-12'),
     restSec: Math.max(15, Number(ex.restSec) || 90)
@@ -977,7 +977,7 @@ function resolveExistingExerciseMediaNonDestructive(
   ex: LegacyExerciseCatalogItem,
   seed: ParentSlotTaxonomySeed,
   rawState: Record<string, any>
-): { machinePhoto: string; videoUrl: string } {
+): { machinePhoto: string | null; videoUrl: string } {
   const exId = ex.id;
   const machineMediaMap =
     rawState && typeof rawState.machineMediaByEx === 'object' && rawState.machineMediaByEx

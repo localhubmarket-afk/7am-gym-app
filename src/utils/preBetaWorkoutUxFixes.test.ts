@@ -171,8 +171,12 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
       '/assets/machines/barbell-bench-rack.jpg'
     );
     assert.equal(
+      resolveMachinePhotoAsset({ exerciseId: 'sat_leg_curl', exerciseName: 'Lying Leg Curl' }).photoUrl,
+      '/assets/machines/seated-leg-press-curl.jpg'
+    );
+    assert.equal(
       resolveMachinePhotoAsset({ exerciseId: 'mon_press_m', exerciseName: 'Seated Chest Press Machine' }).photoUrl,
-      '/assets/machines/chest-shoulder-press.jpg'
+      null
     );
     assert.equal(
       inferMachineEquipmentFamily({ exerciseId: 'day1_pullups', exerciseName: 'Overhand Pull-Ups' }),

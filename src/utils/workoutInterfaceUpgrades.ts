@@ -579,10 +579,45 @@ export const MACHINE_PHOTO_PATHS: Record<VerifiedMachinePhotoFamily, string> = {
   resistance_bands: '/assets/machines/resistance-bands.jpg'
 };
 
+/**
+ * Strict 1-to-1 canonical exerciseId media whitelist.
+ * Built-in static `/assets/machines/*.jpg` photos are rendered ONLY for these exact
+ * canonical IDs whose equipment matches the photograph 1-to-1. Every other exercise
+ * receives `photoUrl: null` unless the user uploaded a custom `data:image/...` photo.
+ */
+export const STRICT_VERIFIED_EXERCISE_MEDIA_WHITELIST: Readonly<
+  Record<string, VerifiedMachinePhotoFamily>
+> = {
+  mon_lat_pd: 'cable_pulldown',
+  day1_pullups: 'pullup_station',
+  day2_pullups: 'pullup_station',
+  day3_pullups: 'pullup_station',
+  day4_pullups: 'pullup_station',
+  day5_pullups: 'pullup_station',
+  fri_pullups: 'pullup_station',
+  mon_bench: 'barbell_rack',
+  tue_squat: 'barbell_rack',
+  mon_ohp: 'barbell_rack',
+  sat_deadlift: 'barbell_rack',
+  sat_abduction: 'resistance_bands',
+  tue_leg_ext: 'leg_machine',
+  sat_leg_curl: 'leg_machine'
+};
+
+export function normalizeCanonicalMediaExerciseId(rawId?: string | null): string {
+  return String(rawId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^w\d+_\d+_/, '')
+    .replace(/^(slot|var)_/, '')
+    .replace(/__.*$/, '');
+}
+
 export interface MachinePhotoAsset {
   family: MachineEquipmentFamily;
   photoUrl: string | null;
   hasExactPhotoMatch: boolean;
+  isCustomUserPhoto?: boolean;
   offlineSvgFallback: string;
   alt: string;
   caption: string;
@@ -733,6 +768,7 @@ export function inferMachineEquipmentFamily(input: {
   equipLabel?: string;
   isSwappedMachine?: boolean;
 }): MachineEquipmentFamily {
+  const canonicalId = normalizeCanonicalMediaExerciseId(input.exerciseId);
   const combined = [
     input.exerciseId || '',
     input.exerciseName || '',
@@ -742,121 +778,49 @@ export function inferMachineEquipmentFamily(input: {
     .join(' ')
     .toLowerCase();
 
-  const isExplicitMachine =
-    Boolean(input.isSwappedMachine) ||
-    /\b(machine|smith\s+machine|selectorized|plate[- ]loaded|converging|hack\s+squat|leg\s+press|leg\s+ext(ension)?|leg\s+curl|hamstring\s+curl|pec\s+deck|hammer\s+strength|chest\s+press\s+machine|shoulder\s+press\s+machine|incline\s+press\s+machine|row\s+machine|calf\s+machine)\b/i.test(
-      combined
-    );
-
-  const isExplicitCable = /\b(cable|pulley|lat\s+pulldown|lat_pulldown|face\s+pull|rope\s+pushdown|triceps?\s+pushdown|cable\s+crunch|cable_ab_crunch|cable\s+row|seated\s+cable)\b/i.test(
-    combined
-  );
-
-  const isFreeWeightBenchOrNotch =
-    !isExplicitMachine &&
-    !isExplicitCable &&
-    /\b(incline_db|flat_db_bench|calf_plate_db|incline\s+bench|adjustable\s+bench|notch\s*\d*|chest[- ]supported(\s+dumbbell)?\s+row)\b/i.test(
-      combined
-    ) &&
-    !/\b(barbell\s+bench|flat\s+barbell\s+bench|incline\s+barbell|barbell_bench|barbell_rack|power\s+rack)\b/i.test(
-      combined
-    );
-
-  // 1. Resistance Bands
+  // 1. Strict 1-to-1 Canonical Exercise ID Whitelist ONLY (zero loose keyword/category stock-photo guessing)
   if (
-    /\b(band|banded|mini_band|mini[- ]band|resistance\s+band|pull[- ]?apart|over[- ]and[- ]back)\b/i.test(
-      combined
-    )
+    canonicalId &&
+    Object.prototype.hasOwnProperty.call(STRICT_VERIFIED_EXERCISE_MEDIA_WHITELIST, canonicalId)
   ) {
-    return 'resistance_bands';
+    const whitelistedFamily = STRICT_VERIFIED_EXERCISE_MEDIA_WHITELIST[canonicalId];
+    if (canonicalId === 'sat_abduction') {
+      const isNonBandSwap =
+        Boolean(input.isSwappedMachine) &&
+        !/\b(band|banded|mini_band|mini[- ]band|resistance\s+band)\b/i.test(combined);
+      if (!isNonBandSwap) {
+        return whitelistedFamily;
+      }
+    } else if (!input.isSwappedMachine) {
+      return whitelistedFamily;
+    }
   }
 
-  // 2. Pull-Up Station
-  if (/\b(pull[- ]?ups?|chin[- ]?ups?|assisted\s+pull|dead\s+hang|pullup_bar)\b/i.test(combined)) {
-    return 'pullup_station';
-  }
-
-  // 3. Dedicated Hip Thrust / Thruster Guard (NEVER show chest-shoulder-press or seated-leg-press-curl photo)
+  // 2. Non-whitelisted exercises NEVER resolve to a static `/assets/machines/*.jpg` photo;
+  // they strictly receive a matching neutral illustration family (`photoUrl: null`).
   if (/\b(hip[\s_-]*thrust|glute[\s_-]*bridge|glute[\s_-]*drive|sat_hip_thrust)\b/i.test(combined)) {
     return 'hip_thrust_illustration';
   }
   if (/\bthruster(s)?\b/i.test(combined)) {
     return 'thruster_illustration';
   }
-
-  // 4. Bodyweight & Core Floor Movements (Prevent cable/press machine photo collisions on Reverse Crunch, Plank, etc.)
   if (
-    !isExplicitMachine &&
-    !isExplicitCable &&
-    /\b(plank|side\s+plank|dead\s+bug|reverse\s+crunch|hanging\s+leg\s+raise|ab\s+wheel|rollout|bird\s+dog|hollow\s+hold|push[- ]?up|dip|burpee|mountain\s+climber|sit[- ]?up|bicycle\s+crunch|bodyweight|floor_mat)\b/i.test(
+    /\b(plank|side\s+plank|dead\s+bug|reverse\s+crunch|hanging\s+leg\s+raise|ab\s+wheel|rollout|bird\s+dog|hollow\s+hold|push[- ]?up|dip|burpee|mountain\s+climber|sit[- ]?up|bicycle\s+crunch|bodyweight|floor_mat|cardio|mobility)\b/i.test(
       combined
     )
   ) {
     return 'bodyweight_core_illustration';
   }
-
-  // 5. Strict Free-Weight & Adjustable Bench Guard (NEVER show pin-loaded machine photo for Incline Bench / Dumbbells / Free Weights)
-  if (
-    isFreeWeightBenchOrNotch ||
-    (!isExplicitMachine &&
-      !isExplicitCable &&
-      /\b(dumbbell|dumbbells|\bdb\b|kettlebell|\bkb\b|goblet|bulgarian|split\s+squat|lunge|lunges|romanian\s+deadlift|\brdl\b|lateral\s+raise|bicep\s+curl|incline\s+curl|hammer\s+curl|preacher\s+curl|arnold\s+press|skull\s*crusher|farmer|swing|step[- ]?up|flat\s+bench\s*\+|stacked\s+plates)\b/i.test(
-        combined
-      ))
-  ) {
-    return 'free_weight_illustration';
-  }
-
-  // 6. Verified Seated/Plate Leg Machines ONLY (Strict exact match: Leg Extension, Leg Curl, Leg Press, Hack Squat)
-  if (
-    /\b(leg\s+ext(ension)?|leg_extension|leg_ext_machine|leg\s+curl|leg_curl|leg_curl_machine|hamstring\s+curl|leg\s+press|leg_press|hack\s+squat)\b/i.test(
-      combined
-    )
-  ) {
-    return 'leg_machine';
-  }
-
-  // 7. Verified Seated Lat Pulldown Machine ONLY (NEVER match generic "cable", "pulley", Cable Lateral Raise, Face Pull, Cable Fly, or Cable Crunch to Lat Pulldown!)
-  if (/\b(lat\s+pulldown|lat_pulldown|pulldown\s+machine)\b/i.test(combined)) {
-    return 'cable_pulldown';
-  }
-
-  // 7B. Other Cable / Pulley Exercises (Single Cable Pulley, Cable Lateral Raise, Face Pull, Rope Pushdown, Cable Fly, Seated Cable Row, Cable Crunch)
-  if (isExplicitCable || /\b(cable|pulley|pushdown|pressdown|face\s+pull)\b/i.test(combined)) {
+  if (/\b(cable|pulley|pushdown|pressdown|face\s+pull|rope)\b/i.test(combined)) {
     return 'cable_pulley_illustration';
   }
-
-  // 8. Verified Barbell Bench / Rack Lifts ONLY
-  if (
-    !isExplicitMachine &&
-    /\b(barbell\s+bench|flat\s+barbell\s+bench|incline\s+barbell|barbell_bench|barbell_rack|barbell_floor|power\s+rack|barbell\s+back\s+squat|back\s+squat|front\s+squat|barbell\s+deadlift|conventional\s+deadlift|barbell\s+overhead\s+press|overhead\s+press|\bohp\b)\b/i.test(
-      combined
-    )
-  ) {
-    return 'barbell_rack';
-  }
-
-  // 9. Verified Chest / Shoulder Press Machines ONLY (Strictly require explicit press + machine keywords; NEVER catch-all, row, or free-weight bench!)
-  if (
-    isExplicitMachine &&
-    /\b(chest\s+press|shoulder\s+press|incline\s+press|converging\s+press|overhead\s+press\s+machine)\b/i.test(
-      combined
-    ) &&
-    !/\b(dumbbell|dumbbells|\bdb\b|barbell|kettlebell|\bkb\b|notch|incline_db|flat_db_bench|row|fly|pec\s+deck)\b/i.test(
-      combined
-    )
-  ) {
-    return 'press_machine';
-  }
-
-  // 10. Clean Neutral Fallback (Zero unrelated machine photo)
   return 'free_weight_illustration';
 }
 
 /**
- * Resolves a verified local machine photo URL when an exact equipment match exists,
- * or returns `photoUrl: null` with a matching clean SVG setup illustration so an
- * unrelated machine photo is NEVER shown.
+ * Resolves a user-uploaded custom machine photo (`data:image/...`) first,
+ * then a strictly whitelisted 1-to-1 local machine photo URL for exact canonical IDs,
+ * or returns `photoUrl: null` so an unrelated generic machine photo is NEVER shown.
  */
 export function resolveMachinePhotoAsset(input: {
   exerciseId?: string;
@@ -864,15 +828,29 @@ export function resolveMachinePhotoAsset(input: {
   equipType?: string;
   equipLabel?: string;
   isSwappedMachine?: boolean;
+  customPhotoDataUrl?: string | null;
 }): MachinePhotoAsset {
   const family = inferMachineEquipmentFamily(input);
   const displayLabel =
     String(input.equipLabel || input.exerciseName || 'Exercise Setup').trim() || 'Exercise Setup';
+  const customPhoto = String(input.customPhotoDataUrl || '').trim();
+  if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(customPhoto)) {
+    return {
+      family,
+      photoUrl: customPhoto,
+      hasExactPhotoMatch: true,
+      isCustomUserPhoto: true,
+      offlineSvgFallback: buildOfflineMachineDiagramDataUri(family, displayLabel),
+      alt: `${displayLabel} custom gym machine photo`,
+      caption: displayLabel
+    };
+  }
   const hasExactPhotoMatch = isVerifiedMachinePhotoFamily(family);
   return {
     family,
     photoUrl: hasExactPhotoMatch ? MACHINE_PHOTO_PATHS[family] : null,
     hasExactPhotoMatch,
+    isCustomUserPhoto: false,
     offlineSvgFallback: buildOfflineMachineDiagramDataUri(family, displayLabel),
     alt: hasExactPhotoMatch
       ? `${displayLabel} setup reference photo`

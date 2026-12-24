@@ -228,11 +228,11 @@ test('Phase 2 Gatekeeper: Blocks silent mismatch activation, supports explicit m
   assert.equal(overridden.applied, true);
   assert.equal(overridden.activatedVariant?.verificationAudit?.badge, 'mismatch_overridden');
 
-  // Default Child Variant original media remains 100% untouched
+  // Default Child Variant original media remains 100% untouched (strict 1-to-1 whitelist: sat_hip_thrust has null static photo)
   const defaultChild =
     overridden.updatedArch.parentSlotsById.slot_sat_hip_thrust.childVariants
       .var_sat_hip_thrust__default;
-  assert.equal(defaultChild.machinePhoto, '/assets/machines/barbell-bench-rack.jpg');
+  assert.equal(defaultChild.machinePhoto, null);
   assert.equal(defaultChild.videoUrl, 'https://youtu.be/_vBMijiZoxE');
 });
 

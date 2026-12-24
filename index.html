@@ -13847,35 +13847,53 @@
       const searchUrl = (ex && ex.youtubeSearchUrl) || `https://www.youtube.com/results?search_query=${encodeURIComponent(((ex && ex.name) || 'gym machine') + ' proper form tutorial')}`;
       const formSetupText = (ex && (ex.formSetup || ex.notes)) || '';
       const targetMuscleLabel = (ex && (ex.targetMuscles || ex.targetMuscle)) || '';
+      const baseExMediaKey = String((ex && (ex.originalId || ex.id)) || 'exercise').replace(/__[a-z0-9_]+$/i, '');
+      const canonicalForMedia = getCanonicalMediaKeyInline(ex);
+      const userUploadedCustomPhoto = (() => {
+        const candidates = [
+          state.machineMediaByEx && state.machineMediaByEx[canonicalForMedia] && state.machineMediaByEx[canonicalForMedia].photoDataUrl,
+          state.machineMediaByEx && state.machineMediaByEx[baseExMediaKey] && state.machineMediaByEx[baseExMediaKey].photoDataUrl,
+          state.machineMediaByEx && ex && state.machineMediaByEx[ex.id] && state.machineMediaByEx[ex.id].photoDataUrl,
+          state.exerciseNotes && ex && state.exerciseNotes[ex.id] && (state.exerciseNotes[ex.id].photoDataUrl || state.exerciseNotes[ex.id].photo),
+          state.prepNotes && ex && state.prepNotes[ex.id] && state.prepNotes[ex.id].photoDataUrl,
+          state.sharedMachineDatabase && state.sharedMachineDatabase[canonicalForMedia] && state.sharedMachineDatabase[canonicalForMedia].machinePhotoDataUrl
+        ];
+        for (const c of candidates) {
+          if (typeof c === 'string' && /^data:image\//i.test(c.trim())) return c.trim();
+        }
+        return '';
+      })();
+
       const isBandEquipInline = /\b(band|banded|mini_band|mini[- ]band|resistance\s+band|pull[- ]?apart|over[- ]and[- ]back)\b/i.test(
         `${(ex && ex.id) || ''} ${(ex && ex.name) || ''} ${(meta && meta.equipType) || ''} ${(meta && meta.equipLabel) || ''}`
       );
       const resolvedPhoto = typeof window.resolveMachinePhotoAsset === 'function'
         ? window.resolveMachinePhotoAsset({
-            exerciseId: ex && ex.id,
+            exerciseId: (ex && (ex.originalId || ex.id)) || '',
             exerciseName: ex && ex.name,
             equipType: meta && meta.equipType,
             equipLabel: isMachineActive ? (ex && ex.name) : (meta && meta.equipLabel),
-            isSwappedMachine: isMachineActive
+            isSwappedMachine: isMachineActive,
+            customPhotoDataUrl: userUploadedCustomPhoto || null
           })
         : {
             family: isBandEquipInline ? 'resistance_bands' : 'free_weight_illustration',
-            photoUrl: isBandEquipInline ? '/assets/machines/resistance-bands.jpg' : null,
-            hasExactPhotoMatch: isBandEquipInline,
+            photoUrl: userUploadedCustomPhoto || (isBandEquipInline ? '/assets/machines/resistance-bands.jpg' : null),
+            hasExactPhotoMatch: Boolean(userUploadedCustomPhoto || isBandEquipInline),
+            isCustomUserPhoto: Boolean(userUploadedCustomPhoto),
             offlineSvgFallback: typeof window.buildOfflineMachineDiagramDataUri === 'function'
               ? window.buildOfflineMachineDiagramDataUri(isBandEquipInline ? 'resistance_bands' : 'free_weight_illustration', (ex && ex.name) || 'Exercise Setup')
               : '',
             alt: `${(ex && ex.name) || 'Exercise'} setup illustration`,
             caption: (meta && meta.equipLabel) || (ex && ex.name) || 'Exercise Setup'
           };
+      const hasCustomUserPhoto = Boolean(resolvedPhoto && resolvedPhoto.isCustomUserPhoto && resolvedPhoto.photoUrl);
       const hasExactPhoto = Boolean(resolvedPhoto && resolvedPhoto.hasExactPhotoMatch !== false && resolvedPhoto.photoUrl);
-      const effectiveVisualSrc = hasExactPhoto ? resolvedPhoto.photoUrl : (resolvedPhoto.offlineSvgFallback || '');
+      const effectiveVisualSrc = hasExactPhoto ? resolvedPhoto.photoUrl : '';
       const isBandPhotoCard = resolvedPhoto.family === 'resistance_bands' || isBandEquipInline;
       const safeAltAttr = String(resolvedPhoto.alt || 'Equipment reference illustration').replace(/"/g, '&quot;');
       const safeFallbackAttr = String(resolvedPhoto.offlineSvgFallback || '').replace(/"/g, '&quot;');
 
-      const baseExMediaKey = String((ex && (ex.originalId || ex.id)) || 'exercise').replace(/__[a-z0-9_]+$/i, '');
-      const canonicalForMedia = getCanonicalMediaKeyInline(ex);
       const defaultVerifiedVidUrl = typeof getVerifiedVideoUrlByExerciseIdInline === 'function'
         ? getVerifiedVideoUrlByExerciseIdInline(canonicalForMedia, (ex && ex.name) || '', (ex && ex.videoUrl) || '')
         : ((ex && ex.videoUrl) || '');
@@ -13998,7 +14016,7 @@
             />
             <div class="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-slate-300 border-t border-slate-800/80">
               <span class="font-bold text-white truncate">${resolvedPhoto.caption}</span>
-              <span class="text-emerald-300 font-semibold shrink-0">${hasExactPhoto ? 'Equipment Reference' : 'Exercise Setup Diagram'}</span>
+              <span class="text-emerald-300 font-semibold shrink-0">${hasCustomUserPhoto ? 'My Gym Machine Photo' : 'Equipment Reference'}</span>
             </div>
           </div>
           ` : ''}
@@ -35894,28 +35912,71 @@
         const prof = (state && state.userProfile) || {};
         const nameInp = document.getElementById('wizard-profile-name-input');
         const heightInp = document.getElementById('wizard-height-cm-input');
+        const heightFtInp = document.getElementById('wizard-height-ft-input');
+        const heightInInp = document.getElementById('wizard-height-in-input');
         const weightInp = document.getElementById('wizard-weight-input');
         const shoeBrandInp = document.getElementById('wizard-shoe-brand-input');
         const shoeModelInp = document.getElementById('wizard-shoe-model-input');
         const shoeCatSel = document.getElementById('wizard-shoe-category-select');
 
+        const initialHeightUnit = typeof window.readUserHeightUnit === 'function'
+          ? window.readUserHeightUnit(state)
+          : (prof.heightUnitPreference === 'ft_in' || prof.heightUnit === 'ft_in' ? 'ft_in' : 'cm');
+        const initialWeightUnit = typeof window.readUserWeightUnit === 'function'
+          ? window.readUserWeightUnit(state)
+          : ((prof.unitPreference === 'kg' || state.weightUnit === 'kg') ? 'kg' : 'lbs');
+        window.__wizardUnitState = {
+          heightUnit: initialHeightUnit,
+          weightUnit: initialWeightUnit,
+          weightUnitManuallyOverridden: false
+        };
+
         if (nameInp) {
           const existingCustomName = String(prof.displayName || (prof.name && prof.name !== 'Account' && prof.name !== 'Guest' ? prof.name : '') || '').trim();
           nameInp.value = existingCustomName || String(opts.prefillName || '');
         }
-        if (heightInp) {
-          const hVal = Number(prof.heightCm || prof.height);
-          heightInp.value = (Number.isFinite(hVal) && hVal > 0) ? String(hVal) : '';
+        const rawH = Number(prof.heightCm || prof.height);
+        window.__wizardCanonicalHeightCm = (Number.isFinite(rawH) && rawH > 0) ? Math.round(rawH * 10) / 10 : null;
+        if (window.__wizardCanonicalHeightCm !== null) {
+          if (heightInp) heightInp.value = String(Math.round(window.__wizardCanonicalHeightCm));
+          const ftIn = typeof window.cmToFeetInches === 'function'
+            ? window.cmToFeetInches(window.__wizardCanonicalHeightCm)
+            : { feet: Math.floor(Math.round(window.__wizardCanonicalHeightCm / 2.54) / 12), inches: Math.round(window.__wizardCanonicalHeightCm / 2.54) % 12 };
+          if (heightFtInp) heightFtInp.value = String(ftIn.feet);
+          if (heightInInp) heightInInp.value = String(ftIn.inches);
+        } else {
+          if (heightInp) heightInp.value = '';
+          if (heightFtInp) heightFtInp.value = '';
+          if (heightInInp) heightInInp.value = '';
+        }
+
+        const rawWKg = Number(prof.currentWeightKg || prof.startWeightKg);
+        const rawWLbs = Number(prof.currentWeightLbs || prof.startWeightLbs);
+        if (Number.isFinite(rawWKg) && rawWKg > 0) {
+          window.__wizardCanonicalWeightKg = Math.round(rawWKg * 10) / 10;
+        } else if (Number.isFinite(rawWLbs) && rawWLbs > 0) {
+          window.__wizardCanonicalWeightKg = typeof window.lbsToKg === 'function'
+            ? window.lbsToKg(rawWLbs, 0.1)
+            : Math.round((rawWLbs / 2.20462) * 10) / 10;
+        } else {
+          window.__wizardCanonicalWeightKg = null;
         }
         if (weightInp) {
-          const wVal = Number(prof.currentWeightLbs || prof.startWeightLbs);
-          weightInp.value = (Number.isFinite(wVal) && wVal > 0) ? String(wVal) : '';
+          if (window.__wizardCanonicalWeightKg !== null) {
+            const dispW = initialWeightUnit === 'kg'
+              ? Math.round(window.__wizardCanonicalWeightKg * 10) / 10
+              : (typeof window.kgToLbs === 'function' ? window.kgToLbs(window.__wizardCanonicalWeightKg, 0.1) : Math.round(window.__wizardCanonicalWeightKg * 2.20462 * 10) / 10);
+            weightInp.value = String(dispW);
+          } else {
+            weightInp.value = '';
+          }
         }
         const curShoe = (state && state.gymShoe && typeof state.gymShoe === 'object') ? state.gymShoe : null;
         if (shoeBrandInp) shoeBrandInp.value = curShoe && curShoe.brand ? String(curShoe.brand) : '';
         if (shoeModelInp) shoeModelInp.value = curShoe && curShoe.model ? String(curShoe.model) : '';
         if (shoeCatSel) shoeCatSel.value = wizardSelectedShoeCategory;
 
+        if (typeof syncWizardUnitControlsUI === 'function') syncWizardUnitControlsUI();
         syncProgramWizardPillsUI();
       }
 
@@ -36117,19 +36178,257 @@
         });
       });
 
+      function syncWizardUnitControlsUI() {
+        const uState = window.__wizardUnitState || {
+          heightUnit: 'cm',
+          weightUnit: 'lbs',
+          weightUnitManuallyOverridden: false
+        };
+        const hUnit = uState.heightUnit === 'ft_in' ? 'ft_in' : 'cm';
+        const wUnit = uState.weightUnit === 'kg' ? 'kg' : 'lbs';
+
+        const hLabel = document.getElementById('wizard-height-label');
+        const cmWrap = document.getElementById('wizard-height-cm-wrap');
+        const ftInWrap = document.getElementById('wizard-height-ftin-wrap');
+        if (hLabel) {
+          hLabel.textContent = hUnit === 'ft_in' ? 'Height (ft/in · optional)' : 'Height (cm · optional)';
+          hLabel.setAttribute('for', hUnit === 'ft_in' ? 'wizard-height-ft-input' : 'wizard-height-cm-input');
+        }
+        if (cmWrap) cmWrap.classList.toggle('hidden', hUnit === 'ft_in');
+        if (ftInWrap) ftInWrap.classList.toggle('hidden', hUnit !== 'ft_in');
+
+        document.querySelectorAll('.wizard-height-unit-btn').forEach(btn => {
+          const val = btn.getAttribute('data-wizard-height-unit');
+          const active = val === hUnit;
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          btn.className = active
+            ? 'wizard-height-unit-btn min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-extrabold transition bg-sky-400 text-slate-950 shadow-sm'
+            : 'wizard-height-unit-btn min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-bold transition bg-transparent hover:bg-slate-800 text-slate-300';
+        });
+
+        const wLabel = document.getElementById('wizard-weight-label');
+        const wInp = document.getElementById('wizard-weight-input');
+        const wDecBtn = document.getElementById('wizard-weight-dec-btn');
+        const wIncBtn = document.getElementById('wizard-weight-inc-btn');
+        if (wLabel) {
+          wLabel.textContent = wUnit === 'kg' ? 'Body Weight (kg · optional)' : 'Body Weight (lbs · optional)';
+        }
+        if (wInp) {
+          wInp.setAttribute('min', wUnit === 'kg' ? '25' : '60');
+          wInp.setAttribute('max', wUnit === 'kg' ? '250' : '500');
+        }
+        if (wDecBtn) {
+          wDecBtn.setAttribute('data-wizard-start', wUnit === 'kg' ? '75' : '160');
+          wDecBtn.setAttribute('data-wizard-min', wUnit === 'kg' ? '25' : '60');
+          wDecBtn.setAttribute('data-wizard-max', wUnit === 'kg' ? '250' : '500');
+          wDecBtn.setAttribute('aria-label', wUnit === 'kg' ? 'Decrease weight by 1 kg' : 'Decrease weight by 1 lb');
+        }
+        if (wIncBtn) {
+          wIncBtn.setAttribute('data-wizard-start', wUnit === 'kg' ? '75' : '160');
+          wIncBtn.setAttribute('data-wizard-min', wUnit === 'kg' ? '25' : '60');
+          wIncBtn.setAttribute('data-wizard-max', wUnit === 'kg' ? '250' : '500');
+          wIncBtn.setAttribute('aria-label', wUnit === 'kg' ? 'Increase weight by 1 kg' : 'Increase weight by 1 lb');
+        }
+
+        document.querySelectorAll('.wizard-weight-unit-btn').forEach(btn => {
+          const val = btn.getAttribute('data-wizard-weight-unit');
+          const active = val === wUnit;
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          btn.className = active
+            ? 'wizard-weight-unit-btn min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-extrabold transition bg-emerald-400 text-slate-950 shadow-sm'
+            : 'wizard-weight-unit-btn min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-bold transition bg-transparent hover:bg-slate-800 text-slate-300';
+        });
+      }
+
+      function readWizardEnteredHeightCmInline() {
+        const uState = window.__wizardUnitState || { heightUnit: 'cm' };
+        if (uState.heightUnit === 'ft_in') {
+          const ftInp = document.getElementById('wizard-height-ft-input');
+          const inInp = document.getElementById('wizard-height-in-input');
+          const ft = ftInp ? parseFloat(ftInp.value) : NaN;
+          const inc = inInp && inInp.value !== '' ? parseFloat(inInp.value) : 0;
+          if (!Number.isFinite(ft) || ft < 3 || ft > 8) return null;
+          const safeIn = Number.isFinite(inc) ? Math.max(0, Math.min(11, Math.round(inc))) : 0;
+          const computed = typeof window.feetInchesToCm === 'function'
+            ? window.feetInchesToCm(ft, safeIn)
+            : Math.round((Math.floor(ft) * 12 + safeIn) * 2.54);
+          return computed >= 80 && computed <= 260 ? computed : null;
+        }
+        const cmInp = document.getElementById('wizard-height-cm-input');
+        const parsedCm = cmInp ? parseFloat(cmInp.value) : NaN;
+        return (Number.isFinite(parsedCm) && parsedCm >= 80 && parsedCm <= 260) ? Math.round(parsedCm * 10) / 10 : null;
+      }
+
+      function readWizardEnteredWeightsInline() {
+        const uState = window.__wizardUnitState || { weightUnit: 'lbs' };
+        const wUnit = uState.weightUnit === 'kg' ? 'kg' : 'lbs';
+        const wInp = document.getElementById('wizard-weight-input');
+        const parsedW = wInp ? parseFloat(wInp.value) : NaN;
+        if (!Number.isFinite(parsedW) || parsedW <= 0) {
+          return { weightUnit: wUnit, weightKg: null, weightLbs: null };
+        }
+        if (wUnit === 'kg') {
+          if (parsedW < 20 || parsedW > 320) return { weightUnit: wUnit, weightKg: null, weightLbs: null };
+          const cleanKg = Math.round(parsedW * 10) / 10;
+          const lbs = typeof window.kgToLbs === 'function' ? window.kgToLbs(cleanKg, 0.1) : Math.round(cleanKg * 2.20462 * 10) / 10;
+          return { weightUnit: wUnit, weightKg: cleanKg, weightLbs: lbs };
+        }
+        if (parsedW < 40 || parsedW > 700) return { weightUnit: wUnit, weightKg: null, weightLbs: null };
+        const cleanLbs = Math.round(parsedW * 10) / 10;
+        const kg = typeof window.lbsToKg === 'function' ? window.lbsToKg(cleanLbs, 0.1) : Math.round((cleanLbs / 2.20462) * 10) / 10;
+        return { weightUnit: wUnit, weightKg: kg, weightLbs: cleanLbs };
+      }
+
+      function applyWizardHeightUnitSelectionInline(nextUnit) {
+        const prev = window.__wizardUnitState || { heightUnit: 'cm', weightUnit: 'lbs', weightUnitManuallyOverridden: false };
+        const prevHeightUnit = prev.heightUnit === 'ft_in' ? 'ft_in' : 'cm';
+        const prevWeightUnit = prev.weightUnit === 'kg' ? 'kg' : 'lbs';
+
+        // Capture any typed height value into canonical cm before switching display
+        const typedHeightCm = readWizardEnteredHeightCmInline();
+        if (typedHeightCm !== null) {
+          if (prevHeightUnit === 'cm') {
+            window.__wizardCanonicalHeightCm = typedHeightCm;
+          } else if (window.__wizardCanonicalHeightCm === null) {
+            window.__wizardCanonicalHeightCm = typedHeightCm;
+          } else {
+            const prevFtIn = typeof window.cmToFeetInches === 'function' ? window.cmToFeetInches(window.__wizardCanonicalHeightCm) : null;
+            const ftInp = document.getElementById('wizard-height-ft-input');
+            const inInp = document.getElementById('wizard-height-in-input');
+            if (!prevFtIn || Number(ftInp && ftInp.value) !== prevFtIn.feet || Number((inInp && inInp.value) || 0) !== prevFtIn.inches) {
+              window.__wizardCanonicalHeightCm = typedHeightCm;
+            }
+          }
+        }
+
+        // Capture any typed weight value into canonical kg before smart pairing possibly converts it
+        const wInp = document.getElementById('wizard-weight-input');
+        const typedW = wInp ? parseFloat(wInp.value) : NaN;
+        if (Number.isFinite(typedW) && typedW > 0) {
+          const expectedDisplay = window.__wizardCanonicalWeightKg !== null
+            ? (prevWeightUnit === 'kg'
+                ? Math.round(window.__wizardCanonicalWeightKg * 10) / 10
+                : (typeof window.kgToLbs === 'function' ? window.kgToLbs(window.__wizardCanonicalWeightKg, 0.1) : Math.round(window.__wizardCanonicalWeightKg * 2.20462 * 10) / 10))
+            : null;
+          if (expectedDisplay === null || Math.abs(typedW - expectedDisplay) > 0.05) {
+            window.__wizardCanonicalWeightKg = prevWeightUnit === 'kg'
+              ? Math.round(typedW * 10) / 10
+              : (typeof window.lbsToKg === 'function' ? window.lbsToKg(typedW, 0.1) : Math.round((typedW / 2.20462) * 10) / 10);
+          }
+        } else {
+          window.__wizardCanonicalWeightKg = null;
+        }
+
+        const nextState = typeof window.selectOnboardingHeightUnit === 'function'
+          ? window.selectOnboardingHeightUnit(prev, nextUnit)
+          : {
+              heightUnit: nextUnit === 'ft_in' ? 'ft_in' : 'cm',
+              weightUnit: prev.weightUnitManuallyOverridden ? prevWeightUnit : (nextUnit === 'ft_in' ? 'lbs' : 'kg'),
+              weightUnitManuallyOverridden: Boolean(prev.weightUnitManuallyOverridden)
+            };
+        window.__wizardUnitState = nextState;
+
+        // Populate height inputs from canonical cm (zero drift!)
+        if (window.__wizardCanonicalHeightCm !== null) {
+          const cmInp = document.getElementById('wizard-height-cm-input');
+          const ftInp = document.getElementById('wizard-height-ft-input');
+          const inInp = document.getElementById('wizard-height-in-input');
+          if (nextState.heightUnit === 'ft_in') {
+            const ftIn = typeof window.cmToFeetInches === 'function'
+              ? window.cmToFeetInches(window.__wizardCanonicalHeightCm)
+              : { feet: Math.floor(Math.round(window.__wizardCanonicalHeightCm / 2.54) / 12), inches: Math.round(window.__wizardCanonicalHeightCm / 2.54) % 12 };
+            if (ftInp) ftInp.value = String(ftIn.feet);
+            if (inInp) inInp.value = String(ftIn.inches);
+          } else if (cmInp) {
+            cmInp.value = String(Math.round(window.__wizardCanonicalHeightCm));
+          }
+        }
+
+        // Convert displayed weight if smart pairing switched weight unit
+        if (nextState.weightUnit !== prevWeightUnit && wInp && window.__wizardCanonicalWeightKg !== null) {
+          const nextDispW = nextState.weightUnit === 'kg'
+            ? Math.round(window.__wizardCanonicalWeightKg * 10) / 10
+            : (typeof window.kgToLbs === 'function' ? window.kgToLbs(window.__wizardCanonicalWeightKg, 0.1) : Math.round(window.__wizardCanonicalWeightKg * 2.20462 * 10) / 10);
+          wInp.value = String(nextDispW);
+        }
+
+        syncWizardUnitControlsUI();
+      }
+
+      function applyWizardWeightUnitSelectionInline(nextUnit) {
+        const prev = window.__wizardUnitState || { heightUnit: 'cm', weightUnit: 'lbs', weightUnitManuallyOverridden: false };
+        const prevWeightUnit = prev.weightUnit === 'kg' ? 'kg' : 'lbs';
+        const wInp = document.getElementById('wizard-weight-input');
+        const typedW = wInp ? parseFloat(wInp.value) : NaN;
+        if (Number.isFinite(typedW) && typedW > 0) {
+          const expectedDisplay = window.__wizardCanonicalWeightKg !== null
+            ? (prevWeightUnit === 'kg'
+                ? Math.round(window.__wizardCanonicalWeightKg * 10) / 10
+                : (typeof window.kgToLbs === 'function' ? window.kgToLbs(window.__wizardCanonicalWeightKg, 0.1) : Math.round(window.__wizardCanonicalWeightKg * 2.20462 * 10) / 10))
+            : null;
+          if (expectedDisplay === null || Math.abs(typedW - expectedDisplay) > 0.05) {
+            window.__wizardCanonicalWeightKg = prevWeightUnit === 'kg'
+              ? Math.round(typedW * 10) / 10
+              : (typeof window.lbsToKg === 'function' ? window.lbsToKg(typedW, 0.1) : Math.round((typedW / 2.20462) * 10) / 10);
+          }
+        } else {
+          window.__wizardCanonicalWeightKg = null;
+        }
+
+        const nextState = typeof window.selectOnboardingWeightUnit === 'function'
+          ? window.selectOnboardingWeightUnit(prev, nextUnit)
+          : {
+              heightUnit: prev.heightUnit === 'ft_in' ? 'ft_in' : 'cm',
+              weightUnit: nextUnit === 'kg' ? 'kg' : 'lbs',
+              weightUnitManuallyOverridden: true
+            };
+        window.__wizardUnitState = nextState;
+
+        if (wInp && window.__wizardCanonicalWeightKg !== null) {
+          const nextDispW = nextState.weightUnit === 'kg'
+            ? Math.round(window.__wizardCanonicalWeightKg * 10) / 10
+            : (typeof window.kgToLbs === 'function' ? window.kgToLbs(window.__wizardCanonicalWeightKg, 0.1) : Math.round(window.__wizardCanonicalWeightKg * 2.20462 * 10) / 10);
+          wInp.value = String(nextDispW);
+        }
+
+        syncWizardUnitControlsUI();
+      }
+
+      document.querySelectorAll('.wizard-height-unit-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const nextU = btn.getAttribute('data-wizard-height-unit') === 'ft_in' ? 'ft_in' : 'cm';
+          applyWizardHeightUnitSelectionInline(nextU);
+        });
+      });
+
+      document.querySelectorAll('.wizard-weight-unit-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const nextU = btn.getAttribute('data-wizard-weight-unit') === 'kg' ? 'kg' : 'lbs';
+          applyWizardWeightUnitSelectionInline(nextU);
+        });
+      });
+
       document.querySelectorAll('.wizard-stat-step-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const targetId = btn.getAttribute('data-wizard-step-target') || '';
           const delta = parseFloat(btn.getAttribute('data-wizard-delta') || '0');
           const fallbackStart = parseFloat(btn.getAttribute('data-wizard-start') || '170');
-          const minVal = parseFloat(btn.getAttribute('data-wizard-min') || '50');
-          const maxVal = parseFloat(btn.getAttribute('data-wizard-max') || '450');
+          const minVal = parseFloat(btn.getAttribute('data-wizard-min') || '25');
+          const maxVal = parseFloat(btn.getAttribute('data-wizard-max') || '500');
           const inp = targetId ? document.getElementById(targetId) : null;
           if (!inp || !Number.isFinite(delta)) return;
           const parsedCur = parseFloat(inp.value);
           const nextRaw = Number.isFinite(parsedCur) && parsedCur > 0 ? (parsedCur + delta) : fallbackStart;
           const clamped = Math.max(minVal, Math.min(maxVal, Math.round(nextRaw * 10) / 10));
           inp.value = String(clamped);
+          if (targetId === 'wizard-height-cm-input') {
+            window.__wizardCanonicalHeightCm = clamped;
+          } else if (targetId === 'wizard-weight-input') {
+            const wU = (window.__wizardUnitState && window.__wizardUnitState.weightUnit === 'kg') ? 'kg' : 'lbs';
+            window.__wizardCanonicalWeightKg = wU === 'kg'
+              ? clamped
+              : (typeof window.lbsToKg === 'function' ? window.lbsToKg(clamped, 0.1) : Math.round((clamped / 2.20462) * 10) / 10);
+          }
         });
       });
 
@@ -36792,17 +37091,19 @@
         if (dyslexiaPref) state.fontMode = 'opendyslexic';
 
         const nameInpEl = document.getElementById('wizard-profile-name-input');
-        const heightInpEl = document.getElementById('wizard-height-cm-input');
-        const weightInpEl = document.getElementById('wizard-weight-input');
         const shoeBrandInpEl = document.getElementById('wizard-shoe-brand-input');
         const shoeModelInpEl = document.getElementById('wizard-shoe-model-input');
         const shoeCatSelEl = document.getElementById('wizard-shoe-category-select');
 
         const enteredName = nameInpEl ? String(nameInpEl.value || '').trim().replace(/\s+/g, ' ') : '';
-        const parsedHeight = heightInpEl ? parseFloat(heightInpEl.value) : NaN;
-        const enteredHeightCm = (Number.isFinite(parsedHeight) && parsedHeight >= 80 && parsedHeight <= 260) ? Math.round(parsedHeight * 10) / 10 : null;
-        const parsedWeight = weightInpEl ? parseFloat(weightInpEl.value) : NaN;
-        const enteredWeightLbs = (Number.isFinite(parsedWeight) && parsedWeight >= 40 && parsedWeight <= 700) ? Math.round(parsedWeight * 10) / 10 : null;
+        const activeWizardHeightUnit = (window.__wizardUnitState && window.__wizardUnitState.heightUnit === 'ft_in') ? 'ft_in' : 'cm';
+        const enteredHeightCm = typeof readWizardEnteredHeightCmInline === 'function' ? readWizardEnteredHeightCmInline() : null;
+        const enteredWeightMeta = typeof readWizardEnteredWeightsInline === 'function'
+          ? readWizardEnteredWeightsInline()
+          : { weightUnit: state.weightUnit === 'kg' ? 'kg' : 'lbs', weightKg: null, weightLbs: null };
+        const activeWizardWeightUnit = enteredWeightMeta.weightUnit === 'kg' ? 'kg' : 'lbs';
+        const enteredWeightLbs = enteredWeightMeta.weightLbs;
+        const enteredWeightKg = enteredWeightMeta.weightKg;
         const enteredShoeBrand = shoeBrandInpEl ? String(shoeBrandInpEl.value || '').trim() : '';
         const enteredShoeModel = shoeModelInpEl ? String(shoeModelInpEl.value || '').trim() : '';
         const enteredShoeCat = (shoeCatSelEl && shoeCatSelEl.value) ? shoeCatSelEl.value : 'cross_trainer';
@@ -36838,8 +37139,9 @@
             email: liveAuthedEmail || '',
             name: enteredName,
             heightCm: enteredHeightCm,
+            heightUnit: activeWizardHeightUnit,
             weightLbs: enteredWeightLbs,
-            weightUnit: state.weightUnit === 'kg' ? 'kg' : 'lbs',
+            weightUnit: activeWizardWeightUnit,
             diet: baseDiet,
             intolerances,
             gymShoe: (enteredShoeBrand || enteredShoeModel)
@@ -36904,6 +37206,27 @@
             state.gymShoe = null;
           }
         }
+        // Sync canonical metric/imperial unit preferences & canonical kg fields onto state + profile
+        if (typeof window.applyUserUnitPreferences === 'function') {
+          window.applyUserUnitPreferences(state, { heightUnit: activeWizardHeightUnit, weightUnit: activeWizardWeightUnit });
+        } else {
+          if (!state.userProfile) state.userProfile = {};
+          state.userProfile.heightUnit = activeWizardHeightUnit;
+          state.userProfile.heightUnitPreference = activeWizardHeightUnit;
+          state.userProfile.unitPreference = activeWizardWeightUnit;
+          state.userProfile.weightUnit = activeWizardWeightUnit;
+          state.heightUnit = activeWizardHeightUnit;
+          state.weightUnit = activeWizardWeightUnit;
+        }
+        if (enteredWeightKg !== null && state.userProfile) {
+          state.userProfile.currentWeightKg = enteredWeightKg;
+          state.userProfile.startWeightKg = state.userProfile.startWeightKg ?? enteredWeightKg;
+        }
+        if (enteredWeightKg !== null && Array.isArray(state.bodyWeightLogs) && state.bodyWeightLogs.length === 1 && state.bodyWeightLogs[0].note === 'Onboarding weigh-in') {
+          state.bodyWeightLogs[0].weight = activeWizardWeightUnit === 'kg' ? enteredWeightKg : enteredWeightLbs;
+          state.bodyWeightLogs[0].unit = activeWizardWeightUnit;
+        }
+        if (typeof syncAccountUnitToggleButtonsUI === 'function') syncAccountUnitToggleButtonsUI();
         if (state.userProfile && typeof state.userProfile === 'object') {
           state.userProfile.accessibilityPreferences = {
             adhdFriendlyView: adhdPref,
@@ -40035,6 +40358,9 @@
         if (typeof updateProfileAccountSyncStatusUI === 'function') {
           updateProfileAccountSyncStatusUI();
         }
+        if (typeof syncAccountUnitToggleButtonsUI === 'function') {
+          syncAccountUnitToggleButtonsUI();
+        }
         const prof = state.userProfile || {};
         const liveUser = (window.__liveSupabaseSession && window.__liveSupabaseSession.user) || null;
         const hasRealProfile = isUserCurrentlyAuthenticatedLocal();
@@ -40618,14 +40944,67 @@
       }
 
       function formatHeightDisplayLocal(heightCm, mode) {
+        if (typeof window.formatHeightSummary === 'function') {
+          return window.formatHeightSummary(heightCm, mode === 'ft_in' ? 'ft_in' : 'cm');
+        }
         const cm = Math.max(100, Math.min(250, Math.round(Number(heightCm) || 178)));
         if (mode === 'ft_in') {
           const totalInches = Math.round(cm / 2.54);
           const feet = Math.floor(totalInches / 12);
           const inches = totalInches % 12;
-          return `${feet}'${inches}" (${cm} cm)`;
+          return `${feet}'${inches}"`;
         }
         return `${cm} cm`;
+      }
+
+      function syncAccountUnitToggleButtonsUI() {
+        const hUnit = typeof window.readUserHeightUnit === 'function'
+          ? window.readUserHeightUnit(state)
+          : ((state.userProfile && (state.userProfile.heightUnitPreference === 'ft_in' || state.userProfile.heightUnit === 'ft_in')) ? 'ft_in' : 'cm');
+        const wUnit = typeof window.readUserWeightUnit === 'function'
+          ? window.readUserWeightUnit(state)
+          : (((state.userProfile && state.userProfile.unitPreference === 'kg') || state.weightUnit === 'kg') ? 'kg' : 'lbs');
+        document.querySelectorAll('.account-height-unit-btn').forEach(btn => {
+          const val = btn.getAttribute('data-account-height-unit');
+          const active = val === hUnit;
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          btn.className = active
+            ? 'account-height-unit-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition bg-sky-400 text-slate-950 shadow-sm'
+            : 'account-height-unit-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-transparent hover:bg-slate-800 text-slate-300';
+        });
+        document.querySelectorAll('.account-weight-unit-btn').forEach(btn => {
+          const val = btn.getAttribute('data-account-weight-unit');
+          const active = val === wUnit;
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          btn.className = active
+            ? 'account-weight-unit-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition bg-emerald-400 text-slate-950 shadow-sm'
+            : 'account-weight-unit-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-transparent hover:bg-slate-800 text-slate-300';
+        });
+      }
+      window.syncAccountUnitToggleButtonsUI = syncAccountUnitToggleButtonsUI;
+
+      function applySharedProfileUnitChangeLocal(patch) {
+        if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = {};
+        if (typeof window.applyUserUnitPreferences === 'function') {
+          window.applyUserUnitPreferences(state, patch);
+        } else {
+          if (patch.heightUnit) {
+            state.userProfile.heightUnit = patch.heightUnit;
+            state.userProfile.heightUnitPreference = patch.heightUnit;
+            state.heightUnit = patch.heightUnit;
+          }
+          if (patch.weightUnit) {
+            state.userProfile.unitPreference = patch.weightUnit;
+            state.userProfile.weightUnit = patch.weightUnit;
+            state.weightUnit = patch.weightUnit;
+          }
+        }
+        saveState();
+        syncAccountUnitToggleButtonsUI();
+        renderBodyAndPhotosTab();
+        if (patch.weightUnit) {
+          renderWorkoutView();
+        }
       }
 
       function renderAthleteDashboardTab(targetContainerOverride) {
@@ -41381,16 +41760,48 @@
         if (!profBodyPhotosWrap) return;
         if (!state.userProfile) state.userProfile = {};
         const p = state.userProfile;
-        const unitPref = p.unitPreference === 'kg' ? 'kg' : 'lbs';
-        const heightUnit = p.heightUnitPreference === 'ft_in' ? 'ft_in' : 'cm';
-        const heightCm = Number(p.heightCm) || 178;
+        const unitPref = typeof window.readUserWeightUnit === 'function'
+          ? window.readUserWeightUnit(state)
+          : (p.unitPreference === 'kg' ? 'kg' : 'lbs');
+        const heightUnit = typeof window.readUserHeightUnit === 'function'
+          ? window.readUserHeightUnit(state)
+          : (p.heightUnitPreference === 'ft_in' || p.heightUnit === 'ft_in' ? 'ft_in' : 'cm');
         const goalType = p.goalType || 'Recomp / Lean Mass';
         const trendSeries = computeBodyWeightTrendSeriesLocal(state.bodyWeightLogs || [], unitPref).slice(-20);
         const latestPoint = trendSeries.length > 0 ? trendSeries[trendSeries.length - 1] : null;
-        const currentScale = latestPoint ? latestPoint.scaleWeight : (Number(p.currentWeightLbs) || 180.8);
+
+        const bioDisplay = typeof window.resolveBiometricProfileDisplay === 'function'
+          ? window.resolveBiometricProfileDisplay(p, {
+              latestTrendScaleWeight: latestPoint ? latestPoint.scaleWeight : null,
+              latestTrendUnit: latestPoint ? latestPoint.unit : unitPref
+            })
+          : (() => {
+              const hCm = Number(p.heightCm || p.height) || 178;
+              const totIn = Math.round(hCm / 2.54);
+              const conv = (kgVal, lbsVal, fbLbs) => {
+                if (Number(kgVal) > 0) return unitPref === 'kg' ? Math.round(Number(kgVal) * 10) / 10 : Math.round(Number(kgVal) * 2.20462 * 10) / 10;
+                const baseLbs = Number(lbsVal) > 0 ? Number(lbsVal) : fbLbs;
+                return unitPref === 'kg' ? Math.round((baseLbs / 2.20462) * 10) / 10 : Math.round(baseLbs * 10) / 10;
+              };
+              return {
+                heightUnit,
+                weightUnit: unitPref,
+                heightCm: hCm,
+                heightFt: Math.floor(totIn / 12),
+                heightIn: totIn % 12,
+                heightSummary: formatHeightDisplayLocal(hCm, heightUnit),
+                startWeight: conv(p.startWeightKg, p.startWeightLbs, 185.0),
+                currentWeight: latestPoint ? latestPoint.scaleWeight : conv(p.currentWeightKg, p.currentWeightLbs, 180.8),
+                targetWeight: conv(p.targetWeightKg, p.targetWeightLbs, 175.0)
+              };
+            })();
+
+        const heightCm = Math.round(bioDisplay.heightCm);
+        const currentScale = bioDisplay.currentWeight;
         const currentTrend = latestPoint ? latestPoint.trendWeight : currentScale;
-        const startW = Number(p.startWeightLbs) || 185.0;
-        const targetW = Number(p.targetWeightLbs) || 175.0;
+        const startW = bioDisplay.startWeight;
+        const targetW = bioDisplay.targetWeight;
+        const unitLabelUpper = unitPref.toUpperCase();
         const todayIso = new Date().toISOString().slice(0, 10);
 
         // Build SVG Line Chart for Scale Weight (Sky-Blue dots) vs 7-Day EMA Trend Weight (Emerald smooth line)
@@ -41443,26 +41854,28 @@
 
         profBodyPhotosWrap.innerHTML = `
           <div class="space-y-3.5 text-xs">
-            <!-- 1. Biometric Profile Card -->
-            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <div>
-                  <span class="text-[0.625rem] font-extrabold uppercase tracking-wider text-sky-400">Biometric Athlete Profile</span>
-                  <div class="text-xs font-extrabold text-white mt-0.5">${p.name || 'Guest Athlete'} • ${formatHeightDisplayLocal(heightCm, heightUnit)}</div>
+            <!-- 1. Biometric Profile Card (Vertically stacked header & toggles for 360px mobile) -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2.5" data-testid="biometric-athlete-profile-card">
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <div class="min-w-0">
+                  <span class="text-[0.625rem] font-extrabold uppercase tracking-wider text-sky-400 whitespace-normal break-normal">Biometric Athlete Profile</span>
+                  <div id="bio-profile-summary-line" data-testid="bio-profile-summary-line" class="text-xs font-extrabold text-white mt-0.5 whitespace-normal break-normal">${p.displayName || p.name || 'Guest Athlete'} • ${bioDisplay.heightSummary}</div>
                 </div>
-                <div class="flex items-center gap-2">
-                  <button type="button" id="bio-height-unit-toggle-btn" aria-label="Toggle height display unit" class="min-h-[44px] min-w-[48px] px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-extrabold text-sky-300 transition">
-                    ${heightUnit === 'ft_in' ? 'FT/IN' : 'CM'}
-                  </button>
-                  <button type="button" id="bio-weight-unit-toggle-btn" aria-label="Toggle body weight display unit" class="min-h-[44px] min-w-[48px] px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-extrabold text-emerald-300 transition">
-                    ${unitPref.toUpperCase()}
-                  </button>
+                <div class="grid grid-cols-2 gap-2 w-full sm:w-auto shrink-0">
+                  <div role="group" aria-label="Height unit" data-testid="bio-height-unit-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900 border border-slate-700">
+                    <button type="button" data-bio-height-unit="cm" aria-label="Height in centimeters" aria-pressed="${heightUnit === 'cm' ? 'true' : 'false'}" class="bio-height-unit-btn min-h-[44px] px-2 py-1 rounded-lg text-xs transition ${heightUnit === 'cm' ? 'bg-sky-400 text-slate-950 font-extrabold shadow-sm' : 'bg-transparent hover:bg-slate-800 text-slate-300 font-bold'}">cm</button>
+                    <button type="button" data-bio-height-unit="ft_in" aria-label="Height in feet and inches" aria-pressed="${heightUnit === 'ft_in' ? 'true' : 'false'}" class="bio-height-unit-btn min-h-[44px] px-2 py-1 rounded-lg text-xs transition ${heightUnit === 'ft_in' ? 'bg-sky-400 text-slate-950 font-extrabold shadow-sm' : 'bg-transparent hover:bg-slate-800 text-slate-300 font-bold'}">ft/in</button>
+                  </div>
+                  <div role="group" aria-label="Weight unit" data-testid="bio-weight-unit-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900 border border-slate-700">
+                    <button type="button" data-bio-weight-unit="kg" aria-label="Weight in kilograms" aria-pressed="${unitPref === 'kg' ? 'true' : 'false'}" class="bio-weight-unit-btn min-h-[44px] px-2 py-1 rounded-lg text-xs transition ${unitPref === 'kg' ? 'bg-emerald-400 text-slate-950 font-extrabold shadow-sm' : 'bg-transparent hover:bg-slate-800 text-slate-300 font-bold'}">kg</button>
+                    <button type="button" data-bio-weight-unit="lbs" aria-label="Weight in pounds" aria-pressed="${unitPref === 'lbs' ? 'true' : 'false'}" class="bio-weight-unit-btn min-h-[44px] px-2 py-1 rounded-lg text-xs transition ${unitPref === 'lbs' ? 'bg-emerald-400 text-slate-950 font-extrabold shadow-sm' : 'bg-transparent hover:bg-slate-800 text-slate-300 font-bold'}">lbs</button>
+                  </div>
                 </div>
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2 space-y-1">
-                  <label for="bio-start-weight-inp" class="block text-xs font-bold uppercase text-slate-200">Start (${unitPref})</label>
+                  <label for="bio-start-weight-inp" class="block text-xs font-bold uppercase text-slate-200 whitespace-normal break-normal">Start (${unitLabelUpper})</label>
                   <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
                     <button type="button" data-bio-step-target="bio-start-weight-inp" data-bio-delta="-0.5" aria-label="Decrease start weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
                     <input id="bio-start-weight-inp" type="number" step="0.1" value="${startW}" class="w-full min-w-0 bg-transparent text-center text-sm font-black text-white focus:outline-none" />
@@ -41470,7 +41883,7 @@
                   </div>
                 </div>
                 <div class="bg-slate-900/90 border border-emerald-500/35 rounded-xl p-2 space-y-1">
-                  <label for="bio-current-weight-inp" class="block text-xs font-bold uppercase text-emerald-300">Current (${unitPref})</label>
+                  <label for="bio-current-weight-inp" class="block text-xs font-bold uppercase text-emerald-300 whitespace-normal break-normal">Current (${unitLabelUpper})</label>
                   <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-emerald-500/45 rounded-xl p-1">
                     <button type="button" data-bio-step-target="bio-current-weight-inp" data-bio-delta="-0.5" aria-label="Decrease current weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
                     <input id="bio-current-weight-inp" type="number" step="0.1" value="${currentScale}" class="w-full min-w-0 bg-transparent text-center text-sm font-black text-emerald-300 focus:outline-none" />
@@ -41478,7 +41891,7 @@
                   </div>
                 </div>
                 <div class="bg-slate-900/90 border border-sky-500/35 rounded-xl p-2 space-y-1">
-                  <label for="bio-target-weight-inp" class="block text-xs font-bold uppercase text-sky-300">Target (${unitPref})</label>
+                  <label for="bio-target-weight-inp" class="block text-xs font-bold uppercase text-sky-300 whitespace-normal break-normal">Target (${unitLabelUpper})</label>
                   <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-sky-500/45 rounded-xl p-1">
                     <button type="button" data-bio-step-target="bio-target-weight-inp" data-bio-delta="-0.5" aria-label="Decrease target weight" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
                     <input id="bio-target-weight-inp" type="number" step="0.1" value="${targetW}" class="w-full min-w-0 bg-transparent text-center text-sm font-black text-sky-300 focus:outline-none" />
@@ -41489,15 +41902,29 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2 space-y-1">
-                  <label for="bio-height-cm-inp" class="block text-xs font-bold uppercase text-slate-200">Height (CM)</label>
-                  <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
-                    <button type="button" data-bio-step-target="bio-height-cm-inp" data-bio-delta="-1" data-bio-min="120" data-bio-max="230" aria-label="Decrease height in centimeters" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
-                    <input id="bio-height-cm-inp" type="number" step="1" min="120" max="230" value="${heightCm}" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white focus:outline-none" />
-                    <button type="button" data-bio-step-target="bio-height-cm-inp" data-bio-delta="1" data-bio-min="120" data-bio-max="230" aria-label="Increase height in centimeters" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-sm font-extrabold">+</button>
-                  </div>
+                  ${heightUnit === 'ft_in' ? `
+                    <label for="bio-height-ft-inp" class="block text-xs font-bold uppercase text-slate-200 whitespace-normal break-normal">Height (FT / IN)</label>
+                    <div class="grid grid-cols-2 gap-2" data-testid="bio-height-ftin-inputs">
+                      <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5">
+                        <input id="bio-height-ft-inp" type="number" inputmode="numeric" step="1" min="3" max="8" value="${bioDisplay.heightFt}" aria-label="Height feet" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white focus:outline-none" />
+                        <span class="text-xs font-extrabold text-sky-300 shrink-0">ft</span>
+                      </div>
+                      <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5">
+                        <input id="bio-height-in-inp" type="number" inputmode="numeric" step="1" min="0" max="11" value="${bioDisplay.heightIn}" aria-label="Height inches" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white focus:outline-none" />
+                        <span class="text-xs font-extrabold text-sky-300 shrink-0">in</span>
+                      </div>
+                    </div>
+                  ` : `
+                    <label for="bio-height-cm-inp" class="block text-xs font-bold uppercase text-slate-200 whitespace-normal break-normal">Height (CM)</label>
+                    <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
+                      <button type="button" data-bio-step-target="bio-height-cm-inp" data-bio-delta="-1" data-bio-min="120" data-bio-max="230" aria-label="Decrease height in centimeters" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold">−</button>
+                      <input id="bio-height-cm-inp" type="number" step="1" min="120" max="230" value="${heightCm}" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white focus:outline-none" />
+                      <button type="button" data-bio-step-target="bio-height-cm-inp" data-bio-delta="1" data-bio-min="120" data-bio-max="230" aria-label="Increase height in centimeters" class="bio-num-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-sm font-extrabold">+</button>
+                    </div>
+                  `}
                 </div>
                 <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2 space-y-1">
-                  <label for="bio-goal-type-select" class="block text-xs font-bold uppercase text-slate-200">Goal Phase</label>
+                  <label for="bio-goal-type-select" class="block text-xs font-bold uppercase text-slate-200 whitespace-normal break-normal">Goal Phase</label>
                   <select id="bio-goal-type-select" class="min-h-[48px] w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 text-xs font-extrabold text-white focus:outline-none">
                     <option value="Recomp / Lean Mass" ${goalType === 'Recomp / Lean Mass' ? 'selected' : ''}>Recomp / Lean Mass</option>
                     <option value="Cut / Fat Loss" ${goalType === 'Cut / Fat Loss' ? 'selected' : ''}>Cut / Fat Loss</option>
@@ -41641,22 +42068,20 @@
             inp.value = String(clamped);
           });
         });
-        const heightToggleBtn = document.getElementById('bio-height-unit-toggle-btn');
-        if (heightToggleBtn) {
-          heightToggleBtn.addEventListener('click', () => {
-            state.userProfile.heightUnitPreference = state.userProfile.heightUnitPreference === 'ft_in' ? 'cm' : 'ft_in';
-            saveState();
-            renderBodyAndPhotosTab();
+        profBodyPhotosWrap.querySelectorAll('.bio-height-unit-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const nextH = btn.getAttribute('data-bio-height-unit') === 'ft_in' ? 'ft_in' : 'cm';
+            if (nextH === heightUnit) return;
+            applySharedProfileUnitChangeLocal({ heightUnit: nextH });
           });
-        }
-        const weightUnitToggleBtn = document.getElementById('bio-weight-unit-toggle-btn');
-        if (weightUnitToggleBtn) {
-          weightUnitToggleBtn.addEventListener('click', () => {
-            state.userProfile.unitPreference = state.userProfile.unitPreference === 'kg' ? 'lbs' : 'kg';
-            saveState();
-            renderBodyAndPhotosTab();
+        });
+        profBodyPhotosWrap.querySelectorAll('.bio-weight-unit-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const nextW = btn.getAttribute('data-bio-weight-unit') === 'kg' ? 'kg' : 'lbs';
+            if (nextW === unitPref) return;
+            applySharedProfileUnitChangeLocal({ weightUnit: nextW });
           });
-        }
+        });
         const saveBioBtn = document.getElementById('bio-save-profile-btn');
         if (saveBioBtn) {
           saveBioBtn.addEventListener('click', () => {
@@ -41664,14 +42089,53 @@
             const cInp = document.getElementById('bio-current-weight-inp');
             const tInp = document.getElementById('bio-target-weight-inp');
             const hInp = document.getElementById('bio-height-cm-inp');
+            const hFtInp = document.getElementById('bio-height-ft-inp');
+            const hInInp = document.getElementById('bio-height-in-inp');
             const gSel = document.getElementById('bio-goal-type-select');
-            if (sInp && Number(sInp.value) > 0) state.userProfile.startWeightLbs = Number(sInp.value);
-            if (cInp && Number(cInp.value) > 0) state.userProfile.currentWeightLbs = Number(cInp.value);
-            if (tInp && Number(tInp.value) > 0) state.userProfile.targetWeightLbs = Number(tInp.value);
-            if (hInp && Number(hInp.value) >= 100) state.userProfile.heightCm = Number(hInp.value);
-            if (gSel && gSel.value) state.userProfile.goalType = gSel.value;
+            if (typeof window.saveBiometricProfileInputs === 'function') {
+              window.saveBiometricProfileInputs(state.userProfile, {
+                heightUnit,
+                weightUnit: unitPref,
+                startWeight: sInp ? parseFloat(sInp.value) : null,
+                currentWeight: cInp ? parseFloat(cInp.value) : null,
+                targetWeight: tInp ? parseFloat(tInp.value) : null,
+                heightCm: hInp ? parseFloat(hInp.value) : null,
+                heightFt: hFtInp ? parseFloat(hFtInp.value) : null,
+                heightIn: hInInp ? parseFloat(hInInp.value) : null,
+                goalType: gSel && gSel.value ? gSel.value : null
+              });
+            } else {
+              const storePair = (kgKey, lbsKey, rawVal) => {
+                const n = parseFloat(rawVal);
+                if (!Number.isFinite(n) || n <= 0) return;
+                if (unitPref === 'kg') {
+                  state.userProfile[kgKey] = Math.round(n * 10) / 10;
+                  state.userProfile[lbsKey] = Math.round(n * 2.20462 * 10) / 10;
+                } else {
+                  state.userProfile[lbsKey] = Math.round(n * 10) / 10;
+                  state.userProfile[kgKey] = Math.round((n / 2.20462) * 10) / 10;
+                }
+              };
+              if (sInp) storePair('startWeightKg', 'startWeightLbs', sInp.value);
+              if (cInp) storePair('currentWeightKg', 'currentWeightLbs', cInp.value);
+              if (tInp) storePair('targetWeightKg', 'targetWeightLbs', tInp.value);
+              if (heightUnit === 'ft_in' && hFtInp) {
+                const ft = Math.max(3, Math.min(8, Math.floor(parseFloat(hFtInp.value) || 0)));
+                const inc = Math.max(0, Math.min(11, Math.round(parseFloat((hInInp && hInInp.value) || '0') || 0)));
+                const cm = Math.round((ft * 12 + inc) * 2.54);
+                if (cm >= 100 && cm <= 250) {
+                  state.userProfile.heightCm = cm;
+                  state.userProfile.height = cm;
+                }
+              } else if (hInp && Number(hInp.value) >= 100) {
+                state.userProfile.heightCm = Number(hInp.value);
+                state.userProfile.height = Number(hInp.value);
+              }
+              if (gSel && gSel.value) state.userProfile.goalType = gSel.value;
+            }
             saveState();
             renderBodyAndPhotosTab();
+            syncAccountUnitToggleButtonsUI();
             showToast('✓ Saved Biometric Profile & Weight Targets!');
           });
         }
@@ -41691,7 +42155,13 @@
             const entry = { date: dateStr, weight: Math.round(wVal * 10) / 10, unit: unitPref, note: 'Logged weigh-in' };
             if (existingIdx >= 0) state.bodyWeightLogs[existingIdx] = entry;
             else state.bodyWeightLogs.push(entry);
-            state.userProfile.currentWeightLbs = entry.weight;
+            if (unitPref === 'kg') {
+              state.userProfile.currentWeightKg = entry.weight;
+              state.userProfile.currentWeightLbs = typeof window.kgToLbs === 'function' ? window.kgToLbs(entry.weight, 0.1) : Math.round(entry.weight * 2.20462 * 10) / 10;
+            } else {
+              state.userProfile.currentWeightLbs = entry.weight;
+              state.userProfile.currentWeightKg = typeof window.lbsToKg === 'function' ? window.lbsToKg(entry.weight, 0.1) : Math.round((entry.weight / 2.20462) * 10) / 10;
+            }
             saveState();
             renderBodyAndPhotosTab();
             showToast(`Logged ${entry.weight} ${unitPref} for ${dateStr} (7-Day EMA Trend updated)!`);
@@ -41828,8 +42298,24 @@
 
       if (profSecDashboardBtn) profSecDashboardBtn.addEventListener('click', () => switchProfileModalSection('dashboard'));
       if (profSecBodyPhotosBtn) profSecBodyPhotosBtn.addEventListener('click', () => switchProfileModalSection('body_photos'));
-      if (profSecAccountBtn) profSecAccountBtn.addEventListener('click', () => switchProfileModalSection('account'));
+      if (profSecAccountBtn) profSecAccountBtn.addEventListener('click', () => {
+        switchProfileModalSection('account');
+        syncAccountUnitToggleButtonsUI();
+      });
       if (profSecGearBtn) profSecGearBtn.addEventListener('click', () => switchProfileModalSection('gear'));
+
+      document.querySelectorAll('.account-height-unit-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const nextH = btn.getAttribute('data-account-height-unit') === 'ft_in' ? 'ft_in' : 'cm';
+          applySharedProfileUnitChangeLocal({ heightUnit: nextH });
+        });
+      });
+      document.querySelectorAll('.account-weight-unit-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const nextW = btn.getAttribute('data-account-weight-unit') === 'kg' ? 'kg' : 'lbs';
+          applySharedProfileUnitChangeLocal({ weightUnit: nextW });
+        });
+      });
 
       const gymOpenDashboardPillBtn = document.getElementById('gym-open-dashboard-pill-btn');
       if (gymOpenDashboardPillBtn) {
@@ -43326,21 +43812,39 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label for="wizard-height-cm-input" class="block text-xs font-extrabold text-slate-200">Height (cm · optional)</label>
-            <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
+            <label id="wizard-height-label" for="wizard-height-cm-input" class="block text-xs font-extrabold text-slate-200 whitespace-normal break-normal">Height (cm · optional)</label>
+            <div id="wizard-height-unit-toggle" data-testid="wizard-height-unit-toggle" role="group" aria-label="Height unit" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900 border border-slate-700">
+              <button type="button" data-wizard-height-unit="cm" aria-label="Height in centimeters" aria-pressed="true" class="wizard-height-unit-btn min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-extrabold transition bg-sky-400 text-slate-950 shadow-sm">cm</button>
+              <button type="button" data-wizard-height-unit="ft_in" aria-label="Height in feet and inches" aria-pressed="false" class="wizard-height-unit-btn min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-bold transition bg-transparent hover:bg-slate-800 text-slate-300">ft/in</button>
+            </div>
+            <div id="wizard-height-cm-wrap" class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
               <button type="button" data-wizard-step-target="wizard-height-cm-input" data-wizard-delta="-1" data-wizard-start="170" data-wizard-min="100" data-wizard-max="240" aria-label="Decrease height by 1 cm" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-base font-extrabold">−</button>
               <input id="wizard-height-cm-input" type="number" step="1" min="100" max="240" placeholder="—" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white placeholder-slate-400 focus:outline-none" />
               <button type="button" data-wizard-step-target="wizard-height-cm-input" data-wizard-delta="1" data-wizard-start="170" data-wizard-min="100" data-wizard-max="240" aria-label="Increase height by 1 cm" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-base font-extrabold">+</button>
             </div>
+            <div id="wizard-height-ftin-wrap" data-testid="wizard-height-ftin-wrap" class="hidden grid grid-cols-2 gap-2">
+              <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5">
+                <input id="wizard-height-ft-input" type="number" inputmode="numeric" step="1" min="3" max="8" placeholder="5" aria-label="Height feet" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white placeholder-slate-400 focus:outline-none" />
+                <span class="text-xs font-extrabold text-sky-300 shrink-0">ft</span>
+              </div>
+              <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5">
+                <input id="wizard-height-in-input" type="number" inputmode="numeric" step="1" min="0" max="11" placeholder="10" aria-label="Height inches" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white placeholder-slate-400 focus:outline-none" />
+                <span class="text-xs font-extrabold text-sky-300 shrink-0">in</span>
+              </div>
+            </div>
           </div>
 
-          <div class="space-y-1">
-            <label for="wizard-weight-input" class="block text-xs font-extrabold text-slate-200">Body Weight (lbs · optional)</label>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
+            <label id="wizard-weight-label" for="wizard-weight-input" class="block text-xs font-extrabold text-slate-200 whitespace-normal break-normal">Body Weight (lbs · optional)</label>
+            <div id="wizard-weight-unit-toggle" data-testid="wizard-weight-unit-toggle" role="group" aria-label="Body weight unit" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900 border border-slate-700">
+              <button type="button" data-wizard-weight-unit="kg" aria-label="Body weight in kilograms" aria-pressed="false" class="wizard-weight-unit-btn min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-bold transition bg-transparent hover:bg-slate-800 text-slate-300">kg</button>
+              <button type="button" data-wizard-weight-unit="lbs" aria-label="Body weight in pounds" aria-pressed="true" class="wizard-weight-unit-btn min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-extrabold transition bg-emerald-400 text-slate-950 shadow-sm">lbs</button>
+            </div>
             <div class="min-h-[48px] flex items-center justify-between gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1">
-              <button type="button" data-wizard-step-target="wizard-weight-input" data-wizard-delta="-1" data-wizard-start="160" data-wizard-min="60" data-wizard-max="500" aria-label="Decrease weight by 1 lb" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-base font-extrabold">−</button>
+              <button type="button" id="wizard-weight-dec-btn" data-wizard-step-target="wizard-weight-input" data-wizard-delta="-1" data-wizard-start="160" data-wizard-min="60" data-wizard-max="500" aria-label="Decrease weight by 1 lb" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-base font-extrabold">−</button>
               <input id="wizard-weight-input" type="number" step="0.5" min="60" max="500" placeholder="—" class="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-white placeholder-slate-400 focus:outline-none" />
-              <button type="button" data-wizard-step-target="wizard-weight-input" data-wizard-delta="1" data-wizard-start="160" data-wizard-min="60" data-wizard-max="500" aria-label="Increase weight by 1 lb" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-base font-extrabold">+</button>
+              <button type="button" id="wizard-weight-inc-btn" data-wizard-step-target="wizard-weight-input" data-wizard-delta="1" data-wizard-start="160" data-wizard-min="60" data-wizard-max="500" aria-label="Increase weight by 1 lb" class="wizard-stat-step-btn min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-base font-extrabold">+</button>
             </div>
           </div>
         </div>
@@ -44328,6 +44832,27 @@
                 </button>
               </div>
               <p id="display-name-save-status" role="status" aria-live="polite" class="hidden text-xs font-semibold text-emerald-300 leading-snug"></p>
+            </div>
+
+            <!-- Synchronized Height & Weight Unit Preferences (Mirrors 2. Body & Photos) -->
+            <div id="account-units-card" data-testid="account-units-card" class="bg-slate-950 border border-slate-700 rounded-xl p-3 flex flex-col gap-2.5">
+              <div class="text-xs font-extrabold text-slate-100 whitespace-normal break-normal">Measurement Units</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="flex flex-col gap-1">
+                  <span class="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300 whitespace-normal break-normal">Height Unit</span>
+                  <div role="group" aria-label="Account height unit" data-testid="account-height-unit-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900 border border-slate-700">
+                    <button type="button" data-account-height-unit="cm" aria-label="Account height in centimeters" aria-pressed="true" class="account-height-unit-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition bg-sky-400 text-slate-950 shadow-sm">cm</button>
+                    <button type="button" data-account-height-unit="ft_in" aria-label="Account height in feet and inches" aria-pressed="false" class="account-height-unit-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-transparent hover:bg-slate-800 text-slate-300">ft/in</button>
+                  </div>
+                </div>
+                <div class="flex flex-col gap-1">
+                  <span class="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300 whitespace-normal break-normal">Weight Unit</span>
+                  <div role="group" aria-label="Account weight unit" data-testid="account-weight-unit-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900 border border-slate-700">
+                    <button type="button" data-account-weight-unit="kg" aria-label="Account weight in kilograms" aria-pressed="false" class="account-weight-unit-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-transparent hover:bg-slate-800 text-slate-300">kg</button>
+                    <button type="button" data-account-weight-unit="lbs" aria-label="Account weight in pounds" aria-pressed="true" class="account-weight-unit-btn min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition bg-emerald-400 text-slate-950 shadow-sm">lbs</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <!-- Biometric Passkey Setup (Moved Strictly Inside Authenticated Account Tab) -->
@@ -46175,13 +46700,22 @@
         wizardImportExistingBtn.addEventListener('click', () => {
           // Capture the onboarding profile & stated targets collected in Steps 0..7 before opening the Importer
           const nameInp = document.getElementById('wizard-profile-name-input');
-          const heightInp = document.getElementById('wizard-height-cm-input');
-          const weightInp = document.getElementById('wizard-weight-input');
           const enteredName = nameInp ? String(nameInp.value || '').trim().replace(/\s+/g, ' ') : '';
-          const parsedH = heightInp ? parseFloat(heightInp.value) : NaN;
-          const enteredHeightCm = (Number.isFinite(parsedH) && parsedH >= 80 && parsedH <= 260) ? Math.round(parsedH * 10) / 10 : null;
-          const parsedW = weightInp ? parseFloat(weightInp.value) : NaN;
-          const enteredWeightLbs = (Number.isFinite(parsedW) && parsedW >= 40 && parsedW <= 700) ? Math.round(parsedW * 10) / 10 : null;
+          const enteredHeightCm = typeof readWizardEnteredHeightCmInline === 'function' ? readWizardEnteredHeightCmInline() : null;
+          const enteredWeightMeta = typeof readWizardEnteredWeightsInline === 'function'
+            ? readWizardEnteredWeightsInline()
+            : { weightUnit: 'lbs', weightKg: null, weightLbs: null };
+          const enteredWeightLbs = enteredWeightMeta.weightLbs;
+          const enteredWeightKg = enteredWeightMeta.weightKg;
+          const activeWizardHeightUnit = (window.__wizardUnitState && window.__wizardUnitState.heightUnit === 'ft_in') ? 'ft_in' : 'cm';
+          const activeWizardWeightUnit = enteredWeightMeta.weightUnit === 'kg' ? 'kg' : 'lbs';
+          if (typeof window.applyUserUnitPreferences === 'function') {
+            window.applyUserUnitPreferences(state, { heightUnit: activeWizardHeightUnit, weightUnit: activeWizardWeightUnit });
+          }
+          if (enteredWeightKg !== null) {
+            if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = {};
+            state.userProfile.currentWeightKg = enteredWeightKg;
+          }
 
           const activeDaysPill = document.querySelector('.wizard-days-pill[aria-pressed="true"]');
           const activeDiffPill = document.querySelector('.wizard-diff-pill[aria-pressed="true"]');

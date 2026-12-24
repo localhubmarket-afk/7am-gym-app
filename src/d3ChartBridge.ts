@@ -643,6 +643,25 @@ import {
   scaleSideSaladRecipeForGoal
 } from './utils/nutritionEngineUpgrade';
 import {
+  CM_PER_INCH,
+  LBS_PER_KG,
+  applyUserUnitPreferences,
+  cmToFeetInches,
+  convertBodyWeightValue,
+  feetInchesToCm,
+  formatHeightSummary,
+  kgToLbs,
+  lbsToKg,
+  normalizeHeightUnit,
+  normalizeWeightUnit,
+  readUserHeightUnit,
+  readUserWeightUnit,
+  resolveBiometricProfileDisplay,
+  saveBiometricProfileInputs,
+  selectOnboardingHeightUnit,
+  selectOnboardingWeightUnit
+} from './utils/unitConversion';
+import {
   CUSTOM_SYNC_URL_VALIDATION_ERROR,
   DEFAULT_CLOUD_SYNC_DEBOUNCE_MS,
   DEFAULT_SYNC_API_ENDPOINT,
@@ -2252,6 +2271,23 @@ declare global {
     resolvePlannedSaladWeeklyFrequencies?: typeof resolvePlannedSaladWeeklyFrequencies;
     aggregateWeeklyShoppingWithSideSalads?: typeof aggregateWeeklyShoppingWithSideSalads;
     DEFAULT_CLOUD_SYNC_DEBOUNCE_MS?: typeof DEFAULT_CLOUD_SYNC_DEBOUNCE_MS;
+    CM_PER_INCH?: typeof CM_PER_INCH;
+    LBS_PER_KG?: typeof LBS_PER_KG;
+    normalizeHeightUnit?: typeof normalizeHeightUnit;
+    normalizeWeightUnit?: typeof normalizeWeightUnit;
+    cmToFeetInches?: typeof cmToFeetInches;
+    feetInchesToCm?: typeof feetInchesToCm;
+    formatHeightSummary?: typeof formatHeightSummary;
+    lbsToKg?: typeof lbsToKg;
+    kgToLbs?: typeof kgToLbs;
+    convertBodyWeightValue?: typeof convertBodyWeightValue;
+    selectOnboardingHeightUnit?: typeof selectOnboardingHeightUnit;
+    selectOnboardingWeightUnit?: typeof selectOnboardingWeightUnit;
+    readUserHeightUnit?: typeof readUserHeightUnit;
+    readUserWeightUnit?: typeof readUserWeightUnit;
+    applyUserUnitPreferences?: typeof applyUserUnitPreferences;
+    resolveBiometricProfileDisplay?: typeof resolveBiometricProfileDisplay;
+    saveBiometricProfileInputs?: typeof saveBiometricProfileInputs;
     DEFAULT_SYNC_API_ENDPOINT?: typeof DEFAULT_SYNC_API_ENDPOINT;
     CUSTOM_SYNC_URL_VALIDATION_ERROR?: typeof CUSTOM_SYNC_URL_VALIDATION_ERROR;
     MAX_UNLOAD_KEEPALIVE_BYTES?: typeof MAX_UNLOAD_KEEPALIVE_BYTES;
@@ -2957,6 +2993,23 @@ if (typeof window !== 'undefined') {
   window.rebalanceRemainingDayMeals = rebalanceRemainingDayMeals;
   window.resolvePlannedSaladWeeklyFrequencies = resolvePlannedSaladWeeklyFrequencies;
   window.aggregateWeeklyShoppingWithSideSalads = aggregateWeeklyShoppingWithSideSalads;
+  window.CM_PER_INCH = CM_PER_INCH;
+  window.LBS_PER_KG = LBS_PER_KG;
+  window.normalizeHeightUnit = normalizeHeightUnit;
+  window.normalizeWeightUnit = normalizeWeightUnit;
+  window.cmToFeetInches = cmToFeetInches;
+  window.feetInchesToCm = feetInchesToCm;
+  window.formatHeightSummary = formatHeightSummary;
+  window.lbsToKg = lbsToKg;
+  window.kgToLbs = kgToLbs;
+  window.convertBodyWeightValue = convertBodyWeightValue;
+  window.selectOnboardingHeightUnit = selectOnboardingHeightUnit;
+  window.selectOnboardingWeightUnit = selectOnboardingWeightUnit;
+  window.readUserHeightUnit = readUserHeightUnit;
+  window.readUserWeightUnit = readUserWeightUnit;
+  window.applyUserUnitPreferences = applyUserUnitPreferences;
+  window.resolveBiometricProfileDisplay = resolveBiometricProfileDisplay;
+  window.saveBiometricProfileInputs = saveBiometricProfileInputs;
   window.DEFAULT_CLOUD_SYNC_DEBOUNCE_MS = DEFAULT_CLOUD_SYNC_DEBOUNCE_MS;
   window.DEFAULT_SYNC_API_ENDPOINT = DEFAULT_SYNC_API_ENDPOINT;
   window.CUSTOM_SYNC_URL_VALIDATION_ERROR = CUSTOM_SYNC_URL_VALIDATION_ERROR;
