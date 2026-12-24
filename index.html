@@ -1625,7 +1625,7 @@
         </nav>
       </div>
 
-      <!-- Visible Non-Intrusive Cloud Sync Status Indicator (`Synced | <email>`, `Syncing`, Error Reason, or Explicit Guest Mode Banner) -->
+      <!-- Conditional Header Sync Alert (Hidden during normal online & <24h offline use; shown ONLY for >=24h unsynced or 401/403 auth expiry) -->
       <div
         id="cloud-sync-status-indicator"
         data-testid="cloud-sync-status-indicator"
@@ -1634,17 +1634,17 @@
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        class="w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/55 bg-slate-900/95 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-100"
+        class="hidden w-full max-w-full overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-amber-400/55 bg-slate-900/95 px-2.5 py-1.5 text-[0.6875rem] font-bold text-slate-100"
       >
         <span class="inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
           <span id="cloud-sync-status-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
-          <span id="cloud-sync-status-text" class="min-w-0 flex-1 break-words line-clamp-2 leading-snug">Guest Mode (Local Only — Not Synced)</span>
+          <span id="cloud-sync-status-text" class="min-w-0 flex-1 whitespace-normal break-words leading-snug">Guest Mode (Local Only — Not Synced)</span>
         </span>
         <button
           id="guest-sync-login-cta-btn"
           data-testid="guest-sync-login-cta-btn"
           type="button"
-          class="min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[0.6875rem] font-extrabold whitespace-nowrap shrink-0 transition"
+          class="hidden min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[0.6875rem] font-extrabold whitespace-nowrap shrink-0 transition"
         >
           Log In to Sync
         </button>
@@ -3218,6 +3218,50 @@
       return Math.floor(safeNow);
     }
 
+    const LAST_SYNCED_AT_KEY_INLINE = 'gym_last_synced_at';
+    const STALE_UNSYNCED_HEADER_BANNER_TEXT_INLINE = "Changes from over 24h ago haven't synced yet — connect to back up";
+    const AUTH_EXPIRED_HEADER_BANNER_TEXT_INLINE = 'Session expired — sign in again to sync to the cloud.';
+
+    function readLastSyncedAtIsoInline() {
+      if (typeof window !== 'undefined' && typeof window.readLastSyncedAtIso === 'function') {
+        return window.readLastSyncedAtIso(localStorage);
+      }
+      try {
+        const raw = localStorage.getItem(LAST_SYNCED_AT_KEY_INLINE);
+        return raw && raw.trim() ? raw.trim() : null;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    function writeLastSyncedAtIsoInline(iso) {
+      const safeIso = typeof iso === 'string' && iso.trim() ? iso.trim() : new Date().toISOString();
+      if (typeof window !== 'undefined' && typeof window.writeLastSyncedAtIso === 'function') {
+        return window.writeLastSyncedAtIso(localStorage, safeIso);
+      }
+      try { localStorage.setItem(LAST_SYNCED_AT_KEY_INLINE, safeIso); } catch (_e) {}
+      return safeIso;
+    }
+
+    function formatLastSyncedDisplayInline(iso) {
+      if (typeof window !== 'undefined' && typeof window.formatLastSyncedDisplay === 'function') {
+        return window.formatLastSyncedDisplay(iso);
+      }
+      if (!iso) return 'Not synced yet';
+      const ms = Date.parse(iso);
+      if (!Number.isFinite(ms) || ms <= 0) return 'Not synced yet';
+      const diffMin = Math.floor(Math.max(0, Date.now() - ms) / 60000);
+      if (diffMin < 1) return 'Just now';
+      if (diffMin < 60) return `${diffMin}m ago`;
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) return `${diffHr}h ago`;
+      try {
+        return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      } catch (_e) {
+        return String(iso).slice(0, 16).replace('T', ' ');
+      }
+    }
+
     function clearUnsyncedTimestampInline() {
       if (typeof window !== 'undefined' && typeof window.clearUnsyncedTimestamp === 'function') {
         window.clearUnsyncedTimestamp(localStorage);
@@ -3242,24 +3286,40 @@
           nowMs
         });
       }
+      const isStale = Boolean(firstMs && (nowMs - firstMs) >= STALE_UNSYNCED_WARNING_MS_LOCAL);
       if (o.failureKind === 'server_rejection') {
         const st = typeof o.httpStatus === 'number' ? o.httpStatus : null;
-        const fallback = st === 401 || st === 403
-          ? 'Session expired — sign in again to sync to the cloud.'
+        const isAuthExp = st === 401 || st === 403;
+        const fallback = isAuthExp
+          ? AUTH_EXPIRED_HEADER_BANNER_TEXT_INLINE
           : (st !== null && st >= 500
               ? 'Cloud server could not save right now — your workout is safe on this device.'
               : (String(o.errorMessage || '').trim() || 'Could not save to cloud — your workout is safe on this device.'));
-        return { severity: 'red', phase: 'error', label: fallback, detail: fallback, isStaleOver24h: false, firstUnsyncedAtMs: firstMs };
+        return {
+          severity: 'red',
+          phase: 'error',
+          label: fallback,
+          detail: fallback,
+          isStaleOver24h: isStale,
+          firstUnsyncedAtMs: firstMs,
+          showHeaderBanner: isAuthExp || isStale,
+          headerBannerKind: isAuthExp ? 'auth_expired' : (isStale ? 'stale_24h' : 'none'),
+          headerBannerText: isAuthExp ? AUTH_EXPIRED_HEADER_BANNER_TEXT_INLINE : (isStale ? STALE_UNSYNCED_HEADER_BANNER_TEXT_INLINE : ''),
+          profileStatusLabel: isAuthExp ? 'Session expired — sign in again' : 'Pending local changes'
+        };
       }
-      const isStale = Boolean(firstMs && (nowMs - firstMs) >= STALE_UNSYNCED_WARNING_MS_LOCAL);
       if (isStale) {
         return {
           severity: 'amber',
           phase: 'stale_unsynced',
           label: 'Unsynced changes from 24h+ ago — connect to sync',
-          detail: 'Unsynced changes from 24h+ ago — connect to sync',
+          detail: STALE_UNSYNCED_HEADER_BANNER_TEXT_INLINE,
           isStaleOver24h: true,
-          firstUnsyncedAtMs: firstMs
+          firstUnsyncedAtMs: firstMs,
+          showHeaderBanner: true,
+          headerBannerKind: 'stale_24h',
+          headerBannerText: STALE_UNSYNCED_HEADER_BANNER_TEXT_INLINE,
+          profileStatusLabel: 'Pending local changes'
         };
       }
       return {
@@ -3268,7 +3328,11 @@
         label: 'Saved on device',
         detail: 'Saved on device — will sync automatically when connected.',
         isStaleOver24h: false,
-        firstUnsyncedAtMs: firstMs
+        firstUnsyncedAtMs: firstMs,
+        showHeaderBanner: false,
+        headerBannerKind: 'none',
+        headerBannerText: '',
+        profileStatusLabel: firstMs !== null ? 'Pending local changes' : 'Saved on device'
       };
     }
 
@@ -4652,11 +4716,70 @@
       return JSON.stringify(clean);
     }
 
-    function updateCloudSyncBadgeUI(phase, message, detailMessage) {
+    let lastSyncUiMeta = { phase: 'synced', httpStatus: null, message: 'Synced' };
+
+    function updateProfileAccountSyncStatusUI(phase, httpStatus) {
+      const effectivePhase = phase || lastSyncUiMeta.phase || 'synced';
+      const firstUnsyncedMs = readFirstUnsyncedAtMsInline();
+      const pendingOutboxCount = typeof getPendingSyncOutboxCountLocal === 'function' ? getPendingSyncOutboxCountLocal() : 0;
+      const hasPendingLocal = firstUnsyncedMs !== null || pendingOutboxCount > 0;
+      const isAuthExpired = httpStatus === 401 || httpStatus === 403 || effectivePhase === 'auth_expired';
+      const lastSyncedIso = readLastSyncedAtIsoInline();
+
+      let pillText = 'Synced';
+      let pillCls = 'shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-green-100 text-gray-900 border border-green-300';
+      let statusLine = 'Synced';
+      let dotCls = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
+
+      if (effectivePhase === 'guest') {
+        pillText = 'Local Only';
+        pillCls = 'shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 border border-slate-600';
+        statusLine = 'Guest Mode (Local Only)';
+        dotCls = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
+      } else if (isAuthExpired) {
+        pillText = 'Sign In';
+        pillCls = 'shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-rose-950 text-rose-100 border border-rose-400/70';
+        statusLine = 'Session expired — sign in again';
+        dotCls = 'w-2 h-2 rounded-full bg-rose-400 shrink-0';
+      } else if (effectivePhase === 'syncing') {
+        pillText = 'Syncing';
+        pillCls = 'shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-amber-950 text-amber-100 border border-amber-400/60';
+        statusLine = 'Syncing...';
+        dotCls = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
+      } else if (hasPendingLocal || effectivePhase === 'saved_on_device' || effectivePhase === 'stale_unsynced' || effectivePhase === 'error') {
+        pillText = 'Pending';
+        pillCls = 'shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-amber-950 text-amber-100 border border-amber-400/60';
+        statusLine = 'Pending local changes';
+        dotCls = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+      }
+
+      const pillEl = document.getElementById('profile-account-sync-pill');
+      if (pillEl) {
+        pillEl.textContent = pillText;
+        pillEl.className = pillCls;
+      }
+      const statusDotEl = document.getElementById('profile-sync-status-dot');
+      if (statusDotEl) statusDotEl.className = dotCls;
+      const statusTextEl = document.getElementById('profile-sync-status-text');
+      if (statusTextEl) statusTextEl.textContent = statusLine;
+      const lastSyncedEl = document.getElementById('profile-last-synced-text');
+      if (lastSyncedEl) {
+        lastSyncedEl.textContent = `Last synced: ${formatLastSyncedDisplayInline(lastSyncedIso)}`;
+      }
+    }
+    window.updateProfileAccountSyncStatusUI = updateProfileAccountSyncStatusUI;
+
+    function updateCloudSyncBadgeUI(phase, message, detailMessage, metaOpts) {
+      const opts = metaOpts || {};
       const acctMeta = resolveActiveSyncAccountMetaLocal();
+      const hasCachedOfflineUser = Boolean(
+        window.__hasBootCachedSnapshot &&
+        window.__bootCachedAuthEmail &&
+        !(typeof state === 'object' && state && (state.isExplicitLoggedOutGuest === true || (state.userProfile && state.userProfile.explicitLoggedOut === true)))
+      );
       const isExplicitGuest =
         phase === 'guest' ||
-        acctMeta.accountKey === 'guest_local' ||
+        (acctMeta.accountKey === 'guest_local' && !hasCachedOfflineUser) ||
         Boolean(
           typeof state === 'object' &&
           state &&
@@ -4673,10 +4796,12 @@
 
       if (isExplicitGuest) {
         const guestLabel = 'Guest Mode (Local Only — Not Synced)';
+        lastSyncUiMeta = { phase: 'guest', httpStatus: null, message: guestLabel };
         if (indicatorEl) {
           indicatorEl.setAttribute('data-sync-phase', 'guest');
           indicatorEl.setAttribute('title', guestLabel);
-          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/55 bg-slate-900/95 px-2.5 py-1 text-[0.6875rem] font-bold text-slate-100';
+          // Stay hidden in workout header during normal/guest use (never clutter gym header)
+          indicatorEl.className = 'hidden w-full max-w-full overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-amber-400/55 bg-slate-900/95 px-2.5 py-1.5 text-[0.6875rem] font-bold text-slate-100';
         }
         if (dotEl) {
           dotEl.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
@@ -4685,7 +4810,8 @@
           textEl.textContent = guestLabel;
         }
         if (guestLoginCtaEl) {
-          guestLoginCtaEl.classList.remove('hidden');
+          guestLoginCtaEl.textContent = 'Log In to Sync';
+          guestLoginCtaEl.classList.add('hidden');
         }
         if (acctPillEl) {
           acctPillEl.textContent = 'Guest';
@@ -4696,29 +4822,49 @@
           badgeGuest.textContent = guestLabel;
           badgeGuest.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300';
         }
+        updateProfileAccountSyncStatusUI('guest', null);
         return;
       }
 
-      if (guestLoginCtaEl) {
-        guestLoginCtaEl.classList.add('hidden');
-      }
-      if (acctPillEl) {
-        acctPillEl.classList.remove('hidden');
-      }
+      const httpStatus = typeof opts.httpStatus === 'number' && Number.isFinite(opts.httpStatus) ? opts.httpStatus : null;
+      const rawErrorText = String(detailMessage || message || '').trim();
+      const firstUnsyncedMs = readFirstUnsyncedAtMsInline();
+      const isStale24h = Boolean(
+        phase === 'stale_unsynced' ||
+        (firstUnsyncedMs !== null && (Date.now() - firstUnsyncedMs) >= STALE_UNSYNCED_WARNING_MS_LOCAL)
+      );
+      const isAuthExpired = Boolean(
+        phase === 'auth_expired' ||
+        httpStatus === 401 ||
+        httpStatus === 403 ||
+        (phase === 'error' && /session expired|sign in again/i.test(rawErrorText))
+      );
 
       const normalizedPhase =
         phase === 'saved' || phase === 'synced' || phase === 'connected'
           ? 'synced'
           : (phase === 'syncing' || phase === 'paused_undo' || phase === 'connecting'
               ? 'syncing'
-              : (phase === 'saved_on_device' || phase === 'local_only'
-                  ? 'saved_on_device'
-                  : (phase === 'stale_unsynced'
+              : (isAuthExpired
+                  ? 'auth_expired'
+                  : (isStale24h
                       ? 'stale_unsynced'
-                      : 'error')));
+                      : (phase === 'saved_on_device' || phase === 'local_only'
+                          ? 'saved_on_device'
+                          : 'error'))));
 
-      const rawErrorText = String(detailMessage || message || 'Could not save to cloud — your workout is safe on this device.').trim();
-      const conciseErrorText = formatConciseSyncErrorInline(rawErrorText, 120);
+      lastSyncUiMeta = { phase: normalizedPhase, httpStatus, message: rawErrorText };
+
+      // Strict Header Banner Policy:
+      // Show top header banner ONLY in 2 cases:
+      // (a) Local edits unsynced >= 24 hours -> calm amber reminder
+      // (b) Explicit 401/403 expired auth rejection -> prompt to sign in again
+      // Stay completely hidden for Synced, Syncing, <24h offline, and transient errors.
+      const shouldShowHeaderBanner = normalizedPhase === 'stale_unsynced' || normalizedPhase === 'auth_expired';
+      const conciseErrorText = formatConciseSyncErrorInline(
+        rawErrorText || 'Could not save to cloud — your workout is safe on this device.',
+        120
+      );
       const displayLabel = normalizedPhase === 'synced'
         ? 'Synced'
         : normalizedPhase === 'syncing'
@@ -4726,22 +4872,20 @@
           : normalizedPhase === 'saved_on_device'
             ? (message || 'Saved on device')
             : normalizedPhase === 'stale_unsynced'
-              ? 'Unsynced changes from 24h+ ago — connect to sync'
-              : conciseErrorText;
+              ? STALE_UNSYNCED_HEADER_BANNER_TEXT_INLINE
+              : normalizedPhase === 'auth_expired'
+                ? AUTH_EXPIRED_HEADER_BANNER_TEXT_INLINE
+                : conciseErrorText;
 
       if (indicatorEl) {
         indicatorEl.setAttribute('data-sync-phase', normalizedPhase);
         indicatorEl.setAttribute('title', displayLabel);
-        if (normalizedPhase === 'synced') {
-          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-emerald-400/45 bg-emerald-950/60 px-2.5 py-1 text-[0.6875rem] font-bold text-emerald-200';
-        } else if (normalizedPhase === 'syncing') {
-          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-amber-950/65 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200';
-        } else if (normalizedPhase === 'saved_on_device') {
-          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-slate-700/75 bg-slate-900/75 px-2.5 py-1 text-[0.6875rem] font-semibold text-slate-300';
+        if (!shouldShowHeaderBanner) {
+          indicatorEl.className = 'hidden w-full max-w-full overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-slate-700/75 bg-slate-900/75 px-2.5 py-1.5 text-[0.6875rem] font-semibold text-slate-300';
         } else if (normalizedPhase === 'stale_unsynced') {
-          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-amber-400/60 bg-amber-950/65 px-2.5 py-1 text-[0.6875rem] font-bold text-amber-200';
+          indicatorEl.className = 'w-full max-w-full overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-amber-400/60 bg-amber-950/85 px-2.5 py-1.5 text-[0.6875rem] font-bold text-amber-100';
         } else {
-          indicatorEl.className = 'w-full max-w-full overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-rose-400/70 bg-rose-950/85 px-2.5 py-1 text-[0.6875rem] font-bold text-rose-100';
+          indicatorEl.className = 'w-full max-w-full overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-rose-400/70 bg-rose-950/90 px-2.5 py-1.5 text-[0.6875rem] font-bold text-rose-100';
         }
       }
       if (dotEl) {
@@ -4758,8 +4902,18 @@
       if (textEl) {
         textEl.textContent = displayLabel;
       }
+      if (guestLoginCtaEl) {
+        if (normalizedPhase === 'auth_expired') {
+          guestLoginCtaEl.textContent = 'Sign In Again';
+          guestLoginCtaEl.classList.remove('hidden');
+        } else {
+          guestLoginCtaEl.textContent = 'Log In to Sync';
+          guestLoginCtaEl.classList.add('hidden');
+        }
+      }
       if (acctPillEl) {
         acctPillEl.textContent = acctMeta.email ? acctMeta.email : 'Cloud DB';
+        acctPillEl.classList.add('hidden');
       }
 
       const dbDot = document.getElementById('db-status-dot');
@@ -4788,6 +4942,8 @@
           badge.className = 'text-[0.625rem] font-bold px-2 py-0.5 rounded bg-rose-500/25 text-rose-200';
         }
       }
+
+      updateProfileAccountSyncStatusUI(normalizedPhase, httpStatus);
     }
 
     const PROD_CLOUD_API_ORIGIN = 'https://7am-gym-app.vercel.app';
@@ -5066,6 +5222,14 @@
       } else {
         stampStateTimestampLocal(state.last_updated || state.updatedAt);
       }
+      // Always persist the freshly stamped state synchronously to scoped localStorage first (strict local-first)
+      try {
+        const localAcctNow = resolveActiveSyncAccountMetaLocal();
+        const persistEmail = localAcctNow.email || (window.__hasBootCachedSnapshot ? normalizeScopedAccountEmailInline(window.__bootCachedAuthEmail) : '');
+        const persistKey = persistEmail ? resolveScopedStorageKeyForEmailInline(persistEmail) : GUEST_STORAGE_KEY;
+        localStorage.setItem(persistKey, serializeStateWithoutUndoBackupLocal(state));
+        if (persistEmail) markLocalWriteUnsyncedInline();
+      } catch (_lsSyncErr) {}
 
       // Explicit destructive reset paths use forceOverwrite push directly
       if (isDestructiveReset) {
@@ -5160,7 +5324,7 @@
           const errReason = (pushRes && pushRes.error)
             ? String(pushRes.error)
             : 'Could not save to cloud — your workout is safe on this device.';
-          updateCloudSyncBadgeUI('error', errReason, errReason);
+          updateCloudSyncBadgeUI('error', errReason, errReason, { httpStatus: pushRes ? pushRes.httpStatus : null });
           return {
             synced: false,
             queuedToOutbox: true,
@@ -5403,6 +5567,7 @@
           applyAuthoritativeRemoteStateLocal(res.data, remoteTs, 'cloud_pull');
           clearAllSyncOutboxesLocal();
           clearUnsyncedTimestampInline();
+          writeLastSyncedAtIsoInline(remoteTs);
           cancelSilentSyncRetryLocal();
           updateCloudSyncBadgeUI('synced', 'Synced', 'Hydrated newer cloud progress from another device.');
           return { saved: true, conflictResolved: 'remote_newer', updatedAt: remoteTs };
@@ -5422,7 +5587,7 @@
             errorMessage: rawServerErr,
             firstUnsyncedAtMs: firstMs
           });
-          updateCloudSyncBadgeUI('error', banner.label, banner.detail);
+          updateCloudSyncBadgeUI(banner.headerBannerKind === 'auth_expired' ? 'auth_expired' : 'error', banner.label, banner.detail, { httpStatus: r.status });
           return Object.assign({}, res, {
             saved: false,
             serverRejection: true,
@@ -5446,6 +5611,7 @@
         }
         clearAllSyncOutboxesLocal();
         clearUnsyncedTimestampInline();
+        writeLastSyncedAtIsoInline(serverTs || new Date().toISOString());
         cancelSilentSyncRetryLocal();
         updateCloudSyncBadgeUI('synced', 'Synced', 'All workout & nutrition data synced to cloud.');
         return Object.assign({}, res, { saved: true });
@@ -5884,7 +6050,7 @@
               errorMessage: rawErr,
               firstUnsyncedAtMs: readFirstUnsyncedAtMsInline()
             });
-            updateCloudSyncBadgeUI('error', banner.label, banner.detail);
+            updateCloudSyncBadgeUI(banner.headerBannerKind === 'auth_expired' ? 'auth_expired' : 'error', banner.label, banner.detail, { httpStatus: r.status });
             return false;
           }
 
@@ -5940,6 +6106,7 @@
           }
 
           updateCloudSyncBadgeUI('synced', 'Synced', 'Up to date with cloud database.');
+          writeLastSyncedAtIsoInline(remoteLastUpdated || new Date().toISOString());
           return false;
         })
         .catch((err) => {
@@ -6102,19 +6269,28 @@
         cloudSyncTimeout = null;
       }
       const acctMeta = resolveActiveSyncAccountMetaLocal();
-      const isGuestLocalOnly = !acctMeta.endpoint || !acctMeta.email || acctMeta.accountKey === 'guest_local' || acctMeta.accountKey === 'default';
-      const activeScopedKey = isGuestLocalOnly ? GUEST_STORAGE_KEY : resolveScopedStorageKeyForEmailInline(acctMeta.email);
+      const offlineCachedEmail = (
+        !acctMeta.email &&
+        window.__hasBootCachedSnapshot &&
+        window.__bootCachedAuthEmail &&
+        !(state && (state.isExplicitLoggedOutGuest === true || (state.userProfile && state.userProfile.explicitLoggedOut === true)))
+      ) ? normalizeScopedAccountEmailInline(window.__bootCachedAuthEmail) : '';
+      const effectiveLocalEmail = acctMeta.email || offlineCachedEmail;
+      const isGuestLocalOnly = !effectiveLocalEmail || (!acctMeta.endpoint && !offlineCachedEmail) || (acctMeta.accountKey === 'guest_local' && !offlineCachedEmail) || acctMeta.accountKey === 'default';
+      const activeScopedKey = isGuestLocalOnly ? GUEST_STORAGE_KEY : resolveScopedStorageKeyForEmailInline(effectiveLocalEmail);
       const isAwaitingAuthenticatedOnboarding = !isGuestLocalOnly && !isStateOnboardingCompletedInline(state) && syncReason !== 'onboarding_completed';
 
-      if (!effectiveSkipCloud && !isAwaitingAuthenticatedOnboarding) {
+      // Strict local-first write: ALWAYS stamp monotonic `last_updated` synchronously on real user mutations
+      // BEFORE writing to localStorage so offline edits always beat older cloud snapshots upon reconnect.
+      if (!isBootstrappingApp && !isPullingCloudTruth && !isAwaitingAuthenticatedOnboarding && syncReason !== 'cloud_pull' && syncReason !== 'preserve_timestamp') {
         stampStateTimestampLocal();
       }
       const jsonStr = serializeStateWithoutUndoBackupLocal(state);
       // Save strictly to the per-user scoped localStorage key (`gym_state_<email>` or `gym_state_guest`)
       try {
         localStorage.setItem(activeScopedKey, jsonStr);
-        if (!isGuestLocalOnly && acctMeta.email) {
-          writeLastSignedInEmailInline(acctMeta.email);
+        if (!isGuestLocalOnly && effectiveLocalEmail) {
+          writeLastSignedInEmailInline(effectiveLocalEmail);
         }
       } catch (err) {}
       // Save to window.name scoped strictly to activeScopedKey so accounts never share window.name state
@@ -6123,7 +6299,7 @@
       } catch (err) {}
       // Never write #state= hashes into window.location; strip any stale #state= hash if present
       stripStaleStateUrlHashInline();
-      // Guest mode (no authenticated session email): persist strictly in `gym_state_guest`; never touch `/api/state`, IndexedDB outbox, or shared `default` row.
+      // Guest mode (no authenticated session email and no cached signed-in user): persist strictly in `gym_state_guest`.
       if (isGuestLocalOnly) {
         clearTimeout(cloudSyncTimeout);
         cloudSyncTimeout = null;
@@ -6131,6 +6307,10 @@
           updateCloudSyncBadgeUI('guest', 'Guest Mode (Local Only — Not Synced)', 'Guest Mode (Local Only — Not Synced)');
         }
         return;
+      }
+      // Mark local write pending immediately so reconnect / 24h tracker always knows about offline edits
+      if (!isBootstrappingApp && !isPullingCloudTruth && !isAwaitingAuthenticatedOnboarding && syncReason !== 'cloud_pull') {
+        markLocalWriteUnsyncedInline();
       }
       // Do NOT push un-onboarded state to Supabase before a newly signed-in user finishes onboarding
       if (isAwaitingAuthenticatedOnboarding) {
@@ -6145,14 +6325,14 @@
       if (!effectiveSkipCloud && !isPullingCloudTruth && !isLoginMergeInProgress && !isDestructiveCloudPushDelayedLocal()) {
         const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
         const resolvedReason = syncReason || 'state_mutation';
-        if (!isOnlineNow) {
+        if (!isOnlineNow || !activeEndpoint) {
           queueStateToSyncOutboxLocal(resolvedReason, null);
-          updateQuietOfflineSyncBannerLocal('offline');
+          updateQuietOfflineSyncBannerLocal(!isOnlineNow ? 'offline' : 'network');
           scheduleSilentSyncRetryLocal();
           if (typeof updateOfflineConnectivityBannerUI === 'function') {
             updateOfflineConnectivityBannerUI();
           }
-        } else if (activeEndpoint) {
+        } else {
           // Single authoritative debounced POST sync on EVERY state mutation (flushed on tab hide / pagehide)
           clearTimeout(cloudSyncTimeout);
           updateCloudSyncBadgeUI('syncing', 'Syncing', 'Changes queued — syncing to cloud...');
@@ -6163,9 +6343,9 @@
             cloudSyncTimeout = null;
             pushStateToCloud(resolvedReason);
           }, debounceDelay);
-        } else {
-          updateQuietOfflineSyncBannerLocal('network');
         }
+      } else if (!isBootstrappingApp && !isPullingCloudTruth) {
+        updateProfileAccountSyncStatusUI();
       }
     }
 
@@ -26130,6 +26310,8 @@
           }
           if (newWeightStr !== undefined && newWeightStr !== null) {
             state.workoutLogs[nextKey].weight = String(newWeightStr);
+            state.workoutLogs[nextKey].manualEdited = true;
+            delete state.workoutLogs[nextKey].autoPrefilled;
             const wInp = listEl.querySelector(`input.workout-input[data-log-key="${nextKey}"][data-field="weight"]`);
             if (wInp && document.activeElement !== wInp) {
               wInp.value = String(newWeightStr);
@@ -26167,6 +26349,9 @@
                   : String(kNext))
               : String(newRepsStr);
             state.workoutLogs[nextKey].reps = cascadedRepVal;
+            state.workoutLogs[nextKey].manualEdited = true;
+            state.workoutLogs[nextKey].manualRepOverride = true;
+            delete state.workoutLogs[nextKey].autoPrefilled;
             const rInp = listEl.querySelector(`input.workout-input[data-log-key="${nextKey}"][data-field="reps"]`);
             if (rInp && document.activeElement !== rInp) {
               rInp.value = cascadedRepVal;
@@ -26207,6 +26392,8 @@
           }
           state.workoutLogs[k].weight = String(mathNow.total);
           state.workoutLogs[k].unit = exUnit;
+          state.workoutLogs[k].manualEdited = true;
+          delete state.workoutLogs[k].autoPrefilled;
           if (week === 1) {
             state.workoutLogs[`${kIdx}_${exId}_${sNum}`] = Object.assign({}, state.workoutLogs[k]);
           }
@@ -27000,6 +27187,8 @@
           }
           state.workoutLogs[key].unit = exUnit;
           state.workoutLogs[key].childVariantId = getActiveChildVariantIdForExerciseInline(exId);
+          state.workoutLogs[key].manualEdited = true;
+          delete state.workoutLogs[key].autoPrefilled;
           state.workoutLogs[key].updatedAt = Date.now();
           state.workoutLogs[key].done = !state.workoutLogs[key].done;
           if (state.workoutLogs[key].done) {
@@ -27538,7 +27727,8 @@
           const pullupDayNum = PULLUP_EX_ID_TO_DAY[exId] || 0;
 
           const inp = listEl.querySelector(`input[data-log-key="${key}"][data-field="${field}"]`);
-          const curEntry = getLogEntry(week, dayIdx, exId, setIdx) || { weight: '', reps: '', done: false, unit: exUnit };
+          const existingEntry = getLogEntry(week, dayIdx, exId, setIdx);
+          const curEntry = existingEntry ? Object.assign({}, existingEntry) : { weight: '', reps: '', done: false, unit: exUnit };
 
           if (field === 'weight') {
             const defW = exUnit === 'kg'
@@ -27591,6 +27781,11 @@
           }
 
           curEntry.unit = exUnit;
+          curEntry.manualEdited = true;
+          if (field === 'reps') {
+            curEntry.manualRepOverride = true;
+          }
+          delete curEntry.autoPrefilled;
           state.workoutLogs[key] = curEntry;
           if (week === 1) {
             const kIdx = exId === 'cable_ab_crunch' ? dayIdx : slotIdx;
@@ -29585,7 +29780,7 @@
             ? window.stepWeightValue({ currentValue: curVal, placeholderValue: 0, delta, unit })
             : String(Math.max(0, Math.min(unit === 'kg' ? 455 : 999, +((parseFloat(curVal) || 0) + delta).toFixed(2))));
           if (inp) inp.value = nextVal;
-          syncPullupStateBothWays(week, dayNum, setIdx, { weight: nextVal, unit });
+          syncPullupStateBothWays(week, dayNum, setIdx, { weight: nextVal, unit, manualEdited: true, autoPrefilled: false });
           saveState();
           renderPullupView();
           renderWorkoutView();
@@ -29628,7 +29823,7 @@
             ? window.stepRepsValue({ currentValue: inp ? inp.value : '', placeholderValue: defaultR, delta })
             : clampRepsInputLocal(String(Math.max(0, ((inp && inp.value !== '') ? parseInt(inp.value, 10) : defaultR) + delta)));
           if (inp) inp.value = nextVal;
-          syncPullupStateBothWays(week, dayNum, setIdx, { reps: nextVal, manualRepOverride: true });
+          syncPullupStateBothWays(week, dayNum, setIdx, { reps: nextVal, manualEdited: true, manualRepOverride: true, autoPrefilled: false });
           // Automatically cascade Set 2 -> Set 3 (and subsequent unlogged sets) on Pull-Ups too!
           const mapInfoForStep = PULLUP_DAY_TO_EX_ID[dayNum];
           const assignedIdxForStep = sessionCalendarDayMap[dayNum] !== undefined ? sessionCalendarDayMap[dayNum] : (dayNum - 1);
@@ -38262,6 +38457,7 @@
         const isAuthed = isUserCurrentlyAuthenticatedLocal();
         const isGuestAccepted = hasAcceptedGuestModeInline();
         const hasCachedLocalSnapshot = Boolean(window.__hasBootCachedSnapshot);
+        const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
         const effectiveAuthLoading = Boolean(window.__isAuthLoading || window.__oauthExchangeInFlight);
         const isOAuthPending = Boolean(!isAuthed && (isOAuthCallbackPendingInline() || window.__oauthExchangeInFlight) && effectiveAuthLoading);
         if (opts.oauthErrorMessage) {
@@ -38273,6 +38469,7 @@
             isAuthenticated: isAuthed,
             isGuestAccepted,
             hasCachedLocalSnapshot,
+            isOffline: isOfflineNow,
             isOAuthCallbackPending: isOAuthPending,
             isAuthLoading: effectiveAuthLoading,
             keepModalOpenForVoluntaryLogin: Boolean(opts.keepModalOpenForVoluntaryLogin),
@@ -38282,8 +38479,8 @@
         const mainEl = document.getElementById('main-content-container');
         const headerEl = document.querySelector('header');
         const tabsBar = document.getElementById('athlete-hub-tabs-bar');
-        // Cache-first local boot: never flash Login while auth is still resolving if a cached snapshot exists
-        if (!isAuthed && effectiveAuthLoading && hasCachedLocalSnapshot && !isOAuthPending) {
+        // Cache-first local boot (and offline Airplane Mode with cached user): never block the dashboard with Login
+        if (!isAuthed && (effectiveAuthLoading || isOfflineNow) && hasCachedLocalSnapshot && !isOAuthPending) {
           if (mainEl) {
             mainEl.classList.remove('hidden');
             mainEl.removeAttribute('aria-hidden');
@@ -39827,6 +40024,9 @@
       }
 
       function syncSmartLoginFormUI(showNewAccountForm) {
+        if (typeof updateProfileAccountSyncStatusUI === 'function') {
+          updateProfileAccountSyncStatusUI();
+        }
         const prof = state.userProfile || {};
         const liveUser = (window.__liveSupabaseSession && window.__liveSupabaseSession.user) || null;
         const hasRealProfile = isUserCurrentlyAuthenticatedLocal();
@@ -42506,6 +42706,34 @@
         } catch (_watchdogErr) {}
       }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL + 200);
       let lastResumeSyncAt = Date.now();
+      const flushOfflineEditsThenReconcileLocal = () => {
+        const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+        if (!isOnlineNow) return;
+        const activeAcct = resolveActiveSyncAccountMetaLocal();
+        if (!activeAcct.endpoint || !activeAcct.email || activeAcct.accountKey === 'guest_local') {
+          return;
+        }
+        if (isDestructiveCloudPushDelayedLocal() || isLoginMergeInProgress) return;
+        const hasPendingLocal = readFirstUnsyncedAtMsInline() !== null || getPendingSyncOutboxCountLocal() > 0;
+        if (hasPendingLocal) {
+          // Push strictly newer offline edits FIRST via authenticated `/api/state` POST so older cloud data never overwrites them
+          pushStateToCloud('local_newer_sync')
+            .then((pushRes) => {
+              if (pushRes && pushRes.saved === true) {
+                return flushSyncOutboxAndNotifyLocal({ silent: true }).catch(() => 0);
+              }
+              return 0;
+            })
+            .catch(() => 0)
+            .finally(() => {
+              if (getActiveCloudEndpoint() && !isDestructiveCloudPushDelayedLocal() && !isLoginMergeInProgress) {
+                pullStateFromCloud({ forceRemoteTruth: false });
+              }
+            });
+        } else {
+          pullStateFromCloud({ forceRemoteTruth: false });
+        }
+      };
       const triggerResumeCloudPull = () => {
         if (document.visibilityState === 'hidden') {
           flushPendingCloudSyncNow();
@@ -42514,19 +42742,7 @@
         const now = Date.now();
         if (now - lastResumeSyncAt < 2500) return;
         lastResumeSyncAt = now;
-        if (getActiveCloudEndpoint() && !isDestructiveCloudPushDelayedLocal()) {
-          if (readFirstUnsyncedAtMsInline() !== null || getPendingSyncOutboxCountLocal() > 0) {
-            flushSyncOutboxAndNotifyLocal({ silent: true })
-              .catch(() => 0)
-              .finally(() => {
-                if (getActiveCloudEndpoint() && !isDestructiveCloudPushDelayedLocal() && !isLoginMergeInProgress) {
-                  pullStateFromCloud({ forceRemoteTruth: false });
-                }
-              });
-          } else {
-            pullStateFromCloud({ forceRemoteTruth: false });
-          }
-        }
+        flushOfflineEditsThenReconcileLocal();
       };
       document.addEventListener('visibilitychange', triggerResumeCloudPull);
       window.addEventListener('focus', triggerResumeCloudPull);
@@ -42541,14 +42757,8 @@
           }
           return;
         }
-        // Step 3: Push all queued changes in sync_outbox to Supabase in the background FIRST, then inspect cloud non-destructively
-        flushSyncOutboxAndNotifyLocal({ silent: true })
-          .catch(() => 0)
-          .finally(() => {
-            if (getActiveCloudEndpoint() && !isDestructiveCloudPushDelayedLocal() && !isLoginMergeInProgress) {
-              pullStateFromCloud({ forceRemoteTruth: false });
-            }
-          });
+        // Step 3: Push all queued offline changes FIRST (truth check preserves newer local edits), then reconcile cloud non-destructively
+        flushOfflineEditsThenReconcileLocal();
       });
       window.addEventListener('offline', () => {
         const offlineAcct = resolveActiveSyncAccountMetaLocal();
@@ -44061,7 +44271,26 @@
                   <div class="text-[0.6875rem] text-slate-300 truncate" id="active-account-email-disp"></div>
                 </div>
               </div>
-              <span class="shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-green-100 text-gray-900 border border-green-300">Synced</span>
+              <span id="profile-account-sync-pill" class="shrink-0 text-[0.625rem] font-extrabold px-2 py-0.5 rounded-full bg-green-100 text-gray-900 border border-green-300">Synced</span>
+            </div>
+
+            <!-- Detailed Cloud Sync Status & Manual Retry (Moved inside Profile/Account Menu — Stacked Vertically for 360px Mobile) -->
+            <div id="profile-sync-status-card" data-testid="profile-sync-status-card" class="bg-slate-950 border border-slate-700 rounded-xl p-3 flex flex-col gap-2">
+              <div class="flex flex-col gap-1 min-w-0">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span id="profile-sync-status-dot" aria-hidden="true" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                  <span id="profile-sync-status-text" data-testid="profile-sync-status-text" class="text-xs font-extrabold text-white whitespace-normal break-normal">Synced</span>
+                </div>
+                <p id="profile-last-synced-text" data-testid="profile-last-synced-text" class="text-[0.6875rem] font-semibold text-slate-300 whitespace-normal break-normal">Last synced: Not synced yet</p>
+              </div>
+              <button
+                type="button"
+                id="profile-retry-sync-btn"
+                data-testid="profile-retry-sync-btn"
+                class="min-h-[44px] min-w-[44px] w-full px-3 py-2 rounded-xl border border-sky-400/60 bg-slate-900 hover:bg-slate-800 text-sky-100 text-xs font-extrabold transition"
+              >
+                Retry Sync
+              </button>
             </div>
 
             <!-- Editable Display Name Field + Save Button (Persists to Supabase /api/state) -->
@@ -44669,30 +44898,19 @@
 
   <script>
     function updateOfflineConnectivityBannerUI() {
+      // Quiet Offline-First Policy: NEVER show a permanent offline banner on the workout screen during
+      // normal online use or < 24h offline use. All 24h+ reminders route through `#cloud-sync-status-indicator`
+      // and detailed sync status lives inside the Profile / Account menu.
       const banner = document.getElementById('offline-connectivity-banner');
-      const textEl = document.getElementById('offline-connectivity-banner-text');
-      if (!banner || !textEl) return;
-      const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-      const lsQueued = typeof window.readOfflineSyncQueue === 'function' ? window.readOfflineSyncQueue() : [];
-      const applyBannerState = (pendingCount) => {
-        if (!isOnline) {
-          banner.classList.remove('hidden');
-          textEl.textContent = pendingCount > 0
-            ? `Offline mode: ${pendingCount} workout update(s) saved safely on this device. Will sync when online.`
-            : 'Offline mode: Logging works 100% locally on this device. Will sync when online.';
-        } else if (pendingCount > 0) {
-          banner.classList.remove('hidden');
-          textEl.textContent = `Back online: Syncing ${pendingCount} queued offline workout update(s)...`;
-        } else {
-          banner.classList.add('hidden');
-        }
-      };
-      applyBannerState(lsQueued.length);
-      if (typeof window.getPendingIndexedDbSyncItems === 'function') {
-        window.getPendingIndexedDbSyncItems().then((idbItems) => {
-          const totalPending = Math.max(lsQueued.length, Array.isArray(idbItems) ? idbItems.length : 0);
-          applyBannerState(totalPending);
-        }).catch(() => {});
+      if (banner) {
+        banner.classList.add('hidden');
+      }
+      if (typeof updateProfileAccountSyncStatusUI === 'function') {
+        updateProfileAccountSyncStatusUI();
+      }
+      const firstMs = typeof readFirstUnsyncedAtMsInline === 'function' ? readFirstUnsyncedAtMsInline() : null;
+      if (firstMs !== null && (Date.now() - firstMs) >= STALE_UNSYNCED_WARNING_MS_LOCAL && typeof updateCloudSyncBadgeUI === 'function') {
+        updateCloudSyncBadgeUI('stale_unsynced', STALE_UNSYNCED_HEADER_BANNER_TEXT_INLINE, STALE_UNSYNCED_HEADER_BANNER_TEXT_INLINE);
       }
     }
 
@@ -45263,6 +45481,49 @@
           } finally {
             forceSyncNowBtn.disabled = false;
             forceSyncNowBtn.innerHTML = originalHtml;
+          }
+        });
+      }
+
+      // Profile / Account Menu Retry Sync Button (On-demand manual cloud sync & status refresh)
+      const profileRetrySyncBtn = document.getElementById('profile-retry-sync-btn');
+      if (profileRetrySyncBtn) {
+        profileRetrySyncBtn.addEventListener('click', async () => {
+          const syncAcct = resolveActiveSyncAccountMetaLocal();
+          if (!syncAcct.endpoint || !syncAcct.email || syncAcct.accountKey === 'guest_local') {
+            updateProfileAccountSyncStatusUI('guest', null);
+            if (typeof showToast === 'function') showToast('Saved locally on this device. Sign in to sync to the cloud.');
+            return;
+          }
+          const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+          if (!isOnlineNow) {
+            updateProfileAccountSyncStatusUI('saved_on_device', null);
+            if (typeof showToast === 'function') showToast('Still offline — your changes are safely saved on this device.');
+            return;
+          }
+          const origLabel = profileRetrySyncBtn.textContent || 'Retry Sync';
+          profileRetrySyncBtn.disabled = true;
+          profileRetrySyncBtn.textContent = 'Syncing...';
+          updateProfileAccountSyncStatusUI('syncing', null);
+          try {
+            const pushRes = await pushStateToCloud('local_newer_sync');
+            if (pushRes && pushRes.saved === true) {
+              await flushSyncOutboxAndNotifyLocal({ silent: true }).catch(() => 0);
+              updateProfileAccountSyncStatusUI('synced', 200);
+              if (typeof showToast === 'function') showToast('All workout changes synced to cloud.');
+            } else if (pushRes && (pushRes.httpStatus === 401 || pushRes.httpStatus === 403)) {
+              updateProfileAccountSyncStatusUI('auth_expired', pushRes.httpStatus);
+              if (typeof showToast === 'function') showToast('Session expired — please sign in again.');
+            } else {
+              updateProfileAccountSyncStatusUI('saved_on_device', pushRes ? pushRes.httpStatus : null);
+              if (typeof showToast === 'function') showToast('Could not reach cloud — saved safely on this device.');
+            }
+          } catch (_err) {
+            updateProfileAccountSyncStatusUI('saved_on_device', null);
+            if (typeof showToast === 'function') showToast('Could not reach cloud — saved safely on this device.');
+          } finally {
+            profileRetrySyncBtn.disabled = false;
+            profileRetrySyncBtn.textContent = origLabel;
           }
         });
       }

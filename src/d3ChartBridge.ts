@@ -52,7 +52,10 @@ import {
 import {
   FIRST_UNSYNCED_AT_STORAGE_KEY,
   GUEST_GYM_STATE_STORAGE_KEY,
+  AUTH_EXPIRED_HEADER_BANNER_TEXT,
   LAST_SIGNED_IN_EMAIL_STORAGE_KEY,
+  LAST_SYNCED_AT_STORAGE_KEY,
+  STALE_UNSYNCED_HEADER_BANNER_TEXT,
   STALE_UNSYNCED_WARNING_MS,
   USER_GYM_STATE_STORAGE_KEY_PREFIX,
   applyOnboardingSubmissionToState,
@@ -66,6 +69,7 @@ import {
   extractEmailFromStoredSupabaseToken,
   fetchLatestCloudStateAsSingleSourceOfTruth,
   formatActionableSyncError,
+  formatLastSyncedDisplay,
   getStateLastUpdatedIso,
   hydrateCachedBootStateFromStorage,
   inferOnboardingCompletedFromCloudState,
@@ -74,6 +78,7 @@ import {
   parseTimestampMs,
   readFirstUnsyncedAtMs,
   readLastSignedInEmailFromStorage,
+  readLastSyncedAtIso,
   readScopedGymStateFromStorage,
   resetInMemoryStateForAccountTransition,
   resolveScopedGymStateStorageKey,
@@ -81,6 +86,7 @@ import {
   shouldTriggerNewUserOnboarding,
   stampGymStateLastUpdated,
   writeLastSignedInEmailToStorage,
+  writeLastSyncedAtIso,
   writeScopedGymStateToStorage
 } from './utils/workoutSyncEngine';
 import {
@@ -1754,10 +1760,16 @@ declare global {
     USER_GYM_STATE_STORAGE_KEY_PREFIX?: string;
     LAST_SIGNED_IN_EMAIL_STORAGE_KEY?: string;
     FIRST_UNSYNCED_AT_STORAGE_KEY?: string;
+    LAST_SYNCED_AT_STORAGE_KEY?: string;
     STALE_UNSYNCED_WARNING_MS?: number;
+    STALE_UNSYNCED_HEADER_BANNER_TEXT?: string;
+    AUTH_EXPIRED_HEADER_BANNER_TEXT?: string;
     readFirstUnsyncedAtMs?: typeof readFirstUnsyncedAtMs;
     markLocalWriteUnsynced?: typeof markLocalWriteUnsynced;
     clearUnsyncedTimestamp?: typeof clearUnsyncedTimestamp;
+    readLastSyncedAtIso?: typeof readLastSyncedAtIso;
+    writeLastSyncedAtIso?: typeof writeLastSyncedAtIso;
+    formatLastSyncedDisplay?: typeof formatLastSyncedDisplay;
     formatActionableSyncError?: typeof formatActionableSyncError;
     classifyOfflineFirstSyncBannerState?: typeof classifyOfflineFirstSyncBannerState;
     extractEmailFromStoredSupabaseToken?: typeof extractEmailFromStoredSupabaseToken;
@@ -2378,10 +2390,16 @@ if (typeof window !== 'undefined') {
   window.USER_GYM_STATE_STORAGE_KEY_PREFIX = USER_GYM_STATE_STORAGE_KEY_PREFIX;
   window.LAST_SIGNED_IN_EMAIL_STORAGE_KEY = LAST_SIGNED_IN_EMAIL_STORAGE_KEY;
   window.FIRST_UNSYNCED_AT_STORAGE_KEY = FIRST_UNSYNCED_AT_STORAGE_KEY;
+  window.LAST_SYNCED_AT_STORAGE_KEY = LAST_SYNCED_AT_STORAGE_KEY;
   window.STALE_UNSYNCED_WARNING_MS = STALE_UNSYNCED_WARNING_MS;
+  window.STALE_UNSYNCED_HEADER_BANNER_TEXT = STALE_UNSYNCED_HEADER_BANNER_TEXT;
+  window.AUTH_EXPIRED_HEADER_BANNER_TEXT = AUTH_EXPIRED_HEADER_BANNER_TEXT;
   window.readFirstUnsyncedAtMs = readFirstUnsyncedAtMs;
   window.markLocalWriteUnsynced = markLocalWriteUnsynced;
   window.clearUnsyncedTimestamp = clearUnsyncedTimestamp;
+  window.readLastSyncedAtIso = readLastSyncedAtIso;
+  window.writeLastSyncedAtIso = writeLastSyncedAtIso;
+  window.formatLastSyncedDisplay = formatLastSyncedDisplay;
   window.formatActionableSyncError = formatActionableSyncError;
   window.classifyOfflineFirstSyncBannerState = classifyOfflineFirstSyncBannerState;
   window.extractEmailFromStoredSupabaseToken = extractEmailFromStoredSupabaseToken;

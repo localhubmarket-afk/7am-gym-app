@@ -20,17 +20,26 @@ import {
   buildResumeWorkoutBannerCopy
 } from './workoutResumeSession';
 import {
+  AUTH_EXPIRED_HEADER_BANNER_TEXT,
   FIRST_UNSYNCED_AT_STORAGE_KEY,
   LAST_SIGNED_IN_EMAIL_STORAGE_KEY,
+  STALE_UNSYNCED_HEADER_BANNER_TEXT,
   STALE_UNSYNCED_WARNING_MS,
   classifyOfflineFirstSyncBannerState,
   clearUnsyncedTimestamp,
   createAutoSupabaseSyncEngine,
+  fetchLatestCloudStateAsSingleSourceOfTruth,
+  formatLastSyncedDisplay,
   hydrateCachedBootStateFromStorage,
   isIntentionalSyncAbortError,
   markLocalWriteUnsynced,
-  readFirstUnsyncedAtMs
+  readFirstUnsyncedAtMs,
+  readLastSyncedAtIso,
+  readScopedGymStateFromStorage,
+  stampGymStateLastUpdated,
+  writeScopedGymStateToStorage
 } from './workoutSyncEngine';
+import { stepRepsValue, stepWeightValue } from './flexibleWorkoutUx';
 import { getCandidateMachinesForExercise } from './dualMediaAndMachineMatching';
 import { evaluateLoginGateState, syncFullScreenLoginGateDom } from './loginGateAndAuthFlow';
 import { resolveBoundPullupSetReps } from './visualHierarchyAndPullupBinding';
@@ -964,5 +973,267 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     });
     assert.equal(chestPlateLabel.label, 'TOTAL WEIGHT (LBS)');
     assert.equal(chestPlateLabel.helperText, '45 lbs/side × 2');
+  });
+
+  it('Offline-First Suite (a): Offline mode (navigator.onLine === false + failing fetch) allows immediate weight, rep, and set edits and persists locally', async () => {
+    const storeMap = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => (storeMap.has(k) ? storeMap.get(k)! : null),
+      setItem: (k: string, v: string) => { storeMap.set(k, String(v)); },
+      removeItem: (k: string) => { storeMap.delete(k); }
+    };
+
+    const email = 'bergeret.francois@gmail.com';
+    const localState: Record<string, any> = {
+      currentWeek: 6,
+      selectedWeek: 6,
+      onboardingCompleted: true,
+      userProfile: { email, displayName: 'Francois', isGuest: false },
+      workoutLogs: {
+        w6_2_thu_flat_db_1: { weight: '25', reps: '10', unit: 'lbs', done: false, autoPrefilled: true }
+      },
+      last_updated: '2026-12-24T07:00:00.000Z'
+    };
+
+    // Simulate Airplane Mode: offline + every fetch rejects
+    const originalNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false }
+    });
+
+    try {
+      // Offline boot with cached snapshot MUST NOT block the workout dashboard with Login modal
+      const offlineGate = evaluateLoginGateState({
+        isAuthenticated: false,
+        isAuthLoading: false,
+        isGuestAccepted: false,
+        hasCachedLocalSnapshot: true,
+        isOffline: true
+      });
+      assert.equal(offlineGate.shouldBlockDashboard, false);
+
+      // Step weight +5 lbs (25 -> 30), step reps -2 (10 -> 8), and log set immediately
+      const nextWeight = stepWeightValue({ currentValue: '25', placeholderValue: 25, delta: 5, unit: 'lbs' });
+      const nextReps = stepRepsValue({ currentValue: '10', placeholderValue: 10, delta: -2 });
+      assert.equal(nextWeight, '30');
+      assert.equal(nextReps, '8');
+
+      localState.workoutLogs.w6_2_thu_flat_db_1 = {
+        weight: nextWeight,
+        reps: nextReps,
+        unit: 'lbs',
+        done: true,
+        manualEdited: true,
+        manualRepOverride: true
+      };
+      const editIso = '2026-12-24T07:15:00.000Z';
+      stampGymStateLastUpdated(localState, editIso);
+      const key = writeScopedGymStateToStorage(storage, localState, email);
+      assert.equal(key, `gym_state_${email}`);
+      markLocalWriteUnsynced(storage, Date.parse(editIso));
+
+      // Background sync fails offline — MUST NOT throw and MUST NOT revert local edits
+      const engine = createAutoSupabaseSyncEngine({
+        getState: () => localState,
+        getEndpoint: () => `/api/state?email=${encodeURIComponent(email)}`,
+        storage,
+        nowFn: () => Date.parse(editIso),
+        fetchImpl: (async () => {
+          throw new TypeError('Failed to fetch');
+        }) as any
+      });
+      const syncRes = await engine.autoSyncWorkoutToSupabase('set_logged');
+      assert.equal(syncRes.synced, false);
+
+      // Persisted localStorage snapshot still holds the exact offline edits
+      const persisted = readScopedGymStateFromStorage(storage, email);
+      assert.ok(persisted);
+      assert.equal(persisted.workoutLogs.w6_2_thu_flat_db_1.weight, '30');
+      assert.equal(persisted.workoutLogs.w6_2_thu_flat_db_1.reps, '8');
+      assert.equal(persisted.workoutLogs.w6_2_thu_flat_db_1.done, true);
+      assert.equal(persisted.last_updated, editIso);
+
+      // Verify index.html steppers clear autoPrefilled & mark manualEdited so edits never snap back
+      assert.match(indexHtml, /curEntry\.manualEdited = true;/);
+      assert.match(indexHtml, /delete curEntry\.autoPrefilled;/);
+    } finally {
+      if (originalNavigatorDesc) {
+        Object.defineProperty(globalThis, 'navigator', originalNavigatorDesc);
+      } else {
+        delete (globalThis as any).navigator;
+      }
+    }
+  });
+
+  it('Offline-First Suite (b): Offline < 24h shows ZERO header sync/error banner, never displays "Data not connecting", and places detailed status inside Profile menu', () => {
+    const t0 = Date.UTC(2026, 11, 24, 7, 0, 0);
+
+    const syncedState = classifyOfflineFirstSyncBannerState({
+      isOnline: true,
+      failureKind: 'none',
+      firstUnsyncedAtMs: null,
+      nowMs: t0
+    });
+    assert.equal(syncedState.showHeaderBanner, false);
+    assert.equal(syncedState.headerBannerKind, 'none');
+    assert.equal(syncedState.profileStatusLabel, 'Synced');
+
+    const syncingState = classifyOfflineFirstSyncBannerState({
+      isOnline: true,
+      isSyncing: true,
+      firstUnsyncedAtMs: t0,
+      nowMs: t0 + 1000
+    });
+    assert.equal(syncingState.showHeaderBanner, false);
+
+    const offlineUnder24h = classifyOfflineFirstSyncBannerState({
+      isOnline: false,
+      failureKind: 'offline',
+      firstUnsyncedAtMs: t0,
+      nowMs: t0 + 6 * 60 * 60 * 1000 // 6h offline (< 24h)
+    });
+    assert.equal(offlineUnder24h.showHeaderBanner, false);
+    assert.equal(offlineUnder24h.headerBannerKind, 'none');
+    assert.equal(offlineUnder24h.headerBannerText, '');
+    assert.equal(offlineUnder24h.profileStatusLabel, 'Pending local changes');
+    assert.equal(/Data not connecting/i.test(offlineUnder24h.label), false);
+    assert.equal(/Data not connecting/i.test(offlineUnder24h.detail), false);
+
+    // index.html never contains "Data not connecting", hides header sync bar by default, and hosts Profile sync card
+    assert.equal(/Data not connecting/i.test(indexHtml), false);
+    assert.match(indexHtml, /id="cloud-sync-status-indicator"[\s\S]{0,260}?class="hidden /);
+    assert.match(indexHtml, /id="profile-sync-status-card"/);
+    assert.match(indexHtml, /id="profile-sync-status-text"/);
+    assert.match(indexHtml, /id="profile-last-synced-text"/);
+    assert.match(indexHtml, /id="profile-retry-sync-btn"/);
+  });
+
+  it('Offline-First Suite (c): Unsynced >= 24h shows calm amber reminder, 401/403 shows sign-in prompt, and reconnect sync clears banner', async () => {
+    const storeMap = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => (storeMap.has(k) ? storeMap.get(k)! : null),
+      setItem: (k: string, v: string) => { storeMap.set(k, String(v)); },
+      removeItem: (k: string) => { storeMap.delete(k); }
+    };
+    const t0 = Date.UTC(2026, 11, 22, 7, 0, 0);
+    const firstMs = markLocalWriteUnsynced(storage, t0);
+    const after24h = t0 + STALE_UNSYNCED_WARNING_MS + 60_000;
+
+    // 1. >= 24h unsynced -> calm amber top banner with exact plain-English reminder
+    const stale24h = classifyOfflineFirstSyncBannerState({
+      isOnline: false,
+      failureKind: 'offline',
+      firstUnsyncedAtMs: firstMs,
+      nowMs: after24h
+    });
+    assert.equal(stale24h.showHeaderBanner, true);
+    assert.equal(stale24h.headerBannerKind, 'stale_24h');
+    assert.equal(stale24h.severity, 'amber');
+    assert.equal(stale24h.headerBannerText, STALE_UNSYNCED_HEADER_BANNER_TEXT);
+    assert.equal(stale24h.headerBannerText, "Changes from over 24h ago haven't synced yet — connect to back up");
+
+    // 2. Explicit 401/403 expired auth -> header banner prompts sign in again
+    const authExpired = classifyOfflineFirstSyncBannerState({
+      isOnline: true,
+      failureKind: 'server_rejection',
+      httpStatus: 401,
+      errorMessage: 'Unauthorized',
+      firstUnsyncedAtMs: firstMs,
+      nowMs: t0 + 1000
+    });
+    assert.equal(authExpired.showHeaderBanner, true);
+    assert.equal(authExpired.headerBannerKind, 'auth_expired');
+    assert.equal(authExpired.headerBannerText, AUTH_EXPIRED_HEADER_BANNER_TEXT);
+
+    // 3. Reconnect sync succeeds -> clears firstUnsyncedAt, records lastSyncedAt, hides banner
+    const syncIso = new Date(after24h + 5000).toISOString();
+    const engine = createAutoSupabaseSyncEngine({
+      getState: () => ({ workoutLogs: { w6_0_mon_bench_1: { weight: '135', reps: '10', done: true } } }),
+      getEndpoint: () => '/api/state?email=bergeret.francois@gmail.com',
+      storage,
+      nowFn: () => after24h + 5000,
+      fetchImpl: (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ configured: true, saved: true, updatedAt: syncIso })
+      })) as any
+    });
+    const res = await engine.autoSyncWorkoutToSupabase('local_newer_sync');
+    assert.equal(res.synced, true);
+    assert.equal(readFirstUnsyncedAtMs(storage), null);
+    assert.equal(readLastSyncedAtIso(storage), syncIso);
+    assert.equal(formatLastSyncedDisplay(syncIso, after24h + 5000), 'Just now');
+
+    const clearedBanner = classifyOfflineFirstSyncBannerState({
+      isOnline: true,
+      failureKind: 'none',
+      firstUnsyncedAtMs: readFirstUnsyncedAtMs(storage),
+      nowMs: after24h + 5000
+    });
+    assert.equal(clearedBanner.showHeaderBanner, false);
+    assert.equal(clearedBanner.headerBannerKind, 'none');
+    assert.equal(clearedBanner.profileStatusLabel, 'Synced');
+  });
+
+  it('Offline-First Suite (d): Reconnecting flushes newer offline edits to cloud without overwriting them with older cloud state', async () => {
+    const olderCloudIso = '2026-12-24T07:00:00.000Z';
+    const newerOfflineIso = '2026-12-24T07:20:00.000Z';
+
+    const localOfflineState = {
+      currentWeek: 6,
+      selectedWeek: 6,
+      selectedDayIndex: 2,
+      last_updated: newerOfflineIso,
+      updatedAt: newerOfflineIso,
+      workoutLogs: {
+        w6_2_thu_flat_db_1: { weight: '30', reps: '8', unit: 'lbs', done: true },
+        w6_2_thu_flat_db_2: { weight: '30', reps: '8', unit: 'lbs', done: true },
+        w6_2_thu_flat_db_3: { weight: '30', reps: '7', unit: 'lbs', done: true }
+      }
+    };
+
+    const olderCloudState = {
+      currentWeek: 6,
+      selectedWeek: 6,
+      selectedDayIndex: 2,
+      last_updated: olderCloudIso,
+      updatedAt: olderCloudIso,
+      workoutLogs: {
+        w6_2_thu_flat_db_1: { weight: '25', reps: '10', unit: 'lbs', done: true }
+      }
+    };
+
+    let postedPayload: Record<string, any> | null = null;
+    const mockFetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        postedPayload = JSON.parse(String(init.body || '{}'));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: true, saved: true, updatedAt: newerOfflineIso })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ configured: true, data: olderCloudState, updatedAt: olderCloudIso })
+      };
+    }) as any;
+
+    const reconciled = await fetchLatestCloudStateAsSingleSourceOfTruth({
+      endpoint: '/api/state?account_key=user_bergeret.francois@gmail.com&email=bergeret.francois@gmail.com',
+      localState: localOfflineState,
+      fetchImpl: mockFetch,
+      pushLocalIfNewer: true
+    });
+
+    assert.equal(reconciled.winner, 'local');
+    assert.equal(reconciled.appliedRemote, false);
+    assert.equal(reconciled.shouldPushLocalToCloud, true);
+    assert.equal(reconciled.state?.workoutLogs.w6_2_thu_flat_db_3.weight, '30');
+    assert.ok(postedPayload, 'Newer offline edits must be pushed to Supabase on reconnect');
+    assert.equal(postedPayload?.workoutLogs?.w6_2_thu_flat_db_3?.weight, '30');
+    assert.equal(postedPayload?.workoutLogs?.w6_2_thu_flat_db_3?.reps, '7');
   });
 });

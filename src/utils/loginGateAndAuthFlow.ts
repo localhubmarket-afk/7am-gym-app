@@ -552,21 +552,24 @@ export function evaluateLoginGateState(options: {
   isAuthLoading?: boolean;
   isGuestAccepted?: boolean;
   hasCachedLocalSnapshot?: boolean;
+  isOffline?: boolean;
   storage?: Pick<Storage, 'getItem'> | null;
   locationLike?: { hash?: string | null; search?: string | null } | null;
 }): LoginGateEvaluation {
   const isAuthenticated = Boolean(options.isAuthenticated);
   const isAuthLoading = Boolean(options.isAuthLoading);
   const hasCachedLocalSnapshot = Boolean(options.hasCachedLocalSnapshot);
+  const isOffline = Boolean(options.isOffline);
   const guestAccepted =
     typeof options.isGuestAccepted === 'boolean'
       ? options.isGuestAccepted
       : hasAcceptedGuestMode(options.storage);
   const oauthPending = isOAuthRedirectCallbackUrl(options.locationLike);
 
-  // Cache-first local boot: when a returning signed-in user has a cached local snapshot,
-  // render it immediately while auth reconciles in the background — never flash Login or Week 1.
-  if (!isAuthenticated && isAuthLoading && hasCachedLocalSnapshot && !oauthPending) {
+  // Cache-first local boot (and offline Airplane Mode with cached user state):
+  // when a returning signed-in user has a cached local snapshot, render it immediately
+  // without blocking the workout screen with a Login modal.
+  if (!isAuthenticated && hasCachedLocalSnapshot && !oauthPending && (isAuthLoading || isOffline)) {
     return {
       shouldBlockDashboard: false,
       isSigningInHandshake: false,
@@ -575,7 +578,7 @@ export function evaluateLoginGateState(options: {
       showCloseButton: false,
       heading: SIGNING_YOU_IN_HEADING,
       subtitle: SIGNING_YOU_IN_SUBTITLE,
-      headerButtonLabel: 'Checking...',
+      headerButtonLabel: isOffline ? 'Account' : 'Checking...',
       guestBannerText: GUEST_MODE_BANNER_LABEL,
       guestBannerActionLabel: GUEST_MODE_LOGIN_TO_SYNC_LABEL
     };
@@ -613,6 +616,7 @@ export function syncFullScreenLoginGateDom(options: {
   isAuthenticated: boolean;
   isGuestAccepted: boolean;
   hasCachedLocalSnapshot?: boolean;
+  isOffline?: boolean;
   isOAuthCallbackPending?: boolean;
   isAuthLoading?: boolean;
   keepModalOpenForVoluntaryLogin?: boolean;
@@ -633,6 +637,7 @@ export function syncFullScreenLoginGateDom(options: {
     isAuthenticated: options.isAuthenticated,
     isGuestAccepted: options.isGuestAccepted,
     hasCachedLocalSnapshot: options.hasCachedLocalSnapshot,
+    isOffline: options.isOffline,
     isAuthLoading: options.isAuthLoading,
     locationLike: options.isOAuthCallbackPending
       ? { hash: '#access_token=pending', search: '' }
@@ -743,9 +748,9 @@ export function syncFullScreenLoginGateDom(options: {
   }
 
   if (!options.isAuthenticated) {
-    // Cache-first local boot while Supabase auth is still resolving: keep dashboard unlocked
+    // Cache-first local boot (or offline Airplane Mode with cached snapshot): keep dashboard unlocked
     // without overwriting the header or sync indicator with Guest Mode copy.
-    if (options.isAuthLoading && options.hasCachedLocalSnapshot) {
+    if ((options.isAuthLoading || options.isOffline) && options.hasCachedLocalSnapshot) {
       if (guestSyncCtaBtn) guestSyncCtaBtn.classList.add('hidden');
       return {
         gateBlocking: false,

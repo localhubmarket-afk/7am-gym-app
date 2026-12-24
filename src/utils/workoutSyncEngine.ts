@@ -15,7 +15,12 @@ export const GUEST_GYM_STATE_STORAGE_KEY = 'gym_state_guest';
 export const USER_GYM_STATE_STORAGE_KEY_PREFIX = 'gym_state_';
 export const LAST_SIGNED_IN_EMAIL_STORAGE_KEY = 'gym_last_signed_in_email';
 export const FIRST_UNSYNCED_AT_STORAGE_KEY = 'gym_first_unsynced_at';
+export const LAST_SYNCED_AT_STORAGE_KEY = 'gym_last_synced_at';
 export const STALE_UNSYNCED_WARNING_MS = 24 * 60 * 60 * 1000;
+export const STALE_UNSYNCED_HEADER_BANNER_TEXT =
+  "Changes from over 24h ago haven't synced yet — connect to back up";
+export const AUTH_EXPIRED_HEADER_BANNER_TEXT =
+  'Session expired — sign in again to sync to the cloud.';
 export const LEGACY_GLOBAL_GYM_STATE_STORAGE_KEYS = [
   'bws_vegan_7am_app_v1',
   'bws_5day_gym_state_v1'
@@ -39,6 +44,8 @@ export type OfflineFirstSyncPhase =
 
 export type SyncFailureKind = 'none' | 'offline' | 'network' | 'timeout' | 'server_rejection';
 
+export type HeaderSyncBannerKind = 'none' | 'stale_24h' | 'auth_expired';
+
 export interface OfflineFirstSyncBannerState {
   severity: OfflineFirstSyncSeverity;
   phase: OfflineFirstSyncPhase;
@@ -46,6 +53,64 @@ export interface OfflineFirstSyncBannerState {
   detail: string;
   isStaleOver24h: boolean;
   firstUnsyncedAtMs: number | null;
+  showHeaderBanner: boolean;
+  headerBannerKind: HeaderSyncBannerKind;
+  headerBannerText: string;
+  profileStatusLabel: string;
+}
+
+export function readLastSyncedAtIso(
+  storage?: Pick<Storage, 'getItem'> | null
+): string | null {
+  if (!storage || typeof storage.getItem !== 'function') return null;
+  try {
+    const raw = storage.getItem(LAST_SYNCED_AT_STORAGE_KEY);
+    if (!raw || !raw.trim()) return null;
+    const ms = Date.parse(raw.trim());
+    return Number.isFinite(ms) && ms > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastSyncedAtIso(
+  storage?: Pick<Storage, 'setItem'> | null,
+  iso: string = new Date().toISOString()
+): string {
+  const safeIso = typeof iso === 'string' && iso.trim() ? iso.trim() : new Date().toISOString();
+  if (storage && typeof storage.setItem === 'function') {
+    try {
+      storage.setItem(LAST_SYNCED_AT_STORAGE_KEY, safeIso);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return safeIso;
+}
+
+export function formatLastSyncedDisplay(
+  lastSyncedIso?: string | null,
+  nowMs: number = Date.now()
+): string {
+  if (!lastSyncedIso || !String(lastSyncedIso).trim()) return 'Not synced yet';
+  const ts = Date.parse(String(lastSyncedIso).trim());
+  if (!Number.isFinite(ts) || ts <= 0) return 'Not synced yet';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  try {
+    return new Date(ts).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit'
+    });
+  } catch {
+    return String(lastSyncedIso).slice(0, 16).replace('T', ' ');
+  }
 }
 
 export function readFirstUnsyncedAtMs(
@@ -143,7 +208,11 @@ export function classifyOfflineFirstSyncBannerState(input: {
       label: 'Guest Mode (Local Only — Not Synced)',
       detail: 'Guest Mode (Local Only — Not Synced)',
       isStaleOver24h: false,
-      firstUnsyncedAtMs: null
+      firstUnsyncedAtMs: null,
+      showHeaderBanner: false,
+      headerBannerKind: 'none',
+      headerBannerText: '',
+      profileStatusLabel: 'Guest Mode (Local Only)'
     };
   }
 
@@ -154,7 +223,11 @@ export function classifyOfflineFirstSyncBannerState(input: {
       label: 'Syncing',
       detail: 'Saving changes to cloud...',
       isStaleOver24h: false,
-      firstUnsyncedAtMs
+      firstUnsyncedAtMs,
+      showHeaderBanner: false,
+      headerBannerKind: 'none',
+      headerBannerText: '',
+      profileStatusLabel: 'Syncing...'
     };
   }
 
@@ -163,13 +236,32 @@ export function classifyOfflineFirstSyncBannerState(input: {
 
   if (failureKind === 'server_rejection') {
     const actionable = formatActionableSyncError(input.httpStatus, input.errorMessage);
+    const isAuthExpired = input.httpStatus === 401 || input.httpStatus === 403;
+    const isStaleOver24h = Boolean(
+      firstUnsyncedAtMs && nowMs - firstUnsyncedAtMs >= STALE_UNSYNCED_WARNING_MS
+    );
+    const showHeaderBanner = isAuthExpired || isStaleOver24h;
+    const headerBannerKind: HeaderSyncBannerKind = isAuthExpired
+      ? 'auth_expired'
+      : isStaleOver24h
+        ? 'stale_24h'
+        : 'none';
+    const headerBannerText = isAuthExpired
+      ? AUTH_EXPIRED_HEADER_BANNER_TEXT
+      : isStaleOver24h
+        ? STALE_UNSYNCED_HEADER_BANNER_TEXT
+        : '';
     return {
       severity: 'red',
       phase: 'error',
       label: actionable,
       detail: actionable,
-      isStaleOver24h: Boolean(firstUnsyncedAtMs && nowMs - firstUnsyncedAtMs >= STALE_UNSYNCED_WARNING_MS),
-      firstUnsyncedAtMs
+      isStaleOver24h,
+      firstUnsyncedAtMs,
+      showHeaderBanner,
+      headerBannerKind,
+      headerBannerText,
+      profileStatusLabel: isAuthExpired ? 'Session expired — sign in again' : 'Pending local changes'
     };
   }
 
@@ -188,9 +280,13 @@ export function classifyOfflineFirstSyncBannerState(input: {
         severity: 'amber',
         phase: 'stale_unsynced',
         label: 'Unsynced changes from 24h+ ago — connect to sync',
-        detail: 'Unsynced changes from 24h+ ago — connect to sync',
+        detail: STALE_UNSYNCED_HEADER_BANNER_TEXT,
         isStaleOver24h: true,
-        firstUnsyncedAtMs
+        firstUnsyncedAtMs,
+        showHeaderBanner: true,
+        headerBannerKind: 'stale_24h',
+        headerBannerText: STALE_UNSYNCED_HEADER_BANNER_TEXT,
+        profileStatusLabel: 'Pending local changes'
       };
     }
     return {
@@ -199,7 +295,11 @@ export function classifyOfflineFirstSyncBannerState(input: {
       label: 'Saved on device',
       detail: 'Saved on device — will sync automatically when connected.',
       isStaleOver24h: false,
-      firstUnsyncedAtMs
+      firstUnsyncedAtMs,
+      showHeaderBanner: false,
+      headerBannerKind: 'none',
+      headerBannerText: '',
+      profileStatusLabel: firstUnsyncedAtMs !== null ? 'Pending local changes' : 'Saved on device'
     };
   }
 
@@ -209,7 +309,11 @@ export function classifyOfflineFirstSyncBannerState(input: {
     label: 'Synced',
     detail: 'All workout & nutrition data synced to cloud.',
     isStaleOver24h: false,
-    firstUnsyncedAtMs: null
+    firstUnsyncedAtMs: null,
+    showHeaderBanner: false,
+    headerBannerKind: 'none',
+    headerBannerText: '',
+    profileStatusLabel: 'Synced'
   };
 }
 
@@ -1356,6 +1460,7 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
           new Date().toISOString();
         options.onApplyRemoteConflict?.(json.data, remoteTs);
         clearUnsyncedTimestampNow();
+        writeLastSyncedAtIso(storageRef, remoteTs);
         options.onStatusChange?.({
           phase: 'saved',
           message: 'Loaded newer cloud progress',
@@ -1423,6 +1528,7 @@ export function createAutoSupabaseSyncEngine(options: AutoSyncEngineOptions): Au
       }
       lastKnownCloudLoggedSets = localLoggedCount;
       clearUnsyncedTimestampNow();
+      writeLastSyncedAtIso(storageRef, serverTs || new Date(nowFn()).toISOString());
       options.onStatusChange?.({
         phase: 'saved',
         message:
