@@ -1427,6 +1427,27 @@ export function reconcileGuestAndCloudStateByUpdatedAt(options: {
     isGuest: false,
     explicitLoggedOut: false
   };
+  if ('passwordHash' in mergedState.userProfile) {
+    delete mergedState.userProfile.passwordHash;
+  }
+  mergedState.accountsByEmail = {};
+  if (Array.isArray(mergedState.capturedLeads)) {
+    mergedState.capturedLeads = mergedState.capturedLeads
+      .filter((lead: any) => lead && normalizeSyncEmail(lead.email) === cleanEmail)
+      .map((lead: any) => {
+        if (lead && typeof lead === 'object' && 'passwordHash' in lead) {
+          const cleanLead = { ...lead };
+          delete cleanLead.passwordHash;
+          return cleanLead;
+        }
+        return lead;
+      });
+  } else {
+    mergedState.capturedLeads = [];
+  }
+  if (cleanEmail !== 'bergeret.francois@gmail.com') {
+    delete mergedState.francoisWeek1RestoredV2;
+  }
   mergedState.isGuestMode = false;
   mergedState.isExplicitLoggedOutGuest = false;
   mergedState.onboardingCompleted = onboardingCompleted;

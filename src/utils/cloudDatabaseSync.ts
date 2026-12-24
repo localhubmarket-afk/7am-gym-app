@@ -725,6 +725,12 @@ export function prepareCloudSyncJsonPayload(stateObj: Record<string, any>): {
   const clean: Record<string, any> = {};
   for (const key of Object.keys(stateObj || {})) {
     if (key === 'undoBackup' || key === 'pendingMachineSwapPreviews') continue;
+    if (key === 'userProfile' && stateObj.userProfile && typeof stateObj.userProfile === 'object') {
+      const cleanProfile = { ...stateObj.userProfile };
+      delete cleanProfile.passwordHash;
+      clean.userProfile = cleanProfile;
+      continue;
+    }
     if (
       key === 'accountsByEmail' &&
       stateObj.accountsByEmail &&
@@ -735,8 +741,11 @@ export function prepareCloudSyncJsonPayload(stateObj: Record<string, any>): {
       for (const [acctEmail, acctVal] of Object.entries(stateObj.accountsByEmail)) {
         if (acctVal && typeof acctVal === 'object') {
           const entry = acctVal as Record<string, any>;
+          const slimProfile =
+            entry.profile && typeof entry.profile === 'object' ? { ...entry.profile } : null;
+          if (slimProfile) delete slimProfile.passwordHash;
           slimAccounts[acctEmail] = {
-            profile: entry.profile || null,
+            profile: slimProfile,
             currentWeek: entry.currentWeek || stateObj.currentWeek || 1,
             completedWeeks: entry.completedWeeks || {}
           };

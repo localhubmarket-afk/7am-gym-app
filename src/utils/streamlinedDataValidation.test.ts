@@ -315,9 +315,18 @@ test('Task 5 (Strict Start Fresh Patch): Bypasses empty-state cloud guard, overw
   assert.equal(liveState.batchInventory.oatsJarsRemaining, 0);
   assert.equal(liveState.batchInventory.riceBowlsRemaining, 0);
   assert.equal(liveState.hasStartedFresh, true);
-  assert.equal(liveState.francoisWeek1RestoredV2, true);
-  assert.deepEqual(liveState.accountsByEmail['francois@7amgym.app'].workoutLogs, {});
-  assert.deepEqual(liveState.accountsByEmail['francois@7amgym.app'].snapshot.workoutLogs, {});
+  // Strict per-user isolation: non-founder accounts NEVER receive francoisWeek1RestoredV2 or cross-user accountsByEmail
+  assert.equal(liveState.francoisWeek1RestoredV2, undefined);
+  assert.deepEqual(liveState.accountsByEmail, {});
+  assert.deepEqual(liveState.capturedLeads, []);
+
+  // Founder exact email equality still preserves the legacy restoration flag on Start Fresh
+  const founderFresh = buildStartFreshGymState({
+    ...liveState,
+    userProfile: { name: 'François', email: 'bergeret.francois@gmail.com', isGuest: false }
+  }).nextState;
+  assert.equal(founderFresh.francoisWeek1RestoredV2, true);
+  assert.deepEqual(founderFresh.accountsByEmail, {});
 
   // Passive background_input WOULD be blocked, but deliberate start_fresh_reset MUST push immediately!
   const syncRes = await syncEngine.autoSyncWorkoutToSupabase('start_fresh_reset');

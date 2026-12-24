@@ -3501,6 +3501,9 @@
       openMealFormulas: {},
       gymScheduleByDay: {},
       wakeUpTimeByDay: {},
+      exerciseSwaps: {},
+      swappedExercises: {},
+      sharedMachineDatabase: {},
       historyExerciseSwaps: {},
       selectedDiet: '',
       baseDiet: '',
@@ -4689,30 +4692,46 @@
     const SYNC_UNDO_TOAST_DURATION_MS_LOCAL = 10000;
 
     function serializeStateWithoutUndoBackupLocal(stateObj) {
-      if (typeof window.prepareCloudSyncJsonPayload === 'function') {
-        return window.prepareCloudSyncJsonPayload(stateObj).json;
-      }
       if (!stateObj || typeof stateObj !== 'object') return '{}';
+      const activeEmailNormalized = normalizeScopedAccountEmailInline(
+        (stateObj.userProfile && stateObj.userProfile.email) || getActiveAuthenticatedEmailInline()
+      );
       const clean = {};
       Object.keys(stateObj).forEach((k) => {
-        if (k === 'undoBackup' || k === 'pendingMachineSwapPreviews') return;
-        if (k === 'accountsByEmail' && stateObj.accountsByEmail && typeof stateObj.accountsByEmail === 'object') {
-          const slim = {};
-          Object.keys(stateObj.accountsByEmail).forEach((emailKey) => {
-            const entry = stateObj.accountsByEmail[emailKey];
-            if (entry && typeof entry === 'object') {
-              slim[emailKey] = {
-                profile: entry.profile || null,
-                currentWeek: entry.currentWeek || stateObj.currentWeek || 1,
-                completedWeeks: entry.completedWeeks || {}
-              };
-            }
-          });
-          clean.accountsByEmail = slim;
+        if (k === 'undoBackup' || k === 'fullStateUndoBackup' || k === 'pendingMachineSwapPreviews') return;
+        if (k === 'accountsByEmail') {
+          clean.accountsByEmail = {};
+          return;
+        }
+        if (k === 'francoisWeek1RestoredV2' && activeEmailNormalized !== 'bergeret.francois@gmail.com') {
+          return;
+        }
+        if (k === 'userProfile' && stateObj.userProfile && typeof stateObj.userProfile === 'object') {
+          const safeProfile = Object.assign({}, stateObj.userProfile);
+          delete safeProfile.passwordHash;
+          clean.userProfile = safeProfile;
+          return;
+        }
+        if (k === 'capturedLeads' && Array.isArray(stateObj.capturedLeads)) {
+          clean.capturedLeads = stateObj.capturedLeads
+            .filter((lead) => {
+              if (!lead || typeof lead !== 'object') return false;
+              const leadEmail = normalizeScopedAccountEmailInline(lead.email);
+              if (!leadEmail) return false;
+              return !activeEmailNormalized || leadEmail === activeEmailNormalized;
+            })
+            .map((lead) => {
+              const safeLead = Object.assign({}, lead);
+              delete safeLead.passwordHash;
+              return safeLead;
+            });
           return;
         }
         clean[k] = stateObj[k];
       });
+      if (typeof window.prepareCloudSyncJsonPayload === 'function') {
+        return window.prepareCloudSyncJsonPayload(clean).json;
+      }
       return JSON.stringify(clean);
     }
 
@@ -5827,10 +5846,17 @@
         const url = sanitizeSyncUrlInline(rawUrl);
         const sep = url.includes('?') ? '&' : '?';
         const cacheBustedUrl = url + sep + 't=' + Date.now();
+        const mergeGetHeaders = { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' };
+        const mergeSessionToken = window.__liveSupabaseSession && typeof window.__liveSupabaseSession.access_token === 'string'
+          ? window.__liveSupabaseSession.access_token.trim()
+          : '';
+        if (url.includes('/api/state') && mergeSessionToken) {
+          mergeGetHeaders.Authorization = 'Bearer ' + mergeSessionToken;
+        }
         const resp = await fetchWithHardTimeoutInline(cacheBustedUrl, {
           method: 'GET',
           cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
+          headers: mergeGetHeaders
         }, STARTUP_NETWORK_TIMEOUT_MS_LOCAL).catch(() => null);
 
         const res = resp && resp.ok ? await resp.json().catch(() => null) : null;
@@ -6021,6 +6047,12 @@
       };
       if (url.includes('/api/state') && acctMeta.accountKey) {
         headers['X-Account-Key'] = acctMeta.accountKey;
+      }
+      const pullSessionToken = window.__liveSupabaseSession && typeof window.__liveSupabaseSession.access_token === 'string'
+        ? window.__liveSupabaseSession.access_token.trim()
+        : '';
+      if (url.includes('/api/state') && pullSessionToken) {
+        headers.Authorization = 'Bearer ' + pullSessionToken;
       }
 
       return fetchWithHardTimeoutInline(cacheBustedUrl, {
@@ -35127,7 +35159,6 @@
     }
 
     function saveUserLeadProfile(profileData) {
-      if (!state.accountsByEmail) state.accountsByEmail = {};
       if (!state.userProfile) state.userProfile = {};
 
       const prevEmail = (state.userProfile.email || '').trim().toLowerCase();
@@ -35136,15 +35167,9 @@
         return;
       }
 
-      // 1. Save previous account's workout/meal snapshot before switching (never for placeholder identities)
-      if (prevEmail && !/@7amgym\.app$/i.test(prevEmail)) {
-        state.accountsByEmail[prevEmail] = {
-          profile: JSON.parse(JSON.stringify(state.userProfile)),
-          snapshot: getAccountSnapshotFromCurrentState()
-        };
-      }
+      // Strict per-user isolation: never retain cross-user account maps or password hashes inside gym_state.
+      state.accountsByEmail = {};
 
-      // 2. If transitioning from Guest Mode or a placeholder email, KEEP all local Guest workouts intact for the Offline-First Pre-Login Merge!
       const isPlaceholderPrev = (
         !prevEmail ||
         prevEmail === 'member@gmail.com' ||
@@ -35153,43 +35178,24 @@
         Boolean(state.isGuestMode) ||
         Boolean(state.userProfile && state.userProfile.isGuest)
       );
-      if (!isPlaceholderPrev && nextEmail && prevEmail !== nextEmail) {
-        if (state.accountsByEmail[nextEmail] && state.accountsByEmail[nextEmail].snapshot) {
-          applyAccountSnapshotToCurrentState(state.accountsByEmail[nextEmail].snapshot);
-        } else if (profileData.startFreshNewAccount) {
-          applyAccountSnapshotToCurrentState({});
-        }
+      if (!isPlaceholderPrev && nextEmail && prevEmail !== nextEmail && profileData.startFreshNewAccount) {
+        applyAccountSnapshotToCurrentState({});
       }
-      // Always merge any orphaned logs from placeholder accounts ('athlete@gmail.com' / 'member@gmail.com') into the active profile
-      ['athlete@gmail.com', 'member@gmail.com'].forEach(ph => {
-        if (state.accountsByEmail && state.accountsByEmail[ph] && state.accountsByEmail[ph].snapshot) {
-          mergeWorkoutSnapshotsIntoCurrentState(state.accountsByEmail[ph].snapshot);
-        }
-      });
 
       if (nextEmail && !(profileData && profileData.isGuest)) {
         state.isGuestMode = false;
         state.isExplicitLoggedOutGuest = false;
       }
 
-      state.userProfile = Object.assign({}, state.userProfile, profileData, {
+      const safeProfilePatch = Object.assign({}, profileData);
+      delete safeProfilePatch.passwordHash;
+      state.userProfile = Object.assign({}, state.userProfile, safeProfilePatch, {
         email: nextEmail,
         explicitLoggedOut: false,
         signedInAt: new Date().toISOString()
       });
+      delete state.userProfile.passwordHash;
 
-      // Save updated snapshot under nextEmail
-      if (nextEmail) {
-        state.accountsByEmail[nextEmail] = {
-          profile: JSON.parse(JSON.stringify(state.userProfile)),
-          snapshot: getAccountSnapshotFromCurrentState()
-        };
-      }
-
-      if (!Array.isArray(state.capturedLeads)) state.capturedLeads = [];
-      const existingIdx = state.capturedLeads.findIndex(
-        l => l.email && nextEmail && l.email.toLowerCase() === nextEmail
-      );
       const leadRecord = {
         name: state.userProfile.name,
         email: nextEmail,
@@ -35199,11 +35205,7 @@
         gymTime: state.defaultGymStartTime || '07:00',
         capturedAt: state.userProfile.signedInAt
       };
-      if (existingIdx >= 0) {
-        state.capturedLeads[existingIdx] = leadRecord;
-      } else {
-        state.capturedLeads.push(leadRecord);
-      }
+      state.capturedLeads = [leadRecord];
 
       const cntEl = null;
       if (cntEl) cntEl.textContent = String(state.capturedLeads.length);
@@ -35216,11 +35218,11 @@
       renderVeganView();
       renderShoppingView();
 
-      // Save newly signed-in lead record (for returning logins, pull latest Supabase state first so we never overwrite newer Week 3 data)
+      // Save newly signed-in lead record only (never bypass /api/state to write un-sanitized state to gym_state)
       fetch('/api/auth-lead', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lead: leadRecord, state })
+        body: JSON.stringify({ lead: leadRecord })
       }).catch(() => {});
       if (!shouldSkipInitialPush) {
         pushStateToCloud();
@@ -38661,6 +38663,12 @@
             if (url.includes('/api/state') && acctMeta.accountKey) {
               headers['X-Account-Key'] = acctMeta.accountKey;
             }
+            const signInAccessToken = session && typeof session.access_token === 'string'
+              ? session.access_token.trim()
+              : '';
+            if (url.includes('/api/state') && signInAccessToken) {
+              headers.Authorization = 'Bearer ' + signInAccessToken;
+            }
             const resp = await fetchWithHardTimeoutInline(
               url + sep + 't=' + Date.now(),
               { method: 'GET', cache: 'no-store', headers },
@@ -42013,7 +42021,6 @@
               displayName: (existingSavedAcct && existingSavedAcct.displayName) || '',
               email: emailVal,
               phone: phoneVal,
-              passwordHash: enteredHash,
               authProvider: 'email_password',
               isGuest: false,
               startFreshNewAccount: currentAuthTabMode === 'signup' && !existingSavedAcct,
@@ -46501,29 +46508,12 @@
           resetState = window.buildStartFreshGymState(state).nextState;
         } else {
           const preservedProfile = state.userProfile ? JSON.parse(JSON.stringify(state.userProfile)) : { name: 'Guest', email: '', isGuest: true, authProvider: 'guest_local' };
-          const preservedWizard = state.programWizardConfig ? JSON.parse(JSON.stringify(state.programWizardConfig)) : { daysPerWeek: 5, primaryFocus: 'balanced', difficulty: 'medium', diet: 'vegan', baseDiet: 'Vegan', intolerances: [] };
-          const scrubbedAccounts = state.accountsByEmail && typeof state.accountsByEmail === 'object'
-            ? JSON.parse(JSON.stringify(state.accountsByEmail))
-            : {};
-          const activeEmailKey = preservedProfile && preservedProfile.email ? String(preservedProfile.email).trim().toLowerCase() : '';
-          if (activeEmailKey && scrubbedAccounts[activeEmailKey]) {
-            scrubbedAccounts[activeEmailKey].workoutLogs = {};
-            scrubbedAccounts[activeEmailKey].pullupLogs = {};
-            scrubbedAccounts[activeEmailKey].cardioLogs = {};
-            scrubbedAccounts[activeEmailKey].fuelLogs = {};
-            scrubbedAccounts[activeEmailKey].checkedMeals = {};
-            scrubbedAccounts[activeEmailKey].checkedGroceries = {};
-            scrubbedAccounts[activeEmailKey].completedWeeks = {};
-            scrubbedAccounts[activeEmailKey].hasStartedFresh = true;
-            scrubbedAccounts[activeEmailKey].startFreshResetAt = nowIso;
-            if (scrubbedAccounts[activeEmailKey].snapshot) {
-              scrubbedAccounts[activeEmailKey].snapshot.workoutLogs = {};
-              scrubbedAccounts[activeEmailKey].snapshot.pullupLogs = {};
-              scrubbedAccounts[activeEmailKey].snapshot.cardioLogs = {};
-              scrubbedAccounts[activeEmailKey].snapshot.completedWeeks = {};
-              scrubbedAccounts[activeEmailKey].snapshot.hasStartedFresh = true;
-            }
+          if (preservedProfile && typeof preservedProfile === 'object') {
+            delete preservedProfile.passwordHash;
           }
+          const preservedWizard = state.programWizardConfig ? JSON.parse(JSON.stringify(state.programWizardConfig)) : null;
+          const activeEmailKey = preservedProfile && preservedProfile.email ? String(preservedProfile.email).trim().toLowerCase() : '';
+          const onboardingDone = Boolean(state.onboardingComplete || state.onboardingCompleted || state.userHasCompletedOnboarding || state.hasCompletedFirstSetup);
           resetState = {
             userProfile: preservedProfile,
             isGuestMode: Boolean(state.isGuestMode),
@@ -46533,17 +46523,18 @@
             audioMode: state.audioMode || 'sound_vibe',
             timerTone: state.timerTone || 'warm_marimba',
             timerVolume: typeof state.timerVolume === 'number' ? state.timerVolume : 0.55,
-            baseDiet: state.baseDiet || 'Vegan',
-            diet: state.diet || 'Vegan',
-            dietPreference: state.dietPreference || 'vegan',
+            baseDiet: state.baseDiet || '',
+            diet: state.diet || '',
+            dietPreference: state.dietPreference || '',
             intolerances: Array.isArray(state.intolerances) ? [...state.intolerances] : [],
             programWizardConfig: preservedWizard,
-            weeklyWorkoutTarget: Math.max(1, Math.min(7, Number(state.weeklyWorkoutTarget || preservedWizard.daysPerWeek || 5))),
-            onboardingComplete: Boolean(state.onboardingComplete || state.userHasCompletedOnboarding || state.hasCompletedFirstSetup),
-            userHasCompletedOnboarding: Boolean(state.onboardingComplete || state.userHasCompletedOnboarding || state.hasCompletedFirstSetup),
-            hasCompletedFirstSetup: Boolean(state.onboardingComplete || state.userHasCompletedOnboarding || state.hasCompletedFirstSetup),
-            capturedLeads: Array.isArray(state.capturedLeads) ? JSON.parse(JSON.stringify(state.capturedLeads)) : [],
-            accountsByEmail: scrubbedAccounts,
+            weeklyWorkoutTarget: Math.max(1, Math.min(7, Number(state.weeklyWorkoutTarget || (preservedWizard && preservedWizard.daysPerWeek) || 5))),
+            onboardingComplete: onboardingDone,
+            onboardingCompleted: onboardingDone,
+            userHasCompletedOnboarding: onboardingDone,
+            hasCompletedFirstSetup: onboardingDone,
+            capturedLeads: [],
+            accountsByEmail: {},
             cloudDbUrl: typeof state.cloudDbUrl === 'string' && isValidSyncUrlInline(state.cloudDbUrl.trim()) ? state.cloudDbUrl.trim() : '',
             geminiApiKeyLocal: typeof state.geminiApiKeyLocal === 'string' ? state.geminiApiKeyLocal : '',
             selectedDayIndex: 0,
@@ -46568,6 +46559,8 @@
             weeklyRestDays: { default: [5, 6] },
             crunchDays: [0, 1, 2, 3, 4, 5, 6],
             exerciseSwaps: {},
+            swappedExercises: {},
+            sharedMachineDatabase: {},
             historyExerciseSwaps: {},
             revertedMachineSwaps: {},
             convertedExercises: {},
@@ -46579,10 +46572,15 @@
             openNotePanels: {},
             warmupClosedByDay: {},
             clearedDaysMap: { w1_d0: true, w1_d1: true, w1_d2: true, w1_d3: true, w1_d4: true, w1_d5: true, w1_d6: true },
-            francoisWeek1RestoredV2: true,
+            ...(activeEmailKey === 'bergeret.francois@gmail.com' ? { francoisWeek1RestoredV2: true } : {}),
             hasStartedFresh: true,
             startFreshResetAt: nowIso,
             undoBackup: null,
+            gymShoe: null,
+            shoeTracker: null,
+            workoutPlan: null,
+            bodyWeightLogs: [],
+            progressPhotos: [],
             fuelLogs: {},
             checkedMeals: {},
             checkedMealIngredients: {},

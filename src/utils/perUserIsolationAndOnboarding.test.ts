@@ -17,6 +17,8 @@ import {
 import { reconcileGuestAndCloudStateByUpdatedAt } from './loginGateAndAuthFlow';
 import { executeLogoutSessionTermination } from './logoutFlow';
 import { serializeStateForPersistence } from './workoutLogic';
+import { buildStartFreshGymState, createEmptyBaselineGymState } from './startFreshReset';
+import { createStateApiHandler, isFounderExactEmail } from '../../api/state.js';
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -332,4 +334,303 @@ test('(c) Loading an existing populated Supabase row for Account A preserves all
     '225'
   );
   assert.equal(reconciled.reconciledState.checkedMeals.w3_2_breakfast, true);
+});
+
+function createMockRes() {
+  const headers: Record<string, any> = {};
+  let statusCode = 200;
+  let body: any = null;
+  const res = {
+    setHeader(name: string, val: any) {
+      headers[name.toLowerCase()] = val;
+    },
+    status(code: number) {
+      statusCode = code;
+      return res;
+    },
+    json(payload: any) {
+      body = payload;
+      return res;
+    },
+    end() {
+      return res;
+    },
+    getResult() {
+      return { statusCode, headers, body };
+    }
+  };
+  return res;
+}
+
+test('(d) Strict multi-tenant isolation: both beta.friend@example.com and foresti.francois@gmail.com start blank at Week 1 Onboarding with zero founder leaks', async () => {
+  const founderEmail = 'bergeret.francois@gmail.com';
+  const newUserEmails = ['beta.friend@example.com', 'foresti.francois@gmail.com'];
+
+  const founderRowData = {
+    currentWeek: 5,
+    selectedWeek: 5,
+    maxUnlockedWeek: 5,
+    completedWeeks: { 1: true, 2: true, 3: true, 4: true },
+    onboardingComplete: true,
+    onboardingCompleted: true,
+    hasCompletedFirstSetup: true,
+    userHasCompletedOnboarding: true,
+    francoisWeek1RestoredV2: true,
+    gymShoe: { brand: 'Nike', model: 'Pegasus / Runner', category: 'running_cushioned' },
+    workoutLogs: {
+      w1_0_mon_bench_1: { weight: '185', reps: '8', done: true },
+      w4_3_thu_ohp_1: { weight: '115', reps: '8', done: true }
+    },
+    bodyWeightLogs: [{ date: '2026-12-01', weightLbs: 168.5 }],
+    progressPhotos: [{ id: 'photo_seed_wk1', dataUrl: 'data:image/png;base64,AAAA' }],
+    sharedMachineDatabase: { mon_bench: { machinePhotoDataUrl: 'data:image/png;base64,BBBB' } },
+    geminiChatHistory: [{ role: 'assistant', text: 'Welcome back François!' }],
+    capturedLeads: [
+      { email: 'bergeretforestier.francois@gmail.com', name: 'François' },
+      { email: founderEmail, name: 'François' }
+    ],
+    accountsByEmail: {
+      'google.athlete@gmail.com': {
+        profile: { email: 'google.athlete@gmail.com', passwordHash: 'hash_secret_123' }
+      }
+    },
+    userProfile: {
+      name: 'François',
+      displayName: 'François',
+      email: founderEmail,
+      passwordHash: 'founder_secret_hash'
+    },
+    updatedAt: '2026-12-20T12:00:00.000Z',
+    last_updated: '2026-12-20T12:00:00.000Z'
+  };
+
+  // Seed mock Supabase store with BOTH the founder row AND a legacy `default` row containing founder data
+  const mockDb = new Map<string, { id: string; data: any; updated_at: string }>([
+    [
+      `user_${founderEmail}`,
+      { id: `user_${founderEmail}`, data: founderRowData, updated_at: founderRowData.updatedAt }
+    ],
+    [
+      'default',
+      { id: 'default', data: founderRowData, updated_at: founderRowData.updatedAt }
+    ]
+  ]);
+
+  const mockFetchImpl = (async (url: string, init?: RequestInit) => {
+    const method = (init && init.method) || 'GET';
+    if (url.includes('/auth/v1/user')) {
+      const authHeader = String((init?.headers as any)?.Authorization || '');
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+      const emailByToken: Record<string, string> = {
+        'jwt-foresti': 'foresti.francois@gmail.com',
+        'jwt-beta': 'beta.friend@example.com',
+        'jwt-founder': founderEmail
+      };
+      const email = emailByToken[token];
+      if (!email) {
+        return { ok: false, status: 401, json: async () => ({ message: 'Invalid JWT' }), text: async () => 'Invalid JWT' } as any;
+      }
+      return { ok: true, status: 200, json: async () => ({ id: `uid_${email}`, email }), text: async () => JSON.stringify({ id: `uid_${email}`, email }) } as any;
+    }
+
+    if (url.includes('/rest/v1/gym_state')) {
+      if (method === 'GET') {
+        const match = url.match(/id=eq\.([^&]+)/);
+        const targetId = match ? decodeURIComponent(match[1]) : '';
+        const row = mockDb.get(targetId);
+        const rows = row ? [row] : [];
+        return { ok: true, status: 200, json: async () => rows, text: async () => JSON.stringify(rows) } as any;
+      }
+      if (method === 'POST') {
+        const parsedRows = JSON.parse(String(init?.body || '[]'));
+        for (const r of parsedRows) {
+          mockDb.set(r.id, { id: r.id, data: r.data, updated_at: r.updated_at || new Date().toISOString() });
+        }
+        return { ok: true, status: 201, json: async () => parsedRows, text: async () => JSON.stringify(parsedRows) } as any;
+      }
+    }
+    return { ok: false, status: 404, json: async () => ({}), text: async () => '' } as any;
+  }) as typeof fetch;
+
+  const handler = createStateApiHandler({
+    fetchImpl: mockFetchImpl,
+    getEnv: () => ({
+      SUPABASE_URL: 'https://example.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-role-key-test'
+    })
+  });
+
+  // Exact founder check never substring-matches "francois"
+  assert.equal(isFounderExactEmail(founderEmail), true);
+  assert.equal(isFounderExactEmail('foresti.francois@gmail.com'), false);
+  assert.equal(isFounderExactEmail('beta.friend@example.com'), false);
+
+  const leakedNeedles = [
+    'Nike',
+    'Pegasus',
+    'bergeretforestier',
+    'google.athlete',
+    'passwordHash',
+    'photo_seed_wk1',
+    'François',
+    'francoisWeek1RestoredV2',
+    'w1_0_mon_bench_1',
+    'w4_3_thu_ohp_1'
+  ];
+
+  const tokenByNewEmail: Record<string, string> = {
+    'beta.friend@example.com': 'jwt-beta',
+    'foresti.francois@gmail.com': 'jwt-foresti'
+  };
+
+  for (const newEmail of newUserEmails) {
+    // 1. GET /api/state with verified JWT returns clean isNewUser response with zero founder data
+    const getRes = createMockRes();
+    await handler(
+      {
+        method: 'GET',
+        headers: { authorization: `Bearer ${tokenByNewEmail[newEmail]}` },
+        query: { email: newEmail }
+      },
+      getRes
+    );
+    const getOut = getRes.getResult();
+    assert.equal(getOut.statusCode, 200);
+    assert.equal(getOut.body.ok, true);
+    assert.equal(getOut.body.isNewUser, true);
+    assert.equal(getOut.body.accountId, `user_${newEmail}`);
+    assert.equal(getOut.body.data, null);
+    for (const needle of leakedNeedles) {
+      assert.equal(JSON.stringify(getOut.body).includes(needle), false, `${newEmail} GET leaked ${needle}`);
+    }
+
+    // 2. Cross-user query tampering with another user's email while holding a valid JWT is rejected with 403
+    const tamperRes = createMockRes();
+    await handler(
+      {
+        method: 'GET',
+        headers: { authorization: `Bearer ${tokenByNewEmail[newEmail]}` },
+        query: { email: founderEmail }
+      },
+      tamperRes
+    );
+    assert.equal(tamperRes.getResult().statusCode, 403);
+    assert.equal(tamperRes.getResult().body.data, null);
+
+    // 3. Client reconciliation produces a strictly blank Week 1 state with onboarding required
+    const reconciled = reconcileGuestAndCloudStateByUpdatedAt({
+      sessionUser: { email: newEmail, user_metadata: {} },
+      localState: founderRowData, // even if stale founder state was somehow in memory
+      wasGuestSession: false,
+      cloudPayload: getOut.body
+    });
+    assert.equal(reconciled.winner, 'clean_new_account');
+    assert.equal(reconciled.requiresOnboarding, true);
+    const s = reconciled.reconciledState;
+    assert.equal(s.currentWeek, 1);
+    assert.equal(s.selectedWeek, 1);
+    assert.equal(s.maxUnlockedWeek, 1);
+    assert.deepEqual(s.completedWeeks, {});
+    assert.equal(s.onboardingComplete, false);
+    assert.equal(s.onboardingCompleted, false);
+    assert.equal(s.hasCompletedFirstSetup, false);
+    assert.equal(s.userHasCompletedOnboarding, false);
+    assert.deepEqual(s.workoutLogs, {});
+    assert.deepEqual(s.exerciseHistory, {});
+    assert.deepEqual(s.exerciseNotes, {});
+    assert.deepEqual(s.fuelLogs, {});
+    assert.deepEqual(s.warmupLogs, {});
+    assert.deepEqual(s.bodyWeightLogs, []);
+    assert.deepEqual(s.progressPhotos, []);
+    assert.deepEqual(s.geminiChatHistory, []);
+    assert.deepEqual(s.capturedLeads, []);
+    assert.deepEqual(s.accountsByEmail, {});
+    assert.deepEqual(s.exerciseSwaps, {});
+    assert.deepEqual(s.swappedExercises, {});
+    assert.deepEqual(s.sharedMachineDatabase, {});
+    assert.deepEqual(s.customDayExercises, {});
+    assert.equal(s.gymShoe, null);
+    assert.equal(shouldTriggerNewUserOnboarding(s, true), true);
+
+    const serializedNewUser = JSON.stringify(s);
+    for (const needle of leakedNeedles) {
+      assert.equal(serializedNewUser.includes(needle), false, `${newEmail} client state leaked ${needle}`);
+    }
+
+    // 4. Start-fresh baseline for non-founder also has zero francoisWeek1RestoredV2, accountsByEmail, or passwordHash
+    const baseline = createEmptyBaselineGymState('2026-12-24T00:00:00.000Z', newEmail);
+    assert.equal(baseline.francoisWeek1RestoredV2, undefined);
+    assert.equal(baseline.onboardingComplete, false);
+    assert.equal(baseline.maxUnlockedWeek, 1);
+    assert.equal(baseline.gymShoe, null);
+    const freshAfterBuild = buildStartFreshGymState({
+      ...founderRowData,
+      userProfile: { email: newEmail, name: '', passwordHash: 'should_strip' },
+      onboardingComplete: false,
+      onboardingCompleted: false,
+      hasCompletedFirstSetup: false,
+      userHasCompletedOnboarding: false
+    }).nextState;
+    assert.equal(freshAfterBuild.francoisWeek1RestoredV2, undefined);
+    assert.deepEqual(freshAfterBuild.accountsByEmail, {});
+    assert.deepEqual(freshAfterBuild.capturedLeads, []);
+    assert.equal(freshAfterBuild.userProfile.passwordHash, undefined);
+
+    // 5. POST /api/state strips accountsByEmail, passwordHash, foreign capturedLeads, and francoisWeek1RestoredV2
+    const postRes = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokenByNewEmail[newEmail]}` },
+        query: {},
+        body: {
+          ...s,
+          forceOverwrite: true,
+          resetReason: 'start_fresh_reset',
+          francoisWeek1RestoredV2: true,
+          userProfile: { email: newEmail, passwordHash: 'leak_attempt' },
+          accountsByEmail: { 'google.athlete@gmail.com': { profile: { passwordHash: 'leak2' } } },
+          capturedLeads: [{ email: 'bergeretforestier.francois@gmail.com', name: 'François' }],
+          updatedAt: '2026-12-24T10:00:00.000Z'
+        }
+      },
+      postRes
+    );
+    assert.equal(postRes.getResult().statusCode, 200);
+    const storedRow = mockDb.get(`user_${newEmail}`);
+    assert.ok(storedRow);
+    const storedJson = JSON.stringify(storedRow.data);
+    for (const needle of leakedNeedles) {
+      assert.equal(storedJson.includes(needle), false, `${newEmail} stored row leaked ${needle}`);
+    }
+    assert.deepEqual(storedRow.data.accountsByEmail, {});
+    assert.deepEqual(storedRow.data.capturedLeads, []);
+    assert.equal(storedRow.data.userProfile.passwordHash, undefined);
+    assert.equal(storedRow.data.francoisWeek1RestoredV2, undefined);
+  }
+
+  // 6. Founder account (`user_bergeret.francois@gmail.com`) still loads all existing saved workouts cleanly
+  const founderGetRes = createMockRes();
+  await handler(
+    {
+      method: 'GET',
+      headers: { authorization: 'Bearer jwt-founder' },
+      query: {}
+    },
+    founderGetRes
+  );
+  const founderOut = founderGetRes.getResult();
+  assert.equal(founderOut.statusCode, 200);
+  assert.equal(founderOut.body.ok, true);
+  assert.equal(founderOut.body.isNewUser, false);
+  assert.equal(founderOut.body.accountId, `user_${founderEmail}`);
+  assert.equal(founderOut.body.data.currentWeek, 5);
+  assert.equal(founderOut.body.data.maxUnlockedWeek, 5);
+  assert.equal(founderOut.body.data.workoutLogs.w1_0_mon_bench_1.weight, '185');
+  assert.equal(founderOut.body.data.workoutLogs.w4_3_thu_ohp_1.weight, '115');
+  assert.equal(founderOut.body.data.gymShoe.model, 'Pegasus / Runner');
+  assert.equal(founderOut.body.data.francoisWeek1RestoredV2, true);
+  // Even on founder row, sensitive passwordHash & cross-user accountsByEmail are scrubbed
+  assert.deepEqual(founderOut.body.data.accountsByEmail, {});
+  assert.equal(founderOut.body.data.userProfile.passwordHash, undefined);
 });

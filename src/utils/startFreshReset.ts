@@ -24,6 +24,11 @@ export interface StartFreshCloudPushResult {
 export const START_FRESH_CONFIRM_TITLE = 'Start Fresh and Clear Your Data?';
 export const START_FRESH_CONFIRM_COPY =
   'This will clear all logged workouts, meal and fuel logs, fridge batch prep (oats and rice), and your shopping list. You will start back at 0.';
+export const FOUNDER_EXACT_EMAIL = 'bergeret.francois@gmail.com';
+
+export function isFounderExactEmail(email?: string | null): boolean {
+  return String(email || '').trim().toLowerCase() === FOUNDER_EXACT_EMAIL;
+}
 
 const ALL_WEEK1_CLEARED_DAYS_MAP: Record<string, boolean> = {
   w1_d0: true,
@@ -44,9 +49,20 @@ function countKeys(obj: unknown): number {
  * Returns a strictly empty baseline gym_state template with zero seeded workouts,
  * zero fuel logs, zero fridge batch prep inventory, and an empty shopping list.
  */
-export function createEmptyBaselineGymState(nowIso: string = new Date().toISOString()): Record<string, any> {
+export function createEmptyBaselineGymState(
+  nowIso: string = new Date().toISOString(),
+  accountEmail?: string | null
+): Record<string, any> {
+  const founderPatch = isFounderExactEmail(accountEmail)
+    ? { francoisWeek1RestoredV2: true }
+    : {};
+
   return {
     // 1. Completely empty workout & progression state
+    onboardingComplete: false,
+    onboardingCompleted: false,
+    hasCompletedFirstSetup: false,
+    userHasCompletedOnboarding: false,
     selectedDayIndex: 0,
     currentWeek: 1,
     selectedWeek: 1,
@@ -69,6 +85,8 @@ export function createEmptyBaselineGymState(nowIso: string = new Date().toISOStr
     weeklyRestDays: { default: [5, 6] },
     crunchDays: [0, 1, 2, 3, 4, 5, 6],
     exerciseSwaps: {},
+    swappedExercises: {},
+    sharedMachineDatabase: {},
     historyExerciseSwaps: {},
     revertedMachineSwaps: {},
     convertedExercises: {},
@@ -80,13 +98,20 @@ export function createEmptyBaselineGymState(nowIso: string = new Date().toISOStr
     openNotePanels: {},
     warmupClosedByDay: {},
     clearedDaysMap: { ...ALL_WEEK1_CLEARED_DAYS_MAP },
-    francoisWeek1RestoredV2: true,
+    ...founderPatch,
     hasStartedFresh: true,
     startFreshResetAt: nowIso,
     lastWorkoutActivityAt: null,
     dismissedForgottenSetActivityAt: null,
     dismissedOvertrainingAlertKey: '',
     undoBackup: null,
+    gymShoe: null,
+    shoeTracker: null,
+    workoutPlan: null,
+    bodyWeightLogs: [],
+    progressPhotos: [],
+    capturedLeads: [],
+    accountsByEmail: {},
 
     // 2. Completely empty fuel & meal logs
     fuelLogs: {},
@@ -193,70 +218,33 @@ export function buildStartFreshGymState(
     : base.userProfile
       ? JSON.parse(JSON.stringify(base.userProfile))
       : { name: 'Guest', email: '', isGuest: true, authProvider: 'guest_local' };
+  if (preservedProfile && typeof preservedProfile === 'object' && 'passwordHash' in preservedProfile) {
+    delete preservedProfile.passwordHash;
+  }
 
   const preservedWizardConfig = prev.programWizardConfig
     ? JSON.parse(JSON.stringify(prev.programWizardConfig))
     : base.programWizardConfig
       ? JSON.parse(JSON.stringify(base.programWizardConfig))
-      : {
-          daysPerWeek: 5,
-          primaryFocus: 'balanced',
-          difficulty: 'medium',
-          diet: 'vegan',
-          baseDiet: 'Vegan',
-          intolerances: []
-        };
+      : null;
 
   const weeklyTarget = Math.max(
     1,
-    Math.min(7, Number(prev.weeklyWorkoutTarget || preservedWizardConfig.daysPerWeek || 5))
+    Math.min(7, Number(prev.weeklyWorkoutTarget || (preservedWizardConfig && preservedWizardConfig.daysPerWeek) || 5))
   );
 
-  // Preserve saved accounts list, but scrub the active account's cached workoutLogs so reload never restores old workouts
-  const sanitizedAccountsByEmail: Record<string, any> =
-    prev.accountsByEmail && typeof prev.accountsByEmail === 'object'
-      ? JSON.parse(JSON.stringify(prev.accountsByEmail))
-      : {};
   const activeEmailKey =
     preservedProfile && typeof preservedProfile.email === 'string'
       ? preservedProfile.email.trim().toLowerCase()
       : '';
-  if (activeEmailKey && sanitizedAccountsByEmail[activeEmailKey]) {
-    sanitizedAccountsByEmail[activeEmailKey] = {
-      ...sanitizedAccountsByEmail[activeEmailKey],
-      workoutLogs: {},
-      pullupLogs: {},
-      cardioLogs: {},
-      fuelLogs: {},
-      checkedMeals: {},
-      checkedGroceries: {},
-      completedWeeks: {},
-      currentWeek: 1,
-      hasStartedFresh: true,
-      startFreshResetAt: nowIso,
-      snapshot: {
-        ...(sanitizedAccountsByEmail[activeEmailKey].snapshot || {}),
-        workoutLogs: {},
-        pullupLogs: {},
-        cardioLogs: {},
-        fuelLogs: {},
-        checkedMeals: {},
-        checkedGroceries: {},
-        completedWeeks: {},
-        currentWeek: 1,
-        hasStartedFresh: true,
-        startFreshResetAt: nowIso
-      }
-    };
-  }
 
   const onboardingDone = Boolean(
-    prev.onboardingComplete || prev.userHasCompletedOnboarding || prev.hasCompletedFirstSetup
+    prev.onboardingComplete || prev.onboardingCompleted || prev.userHasCompletedOnboarding || prev.hasCompletedFirstSetup
   );
 
-  // Strictly start from the guaranteed empty baseline template (never copy seeded workoutLogs from DEFAULT_STATE)
+  // Strictly start from the guaranteed empty baseline template (never copy seeded workoutLogs, cross-user accounts, or founder flags)
   const nextState: Record<string, any> = {
-    ...createEmptyBaselineGymState(nowIso),
+    ...createEmptyBaselineGymState(nowIso, activeEmailKey),
     userProfile: preservedProfile,
     isGuestMode: Boolean(prev.isGuestMode),
     themeMode: prev.themeMode || base.themeMode || 'dark',
@@ -265,19 +253,18 @@ export function buildStartFreshGymState(
     audioMode: prev.audioMode || 'sound_vibe',
     timerTone: prev.timerTone || 'warm_marimba',
     timerVolume: typeof prev.timerVolume === 'number' ? prev.timerVolume : 0.55,
-    baseDiet: prev.baseDiet || base.baseDiet || 'Vegan',
-    diet: prev.diet || base.diet || 'Vegan',
-    dietPreference: prev.dietPreference || base.dietPreference || 'vegan',
+    baseDiet: prev.baseDiet || base.baseDiet || '',
+    diet: prev.diet || base.diet || '',
+    dietPreference: prev.dietPreference || base.dietPreference || '',
     intolerances: Array.isArray(prev.intolerances) ? [...prev.intolerances] : [],
     programWizardConfig: preservedWizardConfig,
     weeklyWorkoutTarget: weeklyTarget,
     onboardingComplete: onboardingDone,
+    onboardingCompleted: onboardingDone,
     userHasCompletedOnboarding: onboardingDone,
     hasCompletedFirstSetup: onboardingDone,
-    capturedLeads: Array.isArray(prev.capturedLeads)
-      ? JSON.parse(JSON.stringify(prev.capturedLeads))
-      : [],
-    accountsByEmail: sanitizedAccountsByEmail,
+    capturedLeads: [],
+    accountsByEmail: {},
     cloudDbUrl: typeof prev.cloudDbUrl === 'string' && isValidSyncUrl(prev.cloudDbUrl.trim()) ? prev.cloudDbUrl.trim() : '',
     geminiApiKeyLocal: typeof prev.geminiApiKeyLocal === 'string' ? prev.geminiApiKeyLocal : ''
   };

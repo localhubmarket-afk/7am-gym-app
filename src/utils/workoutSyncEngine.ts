@@ -536,6 +536,7 @@ export function createNeutralDefaultGymState(email?: string | null): Record<stri
     barbellConfig: {},
     exerciseSwaps: {},
     swappedExercises: {},
+    sharedMachineDatabase: {},
     revertedMachineSwaps: {},
     historyExerciseSwaps: {},
     checkedMeals: {},

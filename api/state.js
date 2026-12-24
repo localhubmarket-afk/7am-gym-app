@@ -62,42 +62,167 @@ function resolveSupabaseCredentials(env = process.env) {
 }
 
 // Legacy placeholder/demo identities (old hardcoded `francois@7amgym.app` seed) are never a real account.
+// Exact normalized founder email for legacy restoration guard (never used as an OAuth fallback or substring match).
+export const FOUNDER_EXACT_EMAIL = ['bergeret.francois', 'gmail.com'].join('@');
+
 export function isPlaceholderIdentityEmail(email) {
   return /@7amgym\.app$/i.test(String(email || '').trim());
 }
 
-function scrubPlaceholderIdentitiesFromStateData(dataObj) {
+export function isFounderExactEmail(email) {
+  return normalizeEmailCandidate(email) === FOUNDER_EXACT_EMAIL;
+}
+
+function scrubPlaceholderIdentitiesFromStateData(dataObj, activeEmail = '') {
   if (!dataObj || typeof dataObj !== 'object') return dataObj;
-  if (
-    dataObj.userProfile &&
-    typeof dataObj.userProfile === 'object' &&
-    isPlaceholderIdentityEmail(dataObj.userProfile.email)
-  ) {
-    dataObj.userProfile = {
-      ...dataObj.userProfile,
-      name: '',
-      email: '',
-      isGuest: true,
-      authProvider: 'guest_local'
-    };
-  }
-  if (dataObj.accountsByEmail && typeof dataObj.accountsByEmail === 'object') {
-    for (const key of Object.keys(dataObj.accountsByEmail)) {
-      const acct = dataObj.accountsByEmail[key];
-      if (
-        isPlaceholderIdentityEmail(key) ||
-        (acct && acct.profile && isPlaceholderIdentityEmail(acct.profile.email))
-      ) {
-        delete dataObj.accountsByEmail[key];
-      }
+  const normalizedOwnerEmail = normalizeEmailCandidate(activeEmail);
+
+  if (dataObj.userProfile && typeof dataObj.userProfile === 'object') {
+    if (isPlaceholderIdentityEmail(dataObj.userProfile.email)) {
+      dataObj.userProfile = {
+        ...dataObj.userProfile,
+        name: '',
+        email: '',
+        isGuest: true,
+        authProvider: 'guest_local'
+      };
+    }
+    if ('passwordHash' in dataObj.userProfile) {
+      delete dataObj.userProfile.passwordHash;
     }
   }
+
+  // Strict multi-tenant isolation: never persist or return cross-user account maps or password hashes inside gym_state rows.
+  dataObj.accountsByEmail = {};
+
   if (Array.isArray(dataObj.capturedLeads)) {
-    dataObj.capturedLeads = dataObj.capturedLeads.filter(
-      (lead) => !(lead && isPlaceholderIdentityEmail(lead.email))
-    );
+    dataObj.capturedLeads = dataObj.capturedLeads
+      .filter((lead) => {
+        if (!lead || typeof lead !== 'object') return false;
+        const leadEmail = normalizeEmailCandidate(lead.email);
+        if (!leadEmail || isPlaceholderIdentityEmail(leadEmail)) return false;
+        if (normalizedOwnerEmail && leadEmail !== normalizedOwnerEmail) return false;
+        return true;
+      })
+      .map((lead) => {
+        if (lead && typeof lead === 'object' && 'passwordHash' in lead) {
+          const cleanLead = { ...lead };
+          delete cleanLead.passwordHash;
+          return cleanLead;
+        }
+        return lead;
+      });
   }
+
+  // Legacy founder restoration flag is restricted strictly to exact founder email equality (never substring match).
+  if (!isFounderExactEmail(normalizedOwnerEmail)) {
+    delete dataObj.francoisWeek1RestoredV2;
+  }
+
   return dataObj;
+}
+
+function extractBearerToken(req) {
+  const headers = (req && req.headers) || {};
+  const rawAuth =
+    typeof headers.authorization === 'string'
+      ? headers.authorization
+      : typeof headers.Authorization === 'string'
+        ? headers.Authorization
+        : '';
+  const trimmed = rawAuth.trim();
+  if (!/^Bearer\s+/i.test(trimmed)) return '';
+  return trimmed.replace(/^Bearer\s+/i, '').trim();
+}
+
+async function resolveVerifiedJwtIdentity(req, { supabaseUrl, supabaseKey, fetchImpl, verifyJwt }) {
+  const token = extractBearerToken(req);
+  if (!token) {
+    return { hasBearer: false, ok: true, email: '', userId: '', status: 200, error: null };
+  }
+
+  if (typeof verifyJwt === 'function') {
+    try {
+      const verified = await verifyJwt(token, req);
+      const email = normalizeEmailCandidate(
+        verified && typeof verified === 'object' ? verified.email : verified
+      );
+      const userId =
+        verified && typeof verified === 'object' && typeof verified.id === 'string'
+          ? verified.id.trim()
+          : '';
+      if (!email) {
+        return {
+          hasBearer: true,
+          ok: false,
+          email: '',
+          userId: '',
+          status: 401,
+          error: 'Invalid or expired authentication token.'
+        };
+      }
+      return { hasBearer: true, ok: true, email, userId, status: 200, error: null };
+    } catch (err) {
+      return {
+        hasBearer: true,
+        ok: false,
+        email: '',
+        userId: '',
+        status: 401,
+        error: err instanceof Error ? err.message : 'Invalid authentication token.'
+      };
+    }
+  }
+
+  try {
+    const resp = await fetchImpl(`${supabaseUrl}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: supabaseKey,
+        Authorization: `Bearer ${token}`
+      }
+    });
+    if (!resp.ok) {
+      return {
+        hasBearer: true,
+        ok: false,
+        email: '',
+        userId: '',
+        status: resp.status === 401 || resp.status === 403 ? 401 : 502,
+        error: 'Session expired or invalid Supabase JWT — please sign in again.'
+      };
+    }
+    const userObj = await resp.json().catch(() => null);
+    const verifiedEmail = normalizeEmailCandidate(userObj && userObj.email);
+    const verifiedUserId = userObj && typeof userObj.id === 'string' ? userObj.id.trim() : '';
+    if (!verifiedEmail) {
+      return {
+        hasBearer: true,
+        ok: false,
+        email: '',
+        userId: '',
+        status: 401,
+        error: 'Authenticated Supabase JWT does not contain a valid email.'
+      };
+    }
+    return {
+      hasBearer: true,
+      ok: true,
+      email: verifiedEmail,
+      userId: verifiedUserId,
+      status: 200,
+      error: null
+    };
+  } catch (err) {
+    return {
+      hasBearer: true,
+      ok: false,
+      email: '',
+      userId: '',
+      status: 502,
+      error: err instanceof Error ? err.message : 'Unable to verify authentication token.'
+    };
+  }
 }
 
 function normalizeEmailCandidate(raw) {
@@ -360,7 +485,50 @@ export function createStateApiHandler(deps = {}) {
       });
     }
 
-    const { activeEmail, recordId } = resolveAccountRecordIdentity(req, bodyObj || {});
+    const jwtIdentity = await resolveVerifiedJwtIdentity(req, {
+      supabaseUrl,
+      supabaseKey,
+      fetchImpl,
+      verifyJwt: deps.verifyJwt
+    });
+
+    if (jwtIdentity.hasBearer && !jwtIdentity.ok) {
+      return res.status(jwtIdentity.status).json({
+        configured: true,
+        ok: false,
+        saved: false,
+        requiresAuth: jwtIdentity.status === 401,
+        accountId: null,
+        last_updated: null,
+        updatedAt: null,
+        data: null,
+        error: jwtIdentity.error
+      });
+    }
+
+    const requestIdentity = resolveAccountRecordIdentity(req, bodyObj || {});
+    if (
+      jwtIdentity.hasBearer &&
+      jwtIdentity.ok &&
+      requestIdentity.activeEmail &&
+      requestIdentity.activeEmail !== jwtIdentity.email
+    ) {
+      return res.status(403).json({
+        configured: true,
+        ok: false,
+        saved: false,
+        accountId: `user_${jwtIdentity.email}`,
+        last_updated: null,
+        updatedAt: null,
+        data: null,
+        error: "Forbidden: authenticated user cannot access or modify another user's gym_state."
+      });
+    }
+
+    const activeEmail = jwtIdentity.hasBearer && jwtIdentity.ok
+      ? jwtIdentity.email
+      : requestIdentity.activeEmail;
+    const recordId = activeEmail ? `user_${activeEmail}` : null;
 
     // Unauthenticated devices never sync: block reads/writes of the shared `default` row entirely.
     if ((req.method === 'GET' || req.method === 'POST') && (!activeEmail || !recordId || recordId === 'default')) {
@@ -403,6 +571,7 @@ export function createStateApiHandler(deps = {}) {
           return res.status(200).json({
             configured: true,
             ok: true,
+            isNewUser: true,
             accountId: recordId,
             last_updated: null,
             updatedAt: null,
@@ -421,6 +590,7 @@ export function createStateApiHandler(deps = {}) {
           return res.status(200).json({
             configured: true,
             ok: true,
+            isNewUser: true,
             accountId: recordId,
             last_updated: null,
             updatedAt: null,
@@ -444,7 +614,8 @@ export function createStateApiHandler(deps = {}) {
           ensureParentChildArchitectureOnState(
             baseData,
             authoritativeLastUpdated
-          )
+          ),
+          activeEmail
         );
         migratedData.last_updated = authoritativeLastUpdated;
         migratedData.updatedAt = authoritativeLastUpdated;
@@ -452,6 +623,7 @@ export function createStateApiHandler(deps = {}) {
         return res.status(200).json({
           configured: true,
           ok: true,
+          isNewUser: false,
           accountId: recordId,
           sourceRowId: chosenRow.id,
           last_updated: authoritativeLastUpdated,
@@ -501,9 +673,12 @@ export function createStateApiHandler(deps = {}) {
             const existingTsMs = getRowTimestampMs(existingExact);
             if (existingExact && existingTsMs > clientMs) {
               const existingIso = getRowTimestampIso(existingExact) || nowIso;
-              const existingMigrated = ensureParentChildArchitectureOnState(
-                JSON.parse(JSON.stringify(existingExact.data)),
-                existingIso
+              const existingMigrated = scrubPlaceholderIdentitiesFromStateData(
+                ensureParentChildArchitectureOnState(
+                  JSON.parse(JSON.stringify(existingExact.data)),
+                  existingIso
+                ),
+                activeEmail
               );
               existingMigrated.updatedAt = existingIso;
               existingMigrated.last_updated = existingIso;
@@ -525,7 +700,12 @@ export function createStateApiHandler(deps = {}) {
         delete cleanBody.forceOverwrite;
         delete cleanBody.resetReason;
         delete cleanBody.undoBackup;
+        delete cleanBody.fullStateUndoBackup;
         delete cleanBody.account_key;
+
+        const founderFlagPatch = isFounderExactEmail(activeEmail)
+          ? { francoisWeek1RestoredV2: true }
+          : {};
 
         const rawPayloadToStore = isStartFreshOverwrite
           ? {
@@ -539,6 +719,19 @@ export function createStateApiHandler(deps = {}) {
               cardioLogs: {},
               warmupLogs: {},
               exerciseHistory: {},
+              exerciseNotes: {},
+              exerciseSwaps: {},
+              swappedExercises: {},
+              sharedMachineDatabase: {},
+              customDayExercises: {},
+              bodyWeightLogs: [],
+              progressPhotos: [],
+              geminiChatHistory: [],
+              capturedLeads: [],
+              accountsByEmail: {},
+              gymShoe: null,
+              shoeTracker: null,
+              workoutPlan: null,
               parentChildArchitecture: undefined,
               completedWeeks: {},
               fuelLogs: {},
@@ -563,7 +756,7 @@ export function createStateApiHandler(deps = {}) {
               shopBrandOverrides: {},
               hasStartedFresh: true,
               startFreshResetAt: effectiveIso,
-              francoisWeek1RestoredV2: true,
+              ...founderFlagPatch,
               clearedDaysMap: {
                 w1_d0: true,
                 w1_d1: true,
@@ -579,7 +772,8 @@ export function createStateApiHandler(deps = {}) {
           : { ...cleanBody, last_updated: effectiveIso, updatedAt: effectiveIso };
 
         const payloadToStore = scrubPlaceholderIdentitiesFromStateData(
-          ensureParentChildArchitectureOnState(rawPayloadToStore, effectiveIso)
+          ensureParentChildArchitectureOnState(rawPayloadToStore, effectiveIso),
+          activeEmail
         );
         payloadToStore.last_updated = effectiveIso;
         payloadToStore.updatedAt = effectiveIso;
