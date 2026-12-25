@@ -760,6 +760,8 @@ import {
   reconcileTimerOnWakeOrReload,
   resolveDualMediaExercisePresentation,
   resolveMostRecentChronologicalSession,
+  resolveUnloggedSetPrefillsFromLatestSession,
+  isExplicitManualUnloggedEdit,
   resolveMultiFrequencyFamilyKey,
   resolveWarmupExpandedAfterItemToggle,
   sortOneRmRecordsNewestFirst,
@@ -2218,6 +2220,8 @@ declare global {
     reconcileTimerOnWakeOrReload?: typeof reconcileTimerOnWakeOrReload;
     resolveDualMediaExercisePresentation?: typeof resolveDualMediaExercisePresentation;
     resolveMostRecentChronologicalSession?: typeof resolveMostRecentChronologicalSession;
+    resolveUnloggedSetPrefillsFromLatestSession?: typeof resolveUnloggedSetPrefillsFromLatestSession;
+    isExplicitManualUnloggedEdit?: typeof isExplicitManualUnloggedEdit;
     resolveMultiFrequencyFamilyKey?: typeof resolveMultiFrequencyFamilyKey;
     resolveWarmupExpandedAfterItemToggle?: typeof resolveWarmupExpandedAfterItemToggle;
     sortOneRmRecordsNewestFirst?: typeof sortOneRmRecordsNewestFirst;
@@ -2905,6 +2909,8 @@ if (typeof window !== 'undefined') {
   window.reconcileTimerOnWakeOrReload = reconcileTimerOnWakeOrReload;
   window.resolveDualMediaExercisePresentation = resolveDualMediaExercisePresentation;
   window.resolveMostRecentChronologicalSession = resolveMostRecentChronologicalSession;
+  window.resolveUnloggedSetPrefillsFromLatestSession = resolveUnloggedSetPrefillsFromLatestSession;
+  window.isExplicitManualUnloggedEdit = isExplicitManualUnloggedEdit;
   window.resolveMultiFrequencyFamilyKey = resolveMultiFrequencyFamilyKey;
   window.resolveWarmupExpandedAfterItemToggle = resolveWarmupExpandedAfterItemToggle;
   window.sortOneRmRecordsNewestFirst = sortOneRmRecordsNewestFirst;

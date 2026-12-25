@@ -17120,6 +17120,11 @@
 
         for (let s = 1; s <= totalSets; s++) {
           const logKey = `w${safeW}_${logKeyIndex}_${ex.id}_${s}`;
+          const existingSet = state.workoutLogs[logKey];
+          // Strictly preserve completed sets (`done: true`) and explicit manual edits (`manualEdited: true`)
+          if (existingSet && (existingSet.done === true || existingSet.skipped === true || existingSet.manualEdited === true || existingSet.manualRepOverride === true || existingSet.pyramidCascaded === true)) {
+            continue;
+          }
           // Pyramid Day ALWAYS initializes unlogged sets as 1, 2, 3, 4, ... (never flat prior-set reps like 2 across all sets)
           const setRepsVal = isPyramidEx ? String(s) : fillReps;
           state.workoutLogs[logKey] = {
@@ -22666,11 +22671,15 @@
         const set1TodayEntry = getLogEntry(week, dayIdx, ex.id, 1);
         const isSet1LoggedToday = Boolean(set1TodayEntry && set1TodayEntry.done);
 
+        // Single Source of Truth: resolve the most recent completed session ONCE per exercise
+        // so Sets 1..N (including Set 3 when prior session had 2 sets) and the top Target card agree 100%.
+        const unifiedPrevSuggestion = getPreviousWeekSuggestion(week, dayIdx, ex.id, 1, ex.name);
+
         for (let s = 1; s <= ex.sets; s++) {
           const logKeyIndex = ex.id === 'cable_ab_crunch' ? dayIdx : slotIdx;
           const logKey = `w${week}_${logKeyIndex}_${ex.id}_${s}`;
           const existing = getLogEntry(week, dayIdx, ex.id, s);
-          const prevSuggestion = getPreviousWeekSuggestion(week, dayIdx, ex.id, s, ex.name);
+          const prevSuggestion = unifiedPrevSuggestion || getPreviousWeekSuggestion(week, dayIdx, ex.id, s, ex.name);
           const isDone = !!(existing && existing.done);
           const isSkippedSet = !!(existing && existing.skipped && !existing.done);
           if (isDone) {
@@ -22681,11 +22690,14 @@
             });
           }
 
-          // Find most recent completed (or edited Set 2 -> Set 3) set prior to s today for real-time Set 2 -> Set 3 cascade
+          // Find most recent completed (or explicitly manually edited) set prior to s today.
+          // NEVER cascade an untouched/stale unlogged Set 2 onto Set 3 (which previously dropped Set 3's
+          // "From Wk X • Day Y" label and pinned it to stale 70 lbs x 10!).
           let priorLoggedTodayEntry = null;
           for (let prevS = s - 1; prevS >= 1; prevS--) {
             const pEntry = getLogEntry(week, dayIdx, ex.id, prevS);
-            if (pEntry && (pEntry.done || (prevS === 2 && s >= 3 && ((pEntry.weight !== undefined && pEntry.weight !== '') || (pEntry.reps !== undefined && pEntry.reps !== ''))))) {
+            const pIsExplicitManual = Boolean(pEntry && !pEntry.done && !pEntry.skipped && (pEntry.manualEdited === true || pEntry.manualRepOverride === true));
+            if (pEntry && (pEntry.done || pIsExplicitManual)) {
               priorLoggedTodayEntry = pEntry;
               break;
             }
@@ -22700,7 +22712,10 @@
                     ? (defaultKgConverted ? defaultKgConverted.rounded : 0)
                     : (baseDefaultLbs > 0 ? Math.max(2.5, baseDefaultLbs) : 0)));
 
-          const isStaleAutoPrefill = Boolean(existing && !isDone && !isSkippedSet && existing.autoPrefilled === true && !existing.manualEdited && !existing.manualRepOverride);
+          // Any unlogged row without explicit manual edit flags (`manualEdited`, `manualRepOverride`, `pyramidCascaded`)
+          // is treated as stale/auto-prefilled so a newer completed session ALWAYS supersedes stale 70 lbs x 10 migrations.
+          const isManualUnloggedEdit = Boolean(existing && !isDone && !isSkippedSet && (existing.manualEdited === true || existing.manualRepOverride === true || existing.pyramidCascaded === true));
+          const isStaleAutoPrefill = Boolean(existing && !isDone && !isSkippedSet && !isManualUnloggedEdit);
           const rawLoggedWeight = (!isStaleAutoPrefill && existing && existing.weight !== undefined && existing.weight !== '') ? String(existing.weight) : '';
           let prevWeekCarryWeight = '';
           if (hasChronoSuggestion && prevSuggestion.weight !== undefined && prevSuggestion.weight !== '') {
@@ -22740,26 +22755,25 @@
           } else if (isDone) {
             suggestedWeightVal = (existing && existing.weight !== undefined && existing.weight !== '') ? String(existing.weight) : String(defaultTotalPlaceholder);
             suggestedRepsVal = (existing && existing.reps !== undefined && existing.reps !== '') ? String(existing.reps) : String(defaultNumericReps);
-          } else if (s > 1 && priorLoggedTodayEntry) {
-            suggestedWeightVal = rawLoggedWeight !== ''
-              ? rawLoggedWeight
-              : ((priorLoggedTodayEntry.weight !== undefined && priorLoggedTodayEntry.weight !== '') ? String(priorLoggedTodayEntry.weight) : String(defaultTotalPlaceholder));
-            if (isPyramidPullupEx) {
-              suggestedRepsVal = hasExplicitPyramidReps
-                ? String(existing.reps)
-                : String(s);
-            } else if (hasExplicitNonAutoReps) {
-              suggestedRepsVal = String(existing.reps);
-            } else {
-              suggestedRepsVal = (priorLoggedTodayEntry.reps !== undefined && priorLoggedTodayEntry.reps !== '') ? String(priorLoggedTodayEntry.reps) : String(defaultNumericReps);
-            }
-          } else if (!isSet1LoggedToday && (hasChronoSuggestion || mostRecentHistoricalWeight || (prevSuggestion && (prevWeekCarryWeight !== '' || (prevSuggestion.reps !== undefined && prevSuggestion.reps !== ''))))) {
+          } else if (isManualUnloggedEdit) {
             suggestedWeightVal = rawLoggedWeight !== '' ? rawLoggedWeight : (prevWeekCarryWeight !== '' ? prevWeekCarryWeight : String(defaultTotalPlaceholder));
             suggestedRepsVal = isPyramidPullupEx
               ? (hasExplicitPyramidReps ? String(existing.reps) : String(s))
               : (hasExplicitNonAutoReps
                   ? String(existing.reps)
                   : ((prevSuggestion && prevSuggestion.reps !== undefined && prevSuggestion.reps !== '') ? String(prevSuggestion.reps) : ''));
+          } else if (s > 1 && priorLoggedTodayEntry) {
+            suggestedWeightVal = (priorLoggedTodayEntry.weight !== undefined && priorLoggedTodayEntry.weight !== '') ? String(priorLoggedTodayEntry.weight) : String(defaultTotalPlaceholder);
+            if (isPyramidPullupEx) {
+              suggestedRepsVal = String(s);
+            } else {
+              suggestedRepsVal = (priorLoggedTodayEntry.reps !== undefined && priorLoggedTodayEntry.reps !== '') ? String(priorLoggedTodayEntry.reps) : String(defaultNumericReps);
+            }
+          } else if (!isSet1LoggedToday && (hasChronoSuggestion || mostRecentHistoricalWeight || (prevSuggestion && (prevWeekCarryWeight !== '' || (prevSuggestion.reps !== undefined && prevSuggestion.reps !== ''))))) {
+            suggestedWeightVal = prevWeekCarryWeight !== '' ? prevWeekCarryWeight : String(defaultTotalPlaceholder);
+            suggestedRepsVal = isPyramidPullupEx
+              ? String(s)
+              : ((prevSuggestion && prevSuggestion.reps !== undefined && prevSuggestion.reps !== '') ? String(prevSuggestion.reps) : '');
             if (hasChronoSuggestion && prevSuggestion.chronoLabel) {
               prevWeekHintHtml = `<div data-prev-week-hint="${logKey}" data-testid="chrono-source-hint-${logKey}" class="text-[0.6875rem] font-semibold text-sky-300 leading-snug pb-1 border-b border-slate-800/70" style="grid-column: 1 / -1;">${prevSuggestion.chronoLabel}</div>`;
             } else {
@@ -22769,6 +22783,17 @@
                 : '';
               const prevRPart = (mostRecentHistoricalWeight && mostRecentHistoricalWeight.reps) || (prevSuggestion && prevSuggestion.reps) || defaultNumericReps;
               prevWeekHintHtml = `<div data-prev-week-hint="${logKey}" class="text-[0.625rem] font-semibold text-sky-400/95 leading-tight pb-1 border-b border-slate-800/70" style="grid-column: 1 / -1;">Last (${prevSrc}): ${prevWPart}${prevRPart}</div>`;
+            }
+            // Refresh stale unlogged entry in-memory so old migration prefills (e.g. 70 lbs x 10) never linger
+            if (isStaleAutoPrefill && state.workoutLogs && state.workoutLogs[logKey] && !state.workoutLogs[logKey].done) {
+              state.workoutLogs[logKey] = Object.assign({}, state.workoutLogs[logKey], {
+                weight: suggestedWeightVal,
+                reps: suggestedRepsVal,
+                done: false,
+                isLogged: false,
+                autoPrefilled: true,
+                unit: exUnit
+              });
             }
           } else {
             suggestedWeightVal = rawLoggedWeight !== '' ? rawLoggedWeight : (prevWeekCarryWeight !== '' ? prevWeekCarryWeight : '');
@@ -23693,11 +23718,42 @@
               <!-- Active Set Logger: Focused strictly on Sets, Reps & Weight (Machine Photo & Demo Loop live exclusively on the parent Exercise Overview Card) -->
               <!-- Task 1: Deterministic Double Progression Target Banner (Objective Weight & Reps Only — Zero RPE/RIR Required) -->
               ${!isCardioEx && !isTimedHold && typeof window.evaluateExerciseDoubleProgressionFromGymState === 'function' ? (() => {
+                const dpCanonicalId = ex.exerciseID || resolveCanonicalExerciseIdInline(ex.id, displayExName);
+                const dpActiveChildVariantId = getActiveChildVariantIdForExerciseInline(ex.id);
+                const dpIsNonDefaultVariant = !/__default$/i.test(dpActiveChildVariantId);
+                const dpVariantLogs = {};
+                if (state.workoutLogs && typeof state.workoutLogs === 'object') {
+                  Object.keys(state.workoutLogs).forEach((lk) => {
+                    const item = state.workoutLogs[lk];
+                    if (!item || typeof item !== 'object') return;
+                    if (
+                      item.childVariantId &&
+                      item.childVariantId !== dpActiveChildVariantId &&
+                      !(dpIsNonDefaultVariant === false && /__default$/i.test(item.childVariantId))
+                    ) {
+                      return;
+                    }
+                    if (dpIsNonDefaultVariant && !item.childVariantId) return;
+                    dpVariantLogs[lk] = item;
+                  });
+                }
+                const dpExNamesLookup = typeof buildExerciseNamesLookupForWrapUp === 'function'
+                  ? buildExerciseNamesLookupForWrapUp()
+                  : {};
+                if (ex.id && displayExName) dpExNamesLookup[ex.id] = displayExName;
                 const dp = window.evaluateExerciseDoubleProgressionFromGymState({
-                  gymState: state,
+                  gymState: {
+                    workoutLogs: dpVariantLogs,
+                    exerciseHistory: !dpIsNonDefaultVariant ? (state.exerciseHistory || null) : null,
+                    rirFeedbackBySession: state.rirFeedbackBySession || null
+                  },
                   exerciseId: ex.id,
                   exerciseName: displayExName,
+                  canonicalId: dpCanonicalId,
+                  gymLocationTag: activeGymLocationTag || null,
+                  exerciseNameById: dpExNamesLookup,
                   currentWeek: week,
+                  currentDayIdx: dayIdx,
                   daySlotIndex: ex.id === 'cable_ab_crunch' ? dayIdx : slotIdx,
                   targetSets: ex.sets,
                   repRangeLabel: String(ex.reps || '8-12'),

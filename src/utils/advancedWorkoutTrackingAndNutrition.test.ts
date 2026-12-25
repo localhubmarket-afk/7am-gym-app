@@ -17,6 +17,7 @@ import {
   reconcileTimerOnWakeOrReload,
   resolveDualMediaExercisePresentation,
   resolveMostRecentChronologicalSession,
+  resolveUnloggedSetPrefillsFromLatestSession,
   resolveMultiFrequencyFamilyKey,
   resolveRirSegmentSelection,
   resolveWarmupExpandedAfterItemToggle,
@@ -610,5 +611,145 @@ test('13. Test C (Timestamp tie-breaker / out-of-order day + bonus slot): newer 
   assert.equal(lastHist.sourceLabel, 'Wk 6 • Day 5');
   assert.equal(lastHist.weight, '85');
   assert.equal(lastHist.reps, '14');
+});
+
+test('14. Unified Target & Per-Set Prefill — Test A: Week 3 (3 sets @ 70x10) vs Week 5 Day 4 (2 sets @ 100x6) prefills Week 6 Sets 1-3 at 100x6 and Target uses 100 lbs (never 70 lbs)', () => {
+  const workoutLogs: Record<string, any> = {
+    // Older Week 3 logged 3 full sets at 70 lbs x 10
+    w3_3_fri_lat_row_1: { weight: '70', reps: '10', unit: 'lbs', done: true },
+    w3_3_fri_lat_row_2: { weight: '70', reps: '10', unit: 'lbs', done: true },
+    w3_3_fri_lat_row_3: { weight: '70', reps: '10', unit: 'lbs', done: true },
+    // Newer Week 5 Day 4 logged ONLY 2 sets at 100 lbs x 6 (Set 3 unlogged/missing)
+    w5_3_fri_lat_row_1: { weight: '100', reps: '6', unit: 'lbs', done: true },
+    w5_3_fri_lat_row_2: { weight: '100', reps: '6', unit: 'lbs', done: true }
+  };
+
+  // 1. Per-set unlogged prefills for Week 6 Day 4 (3 prescribed sets)
+  const prefills = resolveUnloggedSetPrefillsFromLatestSession({
+    exId: 'fri_lat_row',
+    exName: 'Lat Focused Cable Row',
+    canonicalId: 'fri_lat_row',
+    currentWeek: 6,
+    currentDayIdx: 3,
+    currentSlotIdx: 3,
+    targetSets: 3,
+    defaultWeight: 70,
+    defaultReps: 10,
+    targetUnit: 'lbs',
+    workoutLogs
+  });
+
+  assert.ok(prefills.latestSession);
+  assert.equal(prefills.latestSession.sourceWeek, 5);
+  assert.equal(prefills.latestSession.sourceDayIdx, 3);
+  assert.equal(prefills.sets.length, 3);
+
+  for (const sItem of prefills.sets) {
+    assert.equal(sItem.weight, '100', `Set ${sItem.setIdx} must prefill 100 lbs`);
+    assert.equal(sItem.reps, '6', `Set ${sItem.setIdx} must prefill 6 reps`);
+    assert.equal(sItem.source, 'latest_session');
+    assert.equal(sItem.referenceLabel, 'From Wk 5 • Day 4 · 100 lbs × 6');
+  }
+
+  // 2. Top Target card consumes the EXACT same most-recent completed session (100 lbs, never 70 lbs x 11)
+  const dp = evaluateExerciseDoubleProgressionFromGymState({
+    gymState: { workoutLogs },
+    exerciseId: 'fri_lat_row',
+    exerciseName: 'Lat Focused Cable Row',
+    canonicalId: 'fri_lat_row',
+    currentWeek: 6,
+    currentDayIdx: 3,
+    daySlotIndex: 3,
+    targetSets: 3,
+    repRangeLabel: '10-12',
+    baselineWeight: 70,
+    unit: 'lbs'
+  });
+
+  assert.equal(dp.sourceWeek, 5);
+  assert.equal(dp.sourceDayIdx, 3);
+  assert.equal(dp.previousWeight, 100);
+  assert.equal(dp.nextTargetWeight, 100);
+  assert.equal(dp.nextTargetLabel.includes('100 lbs'), true);
+  assert.equal(dp.nextTargetLabel.includes('70 lbs'), false);
+  assert.equal(dp.plainEnglishSummary.includes('100 lbs'), true);
+  assert.equal(dp.plainEnglishSummary.includes('70 lbs'), false);
+});
+
+test('15. Unified Target & Per-Set Prefill — Test B: Stale unlogged Week 6 Set 3 (70x10, manualEdited unset) updates to 100x6 from Week 5 Day 4', () => {
+  const workoutLogs: Record<string, any> = {
+    w3_3_fri_lat_row_1: { weight: '70', reps: '10', unit: 'lbs', done: true },
+    w3_3_fri_lat_row_2: { weight: '70', reps: '10', unit: 'lbs', done: true },
+    w3_3_fri_lat_row_3: { weight: '70', reps: '10', unit: 'lbs', done: true },
+    w5_3_fri_lat_row_1: { weight: '100', reps: '6', unit: 'lbs', done: true },
+    w5_3_fri_lat_row_2: { weight: '100', reps: '6', unit: 'lbs', done: true },
+    // Stale unlogged rows from a prior migration (note: autoPrefilled omitted / unset, manualEdited unset)
+    w6_3_fri_lat_row_2: { weight: '100', reps: '6', unit: 'lbs', done: false },
+    w6_3_fri_lat_row_3: { weight: '70', reps: '10', unit: 'lbs', done: false }
+  };
+
+  const prefills = resolveUnloggedSetPrefillsFromLatestSession({
+    exId: 'fri_lat_row',
+    exName: 'Lat Focused Cable Row',
+    canonicalId: 'fri_lat_row',
+    currentWeek: 6,
+    currentDayIdx: 3,
+    currentSlotIdx: 3,
+    targetSets: 3,
+    defaultWeight: 70,
+    defaultReps: 10,
+    targetUnit: 'lbs',
+    workoutLogs
+  });
+
+  const set3 = prefills.sets[2];
+  assert.equal(set3.setIdx, 3);
+  assert.equal(set3.weight, '100');
+  assert.equal(set3.reps, '6');
+  assert.equal(set3.source, 'latest_session');
+  assert.equal(set3.referenceLabel, 'From Wk 5 • Day 4 · 100 lbs × 6');
+  assert.equal(set3.shouldOverwriteStaleLog, true);
+
+  // Completed historical sets from Week 3 and Week 5 remain 100% untouched
+  assert.equal(workoutLogs.w3_3_fri_lat_row_3.weight, '70');
+  assert.equal(workoutLogs.w3_3_fri_lat_row_3.done, true);
+  assert.equal(workoutLogs.w5_3_fri_lat_row_2.weight, '100');
+  assert.equal(workoutLogs.w5_3_fri_lat_row_2.done, true);
+});
+
+test('16. Unified Target & Per-Set Prefill — Test C: Explicit manual edit on Set 3 (manualEdited: true) is strictly preserved', () => {
+  const workoutLogs: Record<string, any> = {
+    w5_3_fri_lat_row_1: { weight: '100', reps: '6', unit: 'lbs', done: true },
+    w5_3_fri_lat_row_2: { weight: '100', reps: '6', unit: 'lbs', done: true },
+    // User explicitly edited Set 3 manually in the current Week 6 session
+    w6_3_fri_lat_row_3: { weight: '95', reps: '8', unit: 'lbs', done: false, manualEdited: true }
+  };
+
+  const prefills = resolveUnloggedSetPrefillsFromLatestSession({
+    exId: 'fri_lat_row',
+    exName: 'Lat Focused Cable Row',
+    canonicalId: 'fri_lat_row',
+    currentWeek: 6,
+    currentDayIdx: 3,
+    currentSlotIdx: 3,
+    targetSets: 3,
+    defaultWeight: 70,
+    defaultReps: 10,
+    targetUnit: 'lbs',
+    workoutLogs
+  });
+
+  // Sets 1 and 2 still prefill from Week 5 Day 4 (100 x 6)
+  assert.equal(prefills.sets[0].weight, '100');
+  assert.equal(prefills.sets[0].reps, '6');
+  assert.equal(prefills.sets[1].weight, '100');
+  assert.equal(prefills.sets[1].reps, '6');
+
+  // Set 3 strictly preserves the user's manual edit (95 x 8)
+  const set3 = prefills.sets[2];
+  assert.equal(set3.weight, '95');
+  assert.equal(set3.reps, '8');
+  assert.equal(set3.source, 'manual_edit');
+  assert.equal(set3.shouldOverwriteStaleLog, false);
 });
 

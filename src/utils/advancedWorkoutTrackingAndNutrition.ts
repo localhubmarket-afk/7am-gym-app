@@ -629,6 +629,15 @@ function selectMostRecentSessionByRecency<
   return untimestampedFallback[0] || null;
 }
 
+export interface ChronologicalCompletedSetRecord {
+  setIdx: number;
+  weight: number;
+  reps: number;
+  repsRaw: string;
+  unit: 'lbs' | 'kg';
+  isTooHeavy: boolean;
+}
+
 export interface ChronologicalProgressionResult {
   found: boolean;
   sourceWeek: number | null;
@@ -641,6 +650,8 @@ export interface ChronologicalProgressionResult {
   rirApplied: RirEffortBucket | null;
   rirAdjustmentDelta: number;
   explanationText: string;
+  /** All completed working sets from the single most recent completed session, converted to `unit` */
+  completedSets: ChronologicalCompletedSetRecord[];
 }
 
 /**
@@ -881,13 +892,28 @@ export function resolveMostRecentChronologicalSession(input: {
   }
 
   const desiredUnit: 'lbs' | 'kg' = input.targetUnit || chosenSet.unit;
-  let baseWeightInDesiredUnit = chosenSet.weight;
-  if (!input.isCablePinMode && chosenSet.weight > 0 && chosenSet.unit !== desiredUnit) {
-    const conv = convertWeightSmartWholeKg(chosenSet.weight, chosenSet.unit, {
-      isFixedBarbell: /barbell|bench|squat|deadlift|ohp|hip\s*thrust/i.test(input.exName)
-    });
-    if (conv) baseWeightInDesiredUnit = conv.rounded;
-  }
+  const isFixedBarbellEx = /barbell|bench|squat|deadlift|ohp|hip\s*thrust/i.test(input.exName);
+  const convertSetWeightToDesiredUnit = (w: number, setUnit: 'lbs' | 'kg'): number => {
+    if (!input.isCablePinMode && w > 0 && setUnit !== desiredUnit) {
+      const conv = convertWeightSmartWholeKg(w, setUnit, {
+        isFixedBarbell: isFixedBarbellEx
+      });
+      if (conv) return conv.rounded;
+    }
+    return w;
+  };
+  const baseWeightInDesiredUnit = convertSetWeightToDesiredUnit(chosenSet.weight, chosenSet.unit);
+  const completedSets: ChronologicalCompletedSetRecord[] = latest.sets.map((st) => {
+    const parsedRep = parseInt(String(st.reps ?? '').trim(), 10);
+    return {
+      setIdx: st.setIdx,
+      weight: convertSetWeightToDesiredUnit(st.weight, st.unit),
+      reps: Number.isFinite(parsedRep) && parsedRep > 0 ? parsedRep : 0,
+      repsRaw: st.reps,
+      unit: desiredUnit,
+      isTooHeavy: st.isTooHeavy
+    };
+  });
 
   // Check if RIR feedback exists for that exact source session (session map OR set-level feedback)
   const rirMap = input.rirFeedbackBySession || {};
@@ -932,7 +958,8 @@ export function resolveMostRecentChronologicalSession(input: {
       unit: desiredUnit,
       rirApplied: '0',
       rirAdjustmentDelta: 0,
-      explanationText: `Based on ${sourceLabel} (Too Heavy on top set): holding steady at ${baseWeightInDesiredUnit} ${input.isCablePinMode ? 'pin' : desiredUnit} for crisp form.`
+      explanationText: `Based on ${sourceLabel} (Too Heavy on top set): holding steady at ${baseWeightInDesiredUnit} ${input.isCablePinMode ? 'pin' : desiredUnit} for crisp form.`,
+      completedSets
     };
   }
 
@@ -961,7 +988,8 @@ export function resolveMostRecentChronologicalSession(input: {
       unit: desiredUnit,
       rirApplied: effectiveRirBucket,
       rirAdjustmentDelta: rirAdj.deltaWeight,
-      explanationText: `Based on ${sourceLabel} (${effectiveRirBucket} RIR): ${rirAdj.eli12Summary}`
+      explanationText: `Based on ${sourceLabel} (${effectiveRirBucket} RIR): ${rirAdj.eli12Summary}`,
+      completedSets
     };
   }
 
@@ -976,7 +1004,309 @@ export function resolveMostRecentChronologicalSession(input: {
     unit: desiredUnit,
     rirApplied: null,
     rirAdjustmentDelta: 0,
-    explanationText: `Matched from your most recent session (${sourceLabel}).`
+    explanationText: `Matched from your most recent session (${sourceLabel}).`,
+    completedSets
+  };
+}
+
+export interface CurrentSessionSetEntry extends HistoricalSetEntry {
+  autoPrefilled?: boolean;
+  manualEdited?: boolean;
+  manualRepOverride?: boolean;
+  pyramidCascaded?: boolean;
+}
+
+export interface ResolvedUnloggedSetPrefillItem {
+  setIdx: number;
+  weight: string;
+  reps: string;
+  unit: 'lbs' | 'kg';
+  source: 'completed' | 'skipped' | 'manual_edit' | 'current_session_cascade' | 'latest_session' | 'baseline';
+  referenceLabel: string;
+  sourceWeek: number | null;
+  sourceDayIdx: number | null;
+  shouldOverwriteStaleLog: boolean;
+}
+
+export interface ResolvedExerciseSetPrefillsResult {
+  latestSession: ChronologicalProgressionResult | null;
+  sets: ResolvedUnloggedSetPrefillItem[];
+}
+
+export function isExplicitManualUnloggedEdit(
+  entry: CurrentSessionSetEntry | null | undefined
+): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  if (entry.done === true || entry.skipped === true) return false;
+  return Boolean(
+    entry.manualEdited === true ||
+      entry.manualRepOverride === true ||
+      entry.pyramidCascaded === true
+  );
+}
+
+/**
+ * Unified Single Source of Truth for Per-Set Unlogged Prefills (Set 1, Set 2, Set 3, ...):
+ * - Consumes `resolveMostRecentChronologicalSession` once so all unlogged sets and the
+ *   Target card share the exact same most-recent completed session.
+ * - Carries the latest completed working set weight & reps across ALL remaining unlogged
+ *   sets (even when the prior session had fewer logged sets than today's prescribed sets).
+ * - Overwrites stale unlogged rows (including legacy rows where `autoPrefilled` was unset)
+ *   whenever `done !== true` and `manualEdited !== true`.
+ * - Strictly preserves completed sets (`done === true`) and explicit manual edits
+ *   (`manualEdited: true` / `manualRepOverride: true`).
+ */
+export function resolveUnloggedSetPrefillsFromLatestSession(input: {
+  exId: string;
+  exName: string;
+  canonicalId?: string | null;
+  gymLocationTag?: string | null;
+  currentWeek: number;
+  currentDayIdx: number;
+  currentSlotIdx?: number | null;
+  targetSets: number;
+  defaultWeight?: number | string;
+  defaultReps?: number | string;
+  targetUnit?: 'lbs' | 'kg';
+  isCablePinMode?: boolean;
+  isBodyweight?: boolean;
+  isPyramidPullup?: boolean;
+  workoutLogs: Record<string, CurrentSessionSetEntry> | null | undefined;
+  exerciseHistory?: Record<string, HistoricalExerciseSessionInput[]> | null;
+  rirFeedbackBySession?: Record<string, RirSessionFeedbackEntry> | null;
+  exerciseNameById?: Record<string, string> | null;
+  currentSessionEntriesBySet?: Record<number, CurrentSessionSetEntry | null | undefined> | null;
+}): ResolvedExerciseSetPrefillsResult {
+  const safeSets = Math.max(1, Math.floor(Number(input.targetSets) || 3));
+  const unit: 'lbs' | 'kg' = input.targetUnit === 'kg' ? 'kg' : 'lbs';
+  const safeWeek = Math.max(1, Math.floor(Number(input.currentWeek) || 1));
+  const safeDayIdx = Math.max(0, Math.floor(Number(input.currentDayIdx) || 0));
+  const safeSlotIdx =
+    typeof input.currentSlotIdx === 'number' &&
+    Number.isFinite(input.currentSlotIdx) &&
+    input.currentSlotIdx >= 0
+      ? Math.floor(input.currentSlotIdx)
+      : safeDayIdx;
+
+  const latestSession = resolveMostRecentChronologicalSession({
+    exId: input.exId,
+    exName: input.exName,
+    canonicalId: input.canonicalId,
+    gymLocationTag: input.gymLocationTag,
+    currentWeek: safeWeek,
+    currentDayIdx: safeDayIdx,
+    currentSlotIdx: safeSlotIdx,
+    workoutLogs: input.workoutLogs,
+    exerciseHistory: input.exerciseHistory,
+    rirFeedbackBySession: input.rirFeedbackBySession,
+    exerciseNameById: input.exerciseNameById,
+    targetUnit: unit,
+    isCablePinMode: input.isCablePinMode
+  });
+
+  const logs = input.workoutLogs || {};
+  const getTodayEntry = (s: number): CurrentSessionSetEntry | null => {
+    if (
+      input.currentSessionEntriesBySet &&
+      Object.prototype.hasOwnProperty.call(input.currentSessionEntriesBySet, s)
+    ) {
+      return input.currentSessionEntriesBySet[s] || null;
+    }
+    const primaryKey = `w${safeWeek}_${safeSlotIdx}_${input.exId}_${s}`;
+    if (logs[primaryKey]) return logs[primaryKey];
+    const dayKey = `w${safeWeek}_${safeDayIdx}_${input.exId}_${s}`;
+    if (logs[dayKey]) return logs[dayKey];
+    if (safeWeek === 1) {
+      const legacyKey = `${safeSlotIdx}_${input.exId}_${s}`;
+      if (logs[legacyKey]) return logs[legacyKey];
+    }
+    return null;
+  };
+
+  const defaultWeightStr =
+    input.isBodyweight
+      ? '0'
+      : input.defaultWeight !== undefined &&
+          input.defaultWeight !== null &&
+          String(input.defaultWeight).trim() !== ''
+        ? String(input.defaultWeight).trim()
+        : '';
+  const defaultRepsStr =
+    input.defaultReps !== undefined &&
+    input.defaultReps !== null &&
+    String(input.defaultReps).trim() !== ''
+      ? String(input.defaultReps).trim()
+      : '';
+
+  const buildRefLabel = (sess: ChronologicalProgressionResult | null): string => {
+    if (!sess || !sess.found) return '';
+    const shortSource = String(sess.sourceLabel || '').replace(/\s*\(Earlier This Week\)\s*/i, '').trim();
+    const wDisplay = input.isCablePinMode
+      ? `Pin ${sess.baseWeight}`
+      : sess.baseWeight > 0
+        ? `${sess.baseWeight} ${sess.unit}`
+        : '';
+    const repsPart = sess.reps ? ` × ${sess.reps}` : '';
+    const perfPart = wDisplay ? `${wDisplay}${repsPart}` : sess.reps ? `${sess.reps} reps` : '';
+    return perfPart ? `From ${shortSource} · ${perfPart}` : `From ${shortSource}`;
+  };
+
+  const latestRefLabel = buildRefLabel(latestSession);
+  const latestWeightStr =
+    latestSession && latestSession.found && latestSession.suggestedWeight > 0
+      ? String(latestSession.suggestedWeight)
+      : defaultWeightStr;
+  const latestRepsStr =
+    latestSession && latestSession.found && String(latestSession.reps || '').trim() !== ''
+      ? String(latestSession.reps).trim()
+      : defaultRepsStr;
+
+  const resolvedSets: ResolvedUnloggedSetPrefillItem[] = [];
+
+  for (let s = 1; s <= safeSets; s++) {
+    const existing = getTodayEntry(s);
+    const isDone = Boolean(existing && existing.done === true);
+    const isSkipped = Boolean(existing && existing.skipped === true && !isDone);
+    const isManual = isExplicitManualUnloggedEdit(existing);
+
+    if (isSkipped) {
+      resolvedSets.push({
+        setIdx: s,
+        weight: '',
+        reps: '',
+        unit,
+        source: 'skipped',
+        referenceLabel: '',
+        sourceWeek: null,
+        sourceDayIdx: null,
+        shouldOverwriteStaleLog: false
+      });
+      continue;
+    }
+
+    if (isDone) {
+      resolvedSets.push({
+        setIdx: s,
+        weight:
+          existing && existing.weight !== undefined && String(existing.weight).trim() !== ''
+            ? String(existing.weight)
+            : latestWeightStr,
+        reps:
+          existing && existing.reps !== undefined && String(existing.reps).trim() !== ''
+            ? String(existing.reps)
+            : latestRepsStr,
+        unit: existing && existing.unit === 'kg' ? 'kg' : unit,
+        source: 'completed',
+        referenceLabel: '',
+        sourceWeek: safeWeek,
+        sourceDayIdx: safeDayIdx,
+        shouldOverwriteStaleLog: false
+      });
+      continue;
+    }
+
+    if (isManual && existing) {
+      const preservedWeight =
+        existing.weight !== undefined && String(existing.weight).trim() !== ''
+          ? String(existing.weight)
+          : latestWeightStr;
+      const preservedReps =
+        existing.reps !== undefined && String(existing.reps).trim() !== ''
+          ? String(existing.reps)
+          : input.isPyramidPullup
+            ? String(s)
+            : latestRepsStr;
+      resolvedSets.push({
+        setIdx: s,
+        weight: preservedWeight,
+        reps: preservedReps,
+        unit: existing.unit === 'kg' ? 'kg' : unit,
+        source: 'manual_edit',
+        referenceLabel: '',
+        sourceWeek: null,
+        sourceDayIdx: null,
+        shouldOverwriteStaleLog: false
+      });
+      continue;
+    }
+
+    // Check if an earlier set in TODAY's session was completed (`done`) or manually edited (`manualEdited`)
+    let priorActiveToday: CurrentSessionSetEntry | null = null;
+    for (let prevS = s - 1; prevS >= 1; prevS--) {
+      const cand = getTodayEntry(prevS);
+      if (cand && (cand.done === true || isExplicitManualUnloggedEdit(cand))) {
+        priorActiveToday = cand;
+        break;
+      }
+    }
+
+    if (s > 1 && priorActiveToday) {
+      const cascadeWeight =
+        priorActiveToday.weight !== undefined && String(priorActiveToday.weight).trim() !== ''
+          ? String(priorActiveToday.weight)
+          : latestWeightStr;
+      const cascadeReps = input.isPyramidPullup
+        ? String(s)
+        : priorActiveToday.reps !== undefined && String(priorActiveToday.reps).trim() !== ''
+          ? String(priorActiveToday.reps)
+          : latestRepsStr;
+      const existingChanged =
+        Boolean(existing) &&
+        (String(existing?.weight ?? '') !== cascadeWeight ||
+          String(existing?.reps ?? '') !== cascadeReps ||
+          existing?.autoPrefilled !== true);
+      resolvedSets.push({
+        setIdx: s,
+        weight: cascadeWeight,
+        reps: cascadeReps,
+        unit,
+        source: 'current_session_cascade',
+        referenceLabel: latestRefLabel,
+        sourceWeek: latestSession?.sourceWeek ?? null,
+        sourceDayIdx: latestSession?.sourceDayIdx ?? null,
+        shouldOverwriteStaleLog: existingChanged
+      });
+      continue;
+    }
+
+    if (latestSession && latestSession.found) {
+      const targetReps = input.isPyramidPullup ? String(s) : latestRepsStr;
+      const existingChanged =
+        Boolean(existing) &&
+        (String(existing?.weight ?? '') !== latestWeightStr ||
+          String(existing?.reps ?? '') !== targetReps ||
+          existing?.autoPrefilled !== true);
+      resolvedSets.push({
+        setIdx: s,
+        weight: latestWeightStr,
+        reps: targetReps,
+        unit: latestSession.unit || unit,
+        source: 'latest_session',
+        referenceLabel: latestRefLabel,
+        sourceWeek: latestSession.sourceWeek,
+        sourceDayIdx: latestSession.sourceDayIdx,
+        shouldOverwriteStaleLog: existingChanged
+      });
+      continue;
+    }
+
+    const baseReps = input.isPyramidPullup ? String(s) : defaultRepsStr;
+    resolvedSets.push({
+      setIdx: s,
+      weight: defaultWeightStr,
+      reps: baseReps,
+      unit,
+      source: 'baseline',
+      referenceLabel: '',
+      sourceWeek: null,
+      sourceDayIdx: null,
+      shouldOverwriteStaleLog: false
+    });
+  }
+
+  return {
+    latestSession,
+    sets: resolvedSets
   };
 }
 

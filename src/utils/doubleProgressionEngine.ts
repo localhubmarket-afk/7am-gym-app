@@ -7,6 +7,13 @@
  * and kept strictly behind an opt-in Advanced Settings toggle.
  */
 
+import {
+  resolveMostRecentChronologicalSession,
+  type HistoricalExerciseSessionInput,
+  type HistoricalSetEntry,
+  type RirSessionFeedbackEntry
+} from './advancedWorkoutTrackingAndNutrition';
+
 export type WeightUnit = 'lbs' | 'kg';
 
 export interface ObjectiveSetEntry {
@@ -52,6 +59,9 @@ export interface DoubleProgressionResult {
   nextTargetLabel: string;
   weightDelta: number;
   plainEnglishSummary: string;
+  sourceWeek?: number | null;
+  sourceDayIdx?: number | null;
+  sourceLabel?: string;
 }
 
 export const ADVANCED_SUBJECTIVE_STORAGE_KEY = 'budget_gym_advanced_subjective_v1';
@@ -245,91 +255,27 @@ export function calculateDoubleProgressionTarget(
   };
 }
 
-function parseDoubleProgressionLogKey(key: string): {
-  week: number;
-  dayIdx: number;
-  exId: string;
-  setIdx: number;
-} | null {
-  const mBonus = /^w(\d+)_d(\d+)_ai_bonus_(.+)_(?:s)?(\d+)$/i.exec(key);
-  if (mBonus) {
-    return {
-      week: parseInt(mBonus[1], 10),
-      dayIdx: parseInt(mBonus[2], 10),
-      exId: mBonus[3],
-      setIdx: parseInt(mBonus[4], 10)
-    };
-  }
-  const mBonusSlot = /^w(\d+)_d(\d+)_bonus_slot\d+_(.+)_(?:s)?(\d+)$/i.exec(key);
-  if (mBonusSlot) {
-    return {
-      week: parseInt(mBonusSlot[1], 10),
-      dayIdx: parseInt(mBonusSlot[2], 10),
-      exId: mBonusSlot[3],
-      setIdx: parseInt(mBonusSlot[4], 10)
-    };
-  }
-  const mWeek = /^w(\d+)_(?:d)?(\d+)_(.+)_(?:s)?(\d+)$/i.exec(key);
-  if (mWeek) {
-    return {
-      week: parseInt(mWeek[1], 10),
-      dayIdx: parseInt(mWeek[2], 10),
-      exId: mWeek[3],
-      setIdx: parseInt(mWeek[4], 10)
-    };
-  }
-  const mLegacy = /^(\d+)_(.+)_(\d+)$/i.exec(key);
-  if (mLegacy) {
-    return {
-      week: 1,
-      dayIdx: parseInt(mLegacy[1], 10),
-      exId: mLegacy[2],
-      setIdx: parseInt(mLegacy[3], 10)
-    };
-  }
-  return null;
-}
-
-function parseDoubleProgressionTimestampMs(entry: Record<string, unknown> | null | undefined): number {
-  if (!entry || typeof entry !== 'object') return 0;
-  const cands = [entry.completedAt, entry.loggedAt, entry.updatedAt];
-  let best = 0;
-  for (const raw of cands) {
-    if (typeof raw === 'number' && Number.isFinite(raw) && raw > best) {
-      best = raw;
-    } else if (typeof raw === 'string' && raw.trim()) {
-      const parsed = Date.parse(raw.trim());
-      if (Number.isFinite(parsed) && parsed > best) {
-        best = parsed;
-      } else {
-        const asNum = Number(raw.trim());
-        if (Number.isFinite(asNum) && asNum > best) best = asNum;
-      }
-    }
-  }
-  return best;
-}
-
-function normalizeExerciseNameForDoubleProgression(rawName?: string | null): string {
-  return String(rawName || '')
-    .toLowerCase()
-    .replace(/\([^)]*\)/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
 /**
- * Reads gym_state.workoutLogs for a specific exercise across EVERY (week, day) slot —
- * including earlier days in the SAME week (e.g., daily Abs logged yesterday on Day 1
- * when viewing Day 2), out-of-order timestamped days, and prior weeks — and computes
- * its deterministic Double Progression target from the single most recent completed session.
+ * Reads gym_state.workoutLogs & exerciseHistory using the EXACT SAME canonical
+ * `resolveMostRecentChronologicalSession` single source of truth as per-set prefills
+ * (including earlier days in the SAME week, out-of-order timestamped days, canonical
+ * aliases, multi-frequency families, and prior weeks) and computes its deterministic
+ * Double Progression target from that single most recent completed session.
  */
 export function evaluateExerciseDoubleProgressionFromGymState(options: {
-  gymState: { workoutLogs?: Record<string, ObjectiveSetEntry> | null } | null | undefined;
+  gymState: {
+    workoutLogs?: Record<string, ObjectiveSetEntry & HistoricalSetEntry> | null;
+    exerciseHistory?: Record<string, HistoricalExerciseSessionInput[]> | null;
+    rirFeedbackBySession?: Record<string, RirSessionFeedbackEntry> | null;
+  } | null | undefined;
   exerciseId: string;
   exerciseName: string;
+  canonicalId?: string | null;
+  gymLocationTag?: string | null;
+  exerciseNameById?: Record<string, string> | null;
   currentWeek: number;
   daySlotIndex: number;
+  currentDayIdx?: number | null;
   targetSets: number;
   repRangeLabel: string;
   baselineWeight: number;
@@ -339,16 +285,31 @@ export function evaluateExerciseDoubleProgressionFromGymState(options: {
   const logs = options.gymState?.workoutLogs || {};
   const safeWeek = Math.max(1, Math.min(12, Math.floor(Number(options.currentWeek) || 1)));
   const safeSlot = Math.max(0, Math.min(6, Math.floor(Number(options.daySlotIndex) || 0)));
-  const targetIdLower = String(options.exerciseId || '').trim().toLowerCase();
-  const targetNormName = normalizeExerciseNameForDoubleProgression(options.exerciseName);
+  const safeDayIdx =
+    typeof options.currentDayIdx === 'number' &&
+    Number.isFinite(options.currentDayIdx) &&
+    options.currentDayIdx >= 0
+      ? Math.max(0, Math.min(6, Math.floor(options.currentDayIdx)))
+      : safeSlot;
+  const targetUnit: WeightUnit = options.unit === 'kg' ? 'kg' : 'lbs';
 
   const collectSetsForCurrentSlot = (): ObjectiveSetEntry[] => {
     const sets: ObjectiveSetEntry[] = [];
+    const candidateDayIndices = safeDayIdx === safeSlot ? [safeSlot] : [safeSlot, safeDayIdx];
     for (let s = 1; s <= Math.max(options.targetSets, 6); s++) {
-      const key = `w${safeWeek}_${safeSlot}_${options.exerciseId}_${s}`;
-      const legacyKey = safeWeek === 1 ? `${safeSlot}_${options.exerciseId}_${s}` : '';
-      const entry = logs[key] || (legacyKey ? logs[legacyKey] : undefined);
-      if (entry && (entry.done === true || entry.isLogged === true) && (entry as Record<string, unknown>).skipped !== true) {
+      let entry: (ObjectiveSetEntry & HistoricalSetEntry) | undefined;
+      for (const idx of candidateDayIndices) {
+        const key = `w${safeWeek}_${idx}_${options.exerciseId}_${s}`;
+        const legacyKey = safeWeek === 1 ? `${idx}_${options.exerciseId}_${s}` : '';
+        entry = logs[key] || (legacyKey ? logs[legacyKey] : undefined);
+        if (entry) break;
+      }
+      if (
+        entry &&
+        (entry.done === true || (entry.done === undefined && entry.isLogged === true)) &&
+        entry.isLogged !== false &&
+        (entry as Record<string, unknown>).skipped !== true
+      ) {
         sets.push(entry);
       }
     }
@@ -356,110 +317,58 @@ export function evaluateExerciseDoubleProgressionFromGymState(options: {
   };
 
   // Prefer the active day slot if completed sets already exist today;
-  // otherwise scan ALL other (week, day) slots by true recency (including earlier same-week days).
+  // otherwise consume the EXACT SAME canonical single source of truth as per-set prefills.
   let sourceSets = collectSetsForCurrentSlot();
+  let sourceWeek: number | null = sourceSets.length > 0 ? safeWeek : null;
+  let sourceDayIdx: number | null = sourceSets.length > 0 ? safeDayIdx : null;
+  let sourceLabel = sourceSets.length > 0 ? `Wk ${safeWeek} • Day ${safeDayIdx + 1}` : '';
+
   if (sourceSets.length === 0) {
-    interface SessionGroup {
-      week: number;
-      dayIdx: number;
-      latestTs: number;
-      sets: Array<{ setIdx: number; entry: ObjectiveSetEntry }>;
-    }
-    const grouped: Record<string, SessionGroup> = {};
-
-    Object.entries(logs).forEach(([key, entry]) => {
-      if (!entry || typeof entry !== 'object') return;
-      const entryRec = entry as Record<string, unknown>;
-      if (entryRec.skipped === true) return;
-      const isCompleted =
-        entry.done === true || (entry.done === undefined && entry.isLogged === true);
-      if (!isCompleted || entry.isLogged === false) return;
-
-      const parsed = parseDoubleProgressionLogKey(key);
-      if (!parsed) return;
-      if (parsed.week === safeWeek && parsed.dayIdx === safeSlot) return;
-
-      const logIdLower = parsed.exId.toLowerCase();
-      const logNormName = normalizeExerciseNameForDoubleProgression(
-        typeof entryRec.exName === 'string' ? entryRec.exName : ''
-      );
-      const idMatches = logIdLower === targetIdLower;
-      const nameMatches = targetNormName.length >= 3 && logNormName === targetNormName;
-      if (!idMatches && !nameMatches) return;
-
-      const ts = parseDoubleProgressionTimestampMs(entryRec);
-      const bucketKey = `w${parsed.week}_d${parsed.dayIdx}_${logIdLower}`;
-      if (!grouped[bucketKey]) {
-        grouped[bucketKey] = {
-          week: parsed.week,
-          dayIdx: parsed.dayIdx,
-          latestTs: ts,
-          sets: []
-        };
-      } else if (ts > grouped[bucketKey].latestTs) {
-        grouped[bucketKey].latestTs = ts;
-      }
-      grouped[bucketKey].sets.push({ setIdx: parsed.setIdx, entry });
+    const chrono = resolveMostRecentChronologicalSession({
+      exId: options.exerciseId,
+      exName: options.exerciseName,
+      canonicalId: options.canonicalId || null,
+      gymLocationTag: options.gymLocationTag || null,
+      currentWeek: safeWeek,
+      currentDayIdx: safeDayIdx,
+      currentSlotIdx: safeSlot,
+      workoutLogs: logs,
+      exerciseHistory: options.gymState?.exerciseHistory || null,
+      rirFeedbackBySession: options.gymState?.rirFeedbackBySession || null,
+      exerciseNameById: options.exerciseNameById || null,
+      targetUnit
     });
 
-    const sessions = Object.values(grouped).filter((g) => g.sets.length > 0);
-    if (sessions.length > 0) {
-      const isPrior = (g: SessionGroup): boolean =>
-        g.week < safeWeek || (g.week === safeWeek && g.dayIdx < safeSlot);
-
-      const timestamped = sessions
-        .filter((g) => g.latestTs > 0)
-        .slice()
-        .sort((a, b) => {
-          if (b.latestTs !== a.latestTs) return b.latestTs - a.latestTs;
-          const pDiff = (isPrior(b) ? 1 : 0) - (isPrior(a) ? 1 : 0);
-          if (pDiff !== 0) return pDiff;
-          if (b.week !== a.week) return b.week - a.week;
-          return b.dayIdx - a.dayIdx;
-        });
-
-      const untimestampedAll = sessions.filter((g) => g.latestTs <= 0);
-      const untimestampedPrior = untimestampedAll
-        .filter((g) => isPrior(g))
-        .slice()
-        .sort((a, b) => (b.week !== a.week ? b.week - a.week : b.dayIdx - a.dayIdx));
-
-      const bestTs = timestamped[0] || null;
-      const bestUnts = untimestampedPrior[0] || null;
-      let latestSession: SessionGroup | null = null;
-      if (bestTs && bestUnts) {
-        if (
-          bestUnts.week > bestTs.week ||
-          (bestUnts.week === bestTs.week && isPrior(bestTs) && bestUnts.dayIdx > bestTs.dayIdx)
-        ) {
-          latestSession = bestUnts;
-        } else {
-          latestSession = bestTs;
-        }
-      } else {
-        latestSession =
-          bestTs ||
-          bestUnts ||
-          untimestampedAll.slice().sort((a, b) => (b.week !== a.week ? b.week - a.week : b.dayIdx - a.dayIdx))[0] ||
-          null;
-      }
-
-      if (latestSession) {
-        latestSession.sets.sort((a, b) => a.setIdx - b.setIdx);
-        sourceSets = latestSession.sets.map((s) => s.entry);
-      }
+    if (chrono && chrono.found && Array.isArray(chrono.completedSets) && chrono.completedSets.length > 0) {
+      sourceWeek = chrono.sourceWeek;
+      sourceDayIdx = chrono.sourceDayIdx;
+      sourceLabel = chrono.sourceLabel;
+      sourceSets = chrono.completedSets.map((st) => ({
+        weight: st.weight,
+        reps: st.reps > 0 ? st.reps : st.repsRaw,
+        done: true,
+        isLogged: true,
+        unit: st.unit
+      }));
     }
   }
 
-  return calculateDoubleProgressionTarget({
+  const dpResult = calculateDoubleProgressionTarget({
     exerciseName: options.exerciseName,
     targetSets: options.targetSets,
     repRangeLabel: options.repRangeLabel,
     baselineWeight: options.baselineWeight,
-    unit: options.unit,
+    unit: targetUnit,
     isBodyweight: options.isBodyweight,
     completedSets: sourceSets
   });
+
+  return {
+    ...dpResult,
+    sourceWeek,
+    sourceDayIdx,
+    sourceLabel
+  };
 }
 
 export function loadAdvancedSubjectiveSetting(
