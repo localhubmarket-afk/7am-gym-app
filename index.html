@@ -23529,6 +23529,47 @@
           isPlateCalcOpen ||
           (window.__openExOptionsByEx && window.__openExOptionsByEx[ex.id])
         );
+        const muscleMapInput = !isCardioEx
+          ? {
+              id: ex.id,
+              originalId: ex.originalId,
+              exerciseID: ex.exerciseID,
+              name: displayExName || ex.name,
+              originalName: ex.originalName,
+              targetMuscle: ex.targetMuscle,
+              targetMuscles: ex.targetMuscles,
+              primaryMuscles: ex.primaryMuscles,
+              secondaryMuscles: ex.secondaryMuscles,
+              movementPattern: ex.movementPattern,
+              category: exDisplayCategory,
+              isCardio: isCardioEx,
+              equipType: meta && meta.equipType,
+              notes: ex.notes
+            }
+          : null;
+        const muscleMapResolved =
+          muscleMapInput && typeof window.resolveExerciseMuscles === 'function'
+            ? window.resolveExerciseMuscles(muscleMapInput)
+            : null;
+        const showMuscleMapToggle = Boolean(
+          !isCardioEx &&
+          muscleMapResolved &&
+          !muscleMapResolved.isCardioOnly &&
+          muscleMapResolved.hasTargets
+        );
+        if (showMuscleMapToggle) {
+          if (!window.__muscleMapSpecByPanelKey) window.__muscleMapSpecByPanelKey = {};
+          window.__muscleMapSpecByPanelKey[panelKey] = {
+            input: muscleMapInput,
+            resolved: muscleMapResolved
+          };
+        }
+        const isMuscleMapOpen = Boolean(
+          showMuscleMapToggle &&
+          (typeof window.isMusclePanelOpen === 'function'
+            ? window.isMusclePanelOpen(window.__openExMusclesByEx, panelKey)
+            : Boolean(window.__openExMusclesByEx && window.__openExMusclesByEx[panelKey]))
+        );
         const cardHtml = `
           ${sameFamilyDividerHtml}
           <article id="ex-card-${ex.id}" data-exercise-card-id="${ex.id}" data-exercise-index="${exOrder}" data-exercise-category="${exDisplayCategory}" data-movement-family="${currentFamilyKey}" data-same-family-as-prev="${cardSeparationSpec.dataSameFamilyAttr}" data-canonical-ex-id="${canonicalExId}" data-ex-progress-state="${effectiveExComplete ? 'completed' : (isHighlightedActive ? 'active' : 'not_started')}" style="scroll-margin-top: var(--sticky-header-scroll-offset, 12.5rem);" class="exercise-card-distinct-shell max-w-full min-w-0 overflow-x-clip ${visualProfile ? visualProfile.cardFamilyClass : ''} ${cardSeparationSpec.cardExtraClass} ${
@@ -23638,6 +23679,24 @@
                 >
                   ${hasCustomTutorialForEx ? '▶ Custom Video' : '▶ Demo Loop'}
                 </button>
+                ${showMuscleMapToggle ? `
+                <button
+                  type="button"
+                  data-toggle-muscles="${ex.id}"
+                  data-panel-key="${panelKey}"
+                  data-testid="ex-muscles-toggle-${ex.id}"
+                  aria-expanded="${isMuscleMapOpen ? 'true' : 'false'}"
+                  aria-controls="ex-muscles-panel-${panelKey}"
+                  aria-label="Toggle target muscle map for ${String(displayExName || ex.name).replace(/"/g, '&quot;')}"
+                  class="toggle-ex-muscles-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-extrabold whitespace-nowrap transition inline-flex items-center justify-center ${
+                    isMuscleMapOpen
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
+                      : 'bg-[#0f172a] hover:bg-slate-800 border-slate-600 text-slate-100'
+                  }"
+                >
+                  ${isMuscleMapOpen ? 'Muscles ▴' : 'Muscles ▾'}
+                </button>
+                ` : ''}
                 <button
                   type="button"
                   data-toggle-ex-options="${ex.id}"
@@ -23696,6 +23755,22 @@
             <div id="img-panel-${ex.id}" data-panel-id="${panelKey}" class="${isImgOpen ? 'block' : 'hidden'}" style="display: ${isImgOpen ? 'block' : 'none'};">
               ${getStepVisualDiagramHtml(ex, meta, dayIdx)}
             </div>
+
+            ${showMuscleMapToggle ? `
+            <!-- Collapsed-by-Default Offline 2D Front/Back Muscle Anatomy Map Panel -->
+            <div
+              id="ex-muscles-panel-${panelKey}"
+              data-ex-muscles-panel="${ex.id}"
+              data-panel-key="${panelKey}"
+              data-testid="ex-muscles-panel-${ex.id}"
+              class="${isMuscleMapOpen ? 'block' : 'hidden'} w-full min-w-0"
+              style="display: ${isMuscleMapOpen ? 'block' : 'none'};"
+            >
+              ${isMuscleMapOpen && typeof window.renderExerciseMuscleMapPanelHtml === 'function'
+                ? window.renderExerciseMuscleMapPanelHtml(muscleMapInput, { resolved: muscleMapResolved })
+                : ''}
+            </div>
+            ` : ''}
 
             <!-- Summary Bar: Zeigarnik Amber/Gold when In-Progress, Emerald when Done, Slate when Not Started -->
             <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" style="${isExInProgress ? 'border-color: #f59e0b; color: #fbbf24;' : ''}" class="expand-done-btn w-full min-h-[44px] min-w-[44px] flex items-center justify-between bg-slate-950/85 hover:bg-slate-950 border ${isExInProgress ? 'border-amber-500 text-amber-300' : 'border-slate-700 text-slate-200'} rounded-xl px-3 py-2 text-xs transition">
@@ -27759,6 +27834,42 @@
           }
           btnEl.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
           btnEl.textContent = nextOpen ? 'Options ▴' : 'Options ▾';
+        });
+      });
+
+      listEl.querySelectorAll('.toggle-ex-muscles-btn').forEach(btnEl => {
+        btnEl.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const panelKey = btnEl.getAttribute('data-panel-key');
+          if (!panelKey) return;
+          const prevMap = window.__openExMusclesByEx || (typeof window.createMusclePanelState === 'function' ? window.createMusclePanelState() : {});
+          const toggled = typeof window.toggleMusclePanelOpen === 'function'
+            ? window.toggleMusclePanelOpen(prevMap, panelKey)
+            : { nextState: { ...prevMap, [panelKey]: !(prevMap[panelKey] === true) }, isOpen: !(prevMap[panelKey] === true) };
+          window.__openExMusclesByEx = toggled.nextState;
+          const nextOpen = toggled.isOpen;
+          const panelEl = document.getElementById(`ex-muscles-panel-${panelKey}`);
+          if (panelEl) {
+            if (nextOpen && !panelEl.querySelector('[data-muscle-map-content]') && typeof window.renderExerciseMuscleMapPanelHtml === 'function') {
+              const spec = window.__muscleMapSpecByPanelKey && window.__muscleMapSpecByPanelKey[panelKey];
+              if (spec) {
+                panelEl.innerHTML = window.renderExerciseMuscleMapPanelHtml(spec.input, { resolved: spec.resolved });
+              }
+            }
+            panelEl.classList.toggle('hidden', !nextOpen);
+            panelEl.classList.toggle('block', nextOpen);
+            panelEl.style.display = nextOpen ? 'block' : 'none';
+          }
+          btnEl.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+          btnEl.textContent = nextOpen ? 'Muscles ▴' : 'Muscles ▾';
+          btnEl.classList.toggle('bg-emerald-500/25', nextOpen);
+          btnEl.classList.toggle('border-emerald-400', nextOpen);
+          btnEl.classList.toggle('text-emerald-100', nextOpen);
+          btnEl.classList.toggle('bg-[#0f172a]', !nextOpen);
+          btnEl.classList.toggle('hover:bg-slate-800', !nextOpen);
+          btnEl.classList.toggle('border-slate-600', !nextOpen);
+          btnEl.classList.toggle('text-slate-100', !nextOpen);
         });
       });
 
@@ -48394,6 +48505,39 @@
   </div>
 
   <div id="swap-ingredient-modal-root"></div>
+  <script type="module">
+    import {
+      CANONICAL_MUSCLE_SLUGS,
+      MUSCLE_ANATOMY_META,
+      resolveExerciseMuscles,
+      renderMuscleMapSvg,
+      renderExerciseMuscleMapPanelHtml,
+      createMusclePanelState,
+      isMusclePanelOpen,
+      toggleMusclePanelOpen
+    } from '/src/utils/muscleAnatomyMap.ts';
+    if (typeof window !== 'undefined') {
+      window.CANONICAL_MUSCLE_SLUGS = CANONICAL_MUSCLE_SLUGS;
+      window.MUSCLE_ANATOMY_META = MUSCLE_ANATOMY_META;
+      window.resolveExerciseMuscles = resolveExerciseMuscles;
+      window.renderMuscleMapSvg = renderMuscleMapSvg;
+      window.renderExerciseMuscleMapPanelHtml = renderExerciseMuscleMapPanelHtml;
+      window.createMusclePanelState = createMusclePanelState;
+      window.isMusclePanelOpen = isMusclePanelOpen;
+      window.toggleMusclePanelOpen = toggleMusclePanelOpen;
+      window.dispatchEvent(new CustomEvent('muscle-anatomy-map-ready'));
+      if (
+        typeof window.renderWorkoutView === 'function' &&
+        document.readyState !== 'loading' &&
+        document.querySelector('article[data-exercise-card-id]') &&
+        !document.querySelector('.toggle-ex-muscles-btn')
+      ) {
+        try {
+          window.renderWorkoutView();
+        } catch (e) {}
+      }
+    }
+  </script>
   <script type="module" src="/src/d3ChartBridge.ts"></script>
 </body>
 </html>
