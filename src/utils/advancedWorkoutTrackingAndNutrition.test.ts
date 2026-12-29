@@ -384,10 +384,11 @@ test('10. Compact horizontal RIR segmented control uses concise labels, supports
     'Active Set Logger must NOT render duplicate Demo Loop button'
   );
 
-  // Parent Exercise Overview Card uses unified 3-tab Guide modal (Video & Loop | Muscles | Machine & Cues) & ⋮ Options bottom sheet
+  // Parent Exercise Overview Card uses unified 3-tab Guide modal (Video & Loop | Muscles | Form & Cues) & explicit Setup bottom sheet
   assert.ok(html.includes('open-ex-guide-btn'), 'Exercise card header must expose unified Guide modal trigger');
-  assert.ok(html.includes('open-ex-options-btn'), 'Exercise card header must expose ⋮ Options bottom sheet trigger');
-  assert.ok(html.includes('renderOpenCardDualMediaBlockHtml(ctx.ex, ctx.meta,'), 'Guide modal Video & Loop tab must preserve Match Machine & Loop controls');
+  assert.ok(html.includes('open-ex-options-btn'), 'Exercise card header must expose Setup bottom sheet trigger');
+  assert.ok(html.includes('data-testid="ex-setup-btn-${ex.id}"'), 'Exercise card header must label the Setup button clearly');
+  assert.ok(html.includes('renderOpenCardDualMediaBlockHtml(ctx.ex, ctx.meta, ctx.displayExName, { showMatchMachine: false })'), 'Guide modal Video & Loop tab must stay focused on form/video while Match Machine lives in Setup');
 
   // RIR segmented control renders horizontal track without subLabel paragraph bloat
   const rirEnd = html.indexOf('</details>', rirStripStart);

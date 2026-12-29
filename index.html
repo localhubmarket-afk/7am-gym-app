@@ -1512,8 +1512,8 @@
 <body class="bg-[#0f172a] text-[#f8fafc] min-h-screen pb-28 overflow-x-hidden w-full max-w-full selection:bg-emerald-600 selection:text-[#ecfdf5]">
   <a href="#active-day-workout-container" class="skip-to-workout-link">Skip to Today&apos;s Workout</a>
 
-  <!-- Sticky Top App Header & Always-Visible Pinned Rest Timer HUD -->
-  <header id="main-sticky-header" role="banner" aria-label="7am Gym application header and pinned rest timer" class="fixed top-0 left-0 right-0 z-50 bg-slate-950/95 backdrop-blur-md border-b border-slate-800/90 shadow-xl shadow-slate-950/80" style="position: fixed; top: 0; left: 0; right: 0; z-index: 50; padding-top: env(safe-area-inset-top, 0px);">
+  <!-- Sticky Top App Header & Contextual Auto-Show Rest Timer HUD (Solid Opaque Seal) -->
+  <header id="main-sticky-header" role="banner" aria-label="7am Gym application header and pinned rest timer" class="fixed top-0 left-0 right-0 z-[60] bg-slate-950 border-b border-slate-800 shadow-xl shadow-slate-950/90" style="position: fixed; top: 0; left: 0; right: 0; z-index: 60; background-color: #141414; padding-top: env(safe-area-inset-top, 0px);">
     <div class="max-w-xl mx-auto px-2 sm:px-3.5 pt-2 pb-1.5 space-y-2">
       <div id="header-brand-row" class="flex flex-wrap items-center justify-between gap-2">
         <div id="header-brand-group" class="flex items-center gap-2 min-w-[132px] flex-1 overflow-hidden">
@@ -1733,8 +1733,8 @@
     </div>
   </div>
 
-  <!-- Main Content Container (Sits cleanly below fixed top header with dynamic ResizeObserver spacer) -->
-  <main id="main-content-container" class="max-w-xl w-full mx-auto px-1.5 sm:px-4 pt-24 space-y-2.5 overflow-x-hidden" style="padding-bottom: 110px;">
+  <!-- Main Content Container (Sits cleanly below fixed top header with dynamic ResizeObserver spacer & safe-area bottom clearance) -->
+  <main id="main-content-container" class="max-w-xl w-full mx-auto px-1.5 sm:px-4 pt-24 space-y-2 overflow-x-hidden" style="padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));">
 
     <!-- 5-Minute Forgotten Last Set Reminder Banner ("Did you finish your workout?") -->
     <div id="forgotten-set-reminder-banner" role="region" aria-label="Unfinished Workout Reminder" class="hidden bg-amber-950/90 border-2 border-amber-400/80 rounded-2xl p-3.5 space-y-2.5 shadow-xl">
@@ -10220,9 +10220,9 @@
       if (!headerEl || !mainContainer) return;
       const h = headerEl.offsetHeight;
       if (h > 0) {
-        mainContainer.style.paddingTop = (h + 10) + 'px';
-        document.documentElement.style.setProperty('--sticky-header-height', (h + 6) + 'px');
-        document.documentElement.style.setProperty('--sticky-header-scroll-offset', (h + 14) + 'px');
+        mainContainer.style.paddingTop = (h + 4) + 'px';
+        document.documentElement.style.setProperty('--sticky-header-height', h + 'px');
+        document.documentElement.style.setProperty('--sticky-header-scroll-offset', (h + 4) + 'px');
       }
     }
 
@@ -13515,7 +13515,8 @@
       return (ex && ex.exerciseID) || (typeof resolveCanonicalExerciseIdInline === 'function' ? resolveCanonicalExerciseIdInline(baseExKey, (ex && ex.name) || '') : baseExKey);
     }
 
-    function renderOpenCardDualMediaBlockHtml(ex, meta, displayExName) {
+    function renderOpenCardDualMediaBlockHtml(ex, meta, displayExName, options) {
+      const showMatchMachineControls = !(options && options.showMatchMachine === false);
       const baseExMediaKey = String((ex && (ex.originalId || ex.id)) || 'exercise').replace(/__[a-z0-9_]+$/i, '');
       const canonicalMediaKey = getCanonicalMediaKeyInline(ex);
       const exNameClean = String(displayExName || (ex && ex.name) || 'Exercise');
@@ -13620,7 +13621,7 @@
             </div>
           </div>
 
-          ${l1.isMachineMatched ? `
+          ${showMatchMachineControls && l1.isMachineMatched ? `
             <div class="machine-matched-active-strip flex flex-wrap items-center justify-between gap-2" data-testid="machine-matched-active-${ex.id}">
               <div class="flex items-center gap-2 min-w-0">
                 ${l1.matchedPhotoDataUrl ? `<img src="${l1.matchedPhotoDataUrl}" alt="Matched gym machine photo" class="w-9 h-9 rounded-lg object-cover border border-teal-400/60 shrink-0" />` : ''}
@@ -13641,7 +13642,7 @@
           ` : ''}
 
           <!-- 1-TAP MACHINE PHOTO MATCH CONFIRMATION BANNER -->
-          ${pendingMatch ? `
+          ${showMatchMachineControls && pendingMatch ? `
             <div class="machine-photo-match-banner space-y-2.5" data-testid="machine-photo-match-banner" data-pending-canonical="${canonicalMediaKey}">
               <div class="flex items-start gap-2.5">
                 ${pendingMatch.photoDataUrl ? `<img src="${pendingMatch.photoDataUrl}" alt="Uploaded gym machine photo" class="w-14 h-14 rounded-xl object-cover border border-teal-400/70 shrink-0" />` : ''}
@@ -13726,7 +13727,7 @@
               <span class="shrink-0 font-black whitespace-nowrap">${isVideoOpen ? '▲ Hide' : '▾ Open'}</span>
             </button>
 
-            <div class="grid grid-cols-3 gap-1.5">
+            <div class="grid ${showMatchMachineControls ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5">
               <button
                 type="button"
                 data-open-custom-video-ex="${canonicalMediaKey}"
@@ -13738,6 +13739,7 @@
               >
                 ${l2.favoriteButtonLabel}
               </button>
+              ${showMatchMachineControls ? `
               <label class="dual-media-action-btn inline-flex items-center justify-center gap-1 text-center leading-tight px-2 cursor-pointer" data-testid="match-machine-photo-label-${ex.id}">
                 <span>📷 Match Machine</span>
                 <input
@@ -13749,6 +13751,7 @@
                   class="dual-media-machine-photo-input sr-only"
                 />
               </label>
+              ` : ''}
               <button
                 type="button"
                 data-toggle-loop-pause-ex="${canonicalMediaKey}"
@@ -14127,7 +14130,7 @@
         : [];
 
       return `
-        <div class="space-y-3" data-guide-tab-panel="machine">
+        <div class="space-y-3" data-guide-tab-panel="form">
           ${effectiveVisualSrc ? `
           <div class="rounded-xl overflow-hidden border border-slate-700 bg-slate-900/90" data-exact-machine-photo="${hasExactPhoto ? 'true' : 'false'}">
             <img
@@ -14145,63 +14148,6 @@
               <span class="text-emerald-300 font-semibold shrink-0">${hasCustomUserPhoto ? 'My Gym Machine Photo' : (hasExactPhoto ? 'Equipment Reference' : 'Setup Diagram')}</span>
             </div>
           </div>
-          ` : ''}
-
-          <div class="flex flex-wrap items-center gap-2">
-            <label class="flex-1 min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition" data-testid="guide-match-machine-photo-label-${ex.id}">
-              <span>📷 Match Machine / Add Photo</span>
-              <input
-                type="file"
-                accept="image/*"
-                data-dual-media-photo-ex="${ex.id}"
-                data-dual-media-photo-canonical="${canonicalForMedia}"
-                class="dual-media-machine-photo-input sr-only"
-              />
-            </label>
-          </div>
-
-          ${matchedProfile ? `
-            <div class="machine-matched-active-strip flex flex-wrap items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-xs font-extrabold leading-snug">Machine Matched: ${typeof escapeHtml === 'function' ? escapeHtml(matchedProfile.machineName || '') : (matchedProfile.machineName || '')}</div>
-                <div class="text-[0.6875rem] opacity-90">Loop &amp; tutorial matched across all weeks</div>
-              </div>
-              <button
-                type="button"
-                data-reset-machine-match-ex="${canonicalForMedia}"
-                data-reset-machine-match-base="${baseExMediaKey}"
-                class="reset-machine-match-btn min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg border border-teal-400/60 bg-slate-950/60 hover:bg-slate-900 text-xs font-extrabold whitespace-nowrap transition"
-              >
-                Reset to Original
-              </button>
-            </div>
-          ` : ''}
-
-          ${pendingMatch ? `
-            <div class="machine-photo-match-banner space-y-2.5" data-pending-canonical="${canonicalForMedia}">
-              <div class="flex items-start gap-2.5">
-                ${pendingMatch.photoDataUrl ? `<img src="${pendingMatch.photoDataUrl}" alt="Uploaded gym machine photo" class="w-14 h-14 rounded-xl object-cover border border-teal-400/70 shrink-0" />` : ''}
-                <div class="flex-1 min-w-0">
-                  <div class="text-xs font-extrabold">${pendingMatch.status === 'analyzing' ? 'Checking your machine photo...' : (pendingMatch.status === 'error' ? 'Could not read that photo automatically' : (typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.machineName || 'Machine Match') : (pendingMatch.machineName || 'Machine Match')))}</div>
-                  <p class="text-xs opacity-90 mt-0.5 leading-relaxed">${typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.setupCue || pendingMatch.errorMessage || 'Pick your exact gym machine below.') : (pendingMatch.setupCue || pendingMatch.errorMessage || 'Pick your exact gym machine below.')}</p>
-                </div>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                ${pendingMatch.status === 'ready' ? `<button type="button" data-confirm-machine-match-ex="${canonicalForMedia}" data-confirm-machine-match-base="${baseExMediaKey}" class="confirm-machine-match-btn min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold transition">✓ Confirm Machine Match</button>` : ''}
-                <button type="button" data-toggle-machine-picker-ex="${canonicalForMedia}" class="toggle-machine-picker-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-teal-400/60 text-teal-100 text-xs font-extrabold transition">${pendingMatch.showPicker ? 'Hide Machine List' : 'Pick Another Machine'}</button>
-                <button type="button" data-dismiss-machine-match-ex="${canonicalForMedia}" class="dismiss-machine-match-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-950/75 hover:bg-slate-900 border border-slate-500/60 text-slate-200 text-xs font-extrabold transition">Keep Original</button>
-              </div>
-              ${(pendingMatch.showPicker || pendingMatch.status === 'error') && candidateMachines.length > 0 ? `
-                <div class="pt-2 border-t border-teal-400/35 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  ${candidateMachines.map(cm => `
-                    <button type="button" data-pick-curated-machine-ex="${canonicalForMedia}" data-pick-curated-machine-base="${baseExMediaKey}" data-pick-catalog-key="${cm.catalogKey}" class="pick-curated-machine-btn machine-picker-chip">
-                      <div>${typeof escapeHtml === 'function' ? escapeHtml(cm.shortLabel) : cm.shortLabel}</div>
-                      <div class="text-[0.6875rem] opacity-80 font-semibold">${typeof escapeHtml === 'function' ? escapeHtml(cm.loadModeLabel) : cm.loadModeLabel}</div>
-                    </button>
-                  `).join('')}
-                </div>
-              ` : ''}
-            </div>
           ` : ''}
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -14258,7 +14204,8 @@
       }
       const prevBodyEl = modalEl.querySelector('.workout-bottom-sheet-body');
       const prevScrollTop = prevBodyEl ? prevBodyEl.scrollTop : 0;
-      const activeTab = ['video', 'muscles', 'machine'].includes(guideState.tab) ? guideState.tab : 'video';
+      const activeTabRaw = String(guideState.tab || 'video');
+      const activeTab = activeTabRaw === 'machine' ? 'form' : (['video', 'muscles', 'form'].includes(activeTabRaw) ? activeTabRaw : 'video');
       const ex = ctx.ex;
       const safeTitle = typeof escapeHtml === 'function' ? escapeHtml(ctx.displayExName) : String(ctx.displayExName || '');
       const safeMeta = typeof escapeHtml === 'function' ? escapeHtml(ctx.compactMetaLine || '') : String(ctx.compactMetaLine || '');
@@ -14267,7 +14214,7 @@
       if (activeTab === 'video') {
         tabBodyHtml = `
           <div data-guide-tab-panel="video">
-            ${renderOpenCardDualMediaBlockHtml(ctx.ex, ctx.meta, ctx.displayExName)}
+            ${renderOpenCardDualMediaBlockHtml(ctx.ex, ctx.meta, ctx.displayExName, { showMatchMachine: false })}
           </div>
         `;
       } else if (activeTab === 'muscles') {
@@ -14284,7 +14231,7 @@
 
       modalEl.innerHTML = `
         <div class="workout-bottom-sheet-shell bg-slate-900 border-t-2 sm:border-2 border-emerald-400/60 shadow-2xl">
-          <div class="flex items-start justify-between gap-2 px-4 pt-3.5 pb-2.5 border-b border-slate-800 shrink-0">
+          <div class="workout-bottom-sheet-header flex items-start justify-between gap-2 px-4 pt-3.5 pb-2.5 border-b border-slate-800 shrink-0">
             <div class="min-w-0 flex-1 whitespace-normal break-normal">
               <div class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-emerald-300">Exercise Guide</div>
               <h3 id="exercise-guide-modal-title" class="text-base font-extrabold text-white leading-snug whitespace-normal break-normal">${safeTitle}</h3>
@@ -14301,7 +14248,7 @@
             </button>
           </div>
 
-          <div role="tablist" aria-label="Exercise Guide Tabs" class="grid grid-cols-3 gap-1.5 px-3 py-2 bg-slate-950/90 border-b border-slate-800 shrink-0">
+          <div role="tablist" aria-label="Exercise Guide Tabs" class="workout-bottom-sheet-tabs grid grid-cols-3 gap-1.5 px-3 py-2 bg-slate-950/90 border-b border-slate-800 shrink-0">
             <button
               type="button"
               role="tab"
@@ -14333,20 +14280,20 @@
             <button
               type="button"
               role="tab"
-              data-guide-tab="machine"
-              data-testid="guide-tab-machine"
-              aria-selected="${activeTab === 'machine' ? 'true' : 'false'}"
+              data-guide-tab="form"
+              data-testid="guide-tab-form"
+              aria-selected="${activeTab === 'form' ? 'true' : 'false'}"
               class="workout-guide-tab-btn px-2 py-2 rounded-xl text-xs font-extrabold transition ${
-                activeTab === 'machine'
+                activeTab === 'form'
                   ? 'bg-emerald-400 text-slate-950 shadow-sm'
                   : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700'
               }"
             >
-              Machine &amp; Cues
+              Form &amp; Cues
             </button>
           </div>
 
-          <div class="workout-bottom-sheet-body p-3.5 space-y-3">
+          <div class="workout-bottom-sheet-body space-y-3">
             ${tabBodyHtml}
           </div>
         </div>
@@ -14357,7 +14304,9 @@
       document.documentElement.style.overflow = 'hidden';
 
       const newBodyEl = modalEl.querySelector('.workout-bottom-sheet-body');
-      if (newBodyEl && prevScrollTop > 0) newBodyEl.scrollTop = prevScrollTop;
+      if (newBodyEl) {
+        newBodyEl.scrollTop = 0;
+      }
 
       const closeBtn = modalEl.querySelector('#close-exercise-guide-modal-btn');
       if (closeBtn) closeBtn.addEventListener('click', () => closeExerciseGuideModal());
@@ -14488,28 +14437,156 @@
             { id: 'keep_form', label: 'Same weight · cleaner form', noteText: 'Keep same weight and slow down form next week' }
           ];
 
+      const baseExMediaKey = String((ex && (ex.originalId || ex.id)) || 'exercise').replace(/__[a-z0-9_]+$/i, '');
+      const canonicalForMedia = getCanonicalMediaKeyInline(ex);
+      const matchedProfile = (state.machineMediaByEx && (state.machineMediaByEx[canonicalForMedia] || state.machineMediaByEx[baseExMediaKey])) || null;
+      const pendingMatch = (state.pendingMachinePhotoMatchByEx && (state.pendingMachinePhotoMatchByEx[canonicalForMedia] || state.pendingMachinePhotoMatchByEx[baseExMediaKey])) || null;
+      const candidateMachines = typeof window.getCandidateMachinesForExercise === 'function'
+        ? window.getCandidateMachinesForExercise({ id: ex.id, name: displayExName, equipType: meta && meta.equipType })
+        : [];
+
       sheetEl.innerHTML = `
         <div class="workout-bottom-sheet-shell bg-slate-900 border-t-2 sm:border-2 border-sky-400/60 shadow-2xl" data-options-sheet-ex="${ex.id}">
-          <div class="flex items-start justify-between gap-2 px-4 pt-3.5 pb-2.5 border-b border-slate-800 shrink-0">
+          <div class="workout-bottom-sheet-header flex items-start justify-between gap-2 px-4 pt-3.5 pb-2.5 border-b border-slate-800 shrink-0">
             <div class="min-w-0 flex-1 whitespace-normal break-normal">
-              <div class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-sky-300">Exercise Options</div>
-              <h3 id="exercise-options-sheet-title" class="text-base font-extrabold text-white leading-snug whitespace-normal break-normal">${safeTitle}</h3>
-              ${safeMeta ? `<p class="text-xs font-semibold text-slate-300 mt-0.5 whitespace-normal break-normal">${safeMeta}</p>` : ''}
+              <div class="text-[0.6875rem] font-extrabold uppercase tracking-wider text-sky-300">Setup</div>
+              <h3 id="exercise-options-sheet-title" class="text-base font-extrabold text-white leading-snug whitespace-normal break-normal">Exercise &amp; Machine Setup</h3>
+              <p class="text-xs font-semibold text-slate-300 mt-0.5 whitespace-normal break-normal">${safeTitle}${safeMeta ? ` • ${safeMeta}` : ''}</p>
             </div>
             <button
               type="button"
               id="close-exercise-options-sheet-btn"
               data-testid="close-exercise-options-sheet-btn"
-              aria-label="Close exercise options"
+              aria-label="Close Exercise and Machine Setup"
               class="min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-base font-black inline-flex items-center justify-center shrink-0 transition"
             >
               ×
             </button>
           </div>
 
-          <div class="workout-bottom-sheet-body p-3.5 space-y-3.5">
+          <div class="workout-bottom-sheet-body space-y-3.5">
+            <!-- 1. Match / Swap Machine & Custom Machine Photo Upload -->
+            <div data-options-section="machine-swap" data-exposed-machine-swap-grid="${ex.id}" class="rounded-xl border border-slate-700 bg-slate-950/80 p-3 space-y-2.5">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-300">Match / Swap Machine</div>
+              <label class="w-full min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition" data-testid="setup-match-machine-photo-label-${ex.id}">
+                <span>📷 Match Machine / Upload Photo</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  data-dual-media-photo-ex="${ex.id}"
+                  data-dual-media-photo-canonical="${canonicalForMedia}"
+                  data-testid="match-machine-photo-input-${ex.id}"
+                  class="dual-media-machine-photo-input sr-only"
+                />
+              </label>
+
+              ${matchedProfile ? `
+                <div class="machine-matched-active-strip flex flex-wrap items-center justify-between gap-2" data-testid="machine-matched-active-${ex.id}">
+                  <div class="flex items-center gap-2 min-w-0">
+                    ${matchedProfile.photoDataUrl ? `<img src="${matchedProfile.photoDataUrl}" alt="Matched gym machine photo" class="w-9 h-9 rounded-lg object-cover border border-teal-400/60 shrink-0" />` : ''}
+                    <div class="min-w-0">
+                      <div class="text-xs font-extrabold leading-snug">Machine Matched: ${typeof escapeHtml === 'function' ? escapeHtml(matchedProfile.machineName || '') : (matchedProfile.machineName || '')}</div>
+                      <div class="text-[0.6875rem] opacity-90">Matched across all weeks</div>
+                    </div>
+                  </div>
+                  <button type="button" data-reset-machine-match-ex="${canonicalForMedia}" data-reset-machine-match-base="${baseExMediaKey}" class="reset-machine-match-btn min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg border border-teal-400/60 bg-slate-950/60 hover:bg-slate-900 text-xs font-extrabold whitespace-nowrap transition">Reset to Original</button>
+                </div>
+              ` : ''}
+
+              ${pendingMatch ? `
+                <div class="machine-photo-match-banner space-y-2.5" data-testid="machine-photo-match-banner" data-pending-canonical="${canonicalForMedia}">
+                  <div class="flex items-start gap-2.5">
+                    ${pendingMatch.photoDataUrl ? `<img src="${pendingMatch.photoDataUrl}" alt="Uploaded gym machine photo" class="w-14 h-14 rounded-xl object-cover border border-teal-400/70 shrink-0" />` : ''}
+                    <div class="flex-1 min-w-0">
+                      <div class="text-xs font-extrabold">${pendingMatch.status === 'analyzing' ? 'Checking your machine photo...' : (pendingMatch.status === 'error' ? 'Could not read that photo automatically' : (typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.machineName || 'Machine Match') : (pendingMatch.machineName || 'Machine Match')))}</div>
+                      <p class="text-xs opacity-90 mt-0.5 leading-relaxed">${typeof escapeHtml === 'function' ? escapeHtml(pendingMatch.setupCue || pendingMatch.errorMessage || 'Pick your exact gym machine below.') : (pendingMatch.setupCue || pendingMatch.errorMessage || 'Pick your exact gym machine below.')}</p>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    ${pendingMatch.status === 'ready' ? `<button type="button" data-confirm-machine-match-ex="${canonicalForMedia}" data-confirm-machine-match-base="${baseExMediaKey}" data-testid="confirm-machine-match-btn-${ex.id}" class="confirm-machine-match-btn min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold transition">✓ Confirm Machine Match</button>` : ''}
+                    <button type="button" data-toggle-machine-picker-ex="${canonicalForMedia}" class="toggle-machine-picker-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-teal-400/60 text-teal-100 text-xs font-extrabold transition">${pendingMatch.showPicker ? 'Hide Machine List' : 'Pick Another Machine'}</button>
+                    <button type="button" data-dismiss-machine-match-ex="${canonicalForMedia}" class="dismiss-machine-match-btn min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-slate-950/75 hover:bg-slate-900 border border-slate-500/60 text-slate-200 text-xs font-extrabold transition">Keep Original</button>
+                  </div>
+                  ${(pendingMatch.showPicker || pendingMatch.status === 'error') && candidateMachines.length > 0 ? `
+                    <div class="pt-2 border-t border-teal-400/35 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      ${candidateMachines.map(cm => `
+                        <button type="button" data-pick-curated-machine-ex="${canonicalForMedia}" data-pick-curated-machine-base="${baseExMediaKey}" data-pick-catalog-key="${cm.catalogKey}" class="pick-curated-machine-btn machine-picker-chip">
+                          <div>${typeof escapeHtml === 'function' ? escapeHtml(cm.shortLabel) : cm.shortLabel}</div>
+                          <div class="text-[0.6875rem] opacity-80 font-semibold">${typeof escapeHtml === 'function' ? escapeHtml(cm.loadModeLabel) : cm.loadModeLabel}</div>
+                        </button>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              ` : ''}
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-ai-swap-check-ex="${ex.id}"
+                  data-orig-ex-id="${ex.originalId || ex.id}"
+                  data-slot-key="${ex.slotKey || ''}"
+                  data-ai-swap-mode="quick"
+                  class="ai-check-swap-ex-btn w-full min-h-[44px] min-w-[44px] py-2 px-3 rounded-xl ${ex.isSwappedMachine ? 'bg-slate-900 border-sky-400/50 text-sky-200' : 'bg-[#059669]/20 border-[#059669]/65 text-emerald-200'} hover:opacity-95 border text-xs font-extrabold transition"
+                >
+                  ${ex.isSwappedMachine ? 'Change Machine Type' : 'Switch to Machine Form'}
+                </button>
+                <button
+                  type="button"
+                  data-history-swap-ex="${ex.id}"
+                  data-history-swap-slot="${ex.slotKey || ''}"
+                  data-history-swap-name="${safeTitleAttr}"
+                  class="swap-from-history-btn w-full min-h-[44px] min-w-[44px] py-2 px-3 rounded-xl bg-amber-600/15 hover:bg-amber-600/25 border border-amber-500/60 text-amber-200 text-xs font-extrabold transition"
+                >
+                  ⇄ Swap from History
+                </button>
+              </div>
+              <button
+                type="button"
+                data-ai-swap-check-ex="${ex.id}"
+                data-orig-ex-id="${ex.originalId || ex.id}"
+                data-slot-key="${ex.slotKey || ''}"
+                data-ai-swap-mode="photo_check"
+                class="ai-check-swap-ex-btn w-full min-h-[44px] min-w-[44px] py-2 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-sky-200 text-xs font-extrabold transition"
+              >
+                + AI Check &amp; Swap Exercise
+              </button>
+
+              ${pendingSwapPreview ? `
+                <div class="space-y-2 pt-2 border-t border-slate-800">
+                  <div data-ai-swap-preview-card="${ex.id}" class="bg-emerald-950/75 border-2 border-emerald-400/70 rounded-xl p-3 space-y-2.5">
+                    <div class="text-xs font-extrabold text-emerald-200 leading-snug">${pendingSwapPreview.confirmationHeadline}</div>
+                    ${pendingSwapPreview.availableOptions && pendingSwapPreview.availableOptions.length > 1 ? `
+                      <div class="space-y-1">
+                        <div class="text-[0.625rem] font-extrabold uppercase tracking-wider text-sky-300">Select Your Gym Machine Subtype:</div>
+                        <div class="grid grid-cols-1 gap-1.5">
+                          ${pendingSwapPreview.availableOptions.map((mOpt, mIdx) => {
+                            const isSelOpt = mIdx === (pendingSwapPreview.optionIndex || 0);
+                            return `<button type="button" data-machine-opt-ex="${ex.id}" data-machine-opt-idx="${mIdx}" aria-pressed="${isSelOpt ? 'true' : 'false'}" class="select-machine-opt-btn min-h-[44px] text-left px-2.5 py-2 rounded-xl border text-xs font-extrabold transition ${isSelOpt ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'}">${isSelOpt ? '✓ ' : ''}Subtype ${String.fromCharCode(65 + mIdx)}: ${mOpt.name}</button>`;
+                          }).join('')}
+                        </div>
+                      </div>
+                    ` : ''}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <button type="button" data-preview-load-ex="${ex.id}" data-preview-load-val="plate_2sides" aria-pressed="${pendingSwapPreview.loadMode !== 'pin_stack' ? 'true' : 'false'}" class="select-preview-load-btn min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-extrabold text-left transition ${pendingSwapPreview.loadMode !== 'pin_stack' ? 'bg-emerald-400 text-slate-950 border-emerald-300' : 'bg-slate-900 text-slate-300 border-slate-700'}">${pendingSwapPreview.loadMode !== 'pin_stack' ? '✓ ' : ''}Plate-Loaded (2 Sides)</button>
+                      <button type="button" data-preview-load-ex="${ex.id}" data-preview-load-val="pin_stack" aria-pressed="${pendingSwapPreview.loadMode === 'pin_stack' ? 'true' : 'false'}" class="select-preview-load-btn min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-extrabold text-left transition ${pendingSwapPreview.loadMode === 'pin_stack' ? 'bg-emerald-400 text-slate-950 border-emerald-300' : 'bg-slate-900 text-slate-300 border-slate-700'}">${pendingSwapPreview.loadMode === 'pin_stack' ? '✓ ' : ''}Pin / Cable Stack</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <button type="button" data-swap-scope-ex="${ex.id}" data-swap-scope-val="all" aria-pressed="${pendingSwapPreview.scope !== 'today' ? 'true' : 'false'}" class="select-swap-scope-btn min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${pendingSwapPreview.scope !== 'today' ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-900 text-slate-300 border-slate-700'}">${pendingSwapPreview.scope !== 'today' ? '✓ ' : ''}All Days</button>
+                      <button type="button" data-swap-scope-ex="${ex.id}" data-swap-scope-val="today" aria-pressed="${pendingSwapPreview.scope === 'today' ? 'true' : 'false'}" class="select-swap-scope-btn min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${pendingSwapPreview.scope === 'today' ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-900 text-slate-300 border-slate-700'}">${pendingSwapPreview.scope === 'today' ? '✓ ' : ''}Today Only</button>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-2">
+                      <button type="button" data-cancel-ai-swap="${ex.id}" class="cancel-ai-swap-btn min-h-[44px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition">Cancel</button>
+                      <button type="button" data-save-shared-machine="${ex.id}" data-orig-ex-id="${ex.originalId || ex.id}" data-slot-key="${ex.slotKey || ''}" data-alt-slot-key="${ex.altSlotKey || ''}" class="save-shared-machine-btn min-h-[44px] px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold transition">Save &amp; Replace</button>
+                      <button type="button" data-confirm-ai-swap="${ex.id}" data-orig-ex-id="${ex.originalId || ex.id}" data-slot-key="${ex.slotKey || ''}" data-alt-slot-key="${ex.altSlotKey || ''}" class="confirm-ai-swap-btn min-h-[44px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">Confirm Swap</button>
+                    </div>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+
             ${!isCardioEx ? `
-            <!-- 1. Units (LBS / KG) & Step Size & Reset to Suggested -->
+            <!-- 2. Units (LBS / KG), Step Size & Reset to Suggested -->
             <div class="space-y-2.5 rounded-xl border border-slate-700 bg-slate-950/80 p-3" data-options-section="units-steps">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-extrabold uppercase tracking-wider text-sky-300">Units &amp; Quick Bump</span>
@@ -14560,7 +14637,7 @@
             ${isBarbellEx && activeCalcBarMath ? `
             <!-- 2. Bar / Plate Config (Barbells & Plate-Loaded Machines) -->
             <div data-options-section="barbell" class="bg-slate-950/90 border ${activeCalcBarMath.isMachine ? 'border-emerald-500/45' : 'border-amber-500/45'} rounded-xl p-3 space-y-2.5">
-              <div class="text-xs font-extrabold uppercase tracking-wider ${activeCalcBarMath.isMachine ? 'text-emerald-300' : 'text-amber-300'}">${activeCalcBarMath.isMachine ? 'Machine Loading &amp; Plate Config' : 'Bar / Plate Config'}</div>
+              <div class="text-xs font-extrabold uppercase tracking-wider ${activeCalcBarMath.isMachine ? 'text-emerald-300' : 'text-amber-300'}">${activeCalcBarMath.isMachine ? 'Machine Loading &amp; Plate Config' : 'Bar &amp; Plate Config'}</div>
               ${activeCalcBarMath.isMachine ? `
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   <button
@@ -14811,74 +14888,6 @@
             </div>
             ` : ''}
 
-            <!-- 5. Match / Swap Machine -->
-            <div data-options-section="machine-swap" data-exposed-machine-swap-grid="${ex.id}" class="rounded-xl border border-slate-700 bg-slate-950/80 p-3 space-y-2">
-              <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-300">Match / Swap Machine</div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  data-ai-swap-check-ex="${ex.id}"
-                  data-orig-ex-id="${ex.originalId || ex.id}"
-                  data-slot-key="${ex.slotKey || ''}"
-                  data-ai-swap-mode="quick"
-                  class="ai-check-swap-ex-btn w-full min-h-[44px] min-w-[44px] py-2 px-3 rounded-xl ${ex.isSwappedMachine ? 'bg-slate-900 border-sky-400/50 text-sky-200' : 'bg-[#059669]/20 border-[#059669]/65 text-emerald-200'} hover:opacity-95 border text-xs font-extrabold transition"
-                >
-                  ${ex.isSwappedMachine ? 'Change Machine Type' : 'Match / Swap Machine'}
-                </button>
-                <button
-                  type="button"
-                  data-history-swap-ex="${ex.id}"
-                  data-history-swap-slot="${ex.slotKey || ''}"
-                  data-history-swap-name="${safeTitleAttr}"
-                  class="swap-from-history-btn w-full min-h-[44px] min-w-[44px] py-2 px-3 rounded-xl bg-amber-600/15 hover:bg-amber-600/25 border border-amber-500/60 text-amber-200 text-xs font-extrabold transition"
-                >
-                  ⇄ Swap from History
-                </button>
-              </div>
-              <button
-                type="button"
-                data-ai-swap-check-ex="${ex.id}"
-                data-orig-ex-id="${ex.originalId || ex.id}"
-                data-slot-key="${ex.slotKey || ''}"
-                data-ai-swap-mode="photo_check"
-                class="ai-check-swap-ex-btn w-full min-h-[44px] min-w-[44px] py-2 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-sky-200 text-xs font-extrabold transition"
-              >
-                + AI Check &amp; Swap Exercise
-              </button>
-
-              ${pendingSwapPreview ? `
-                <div class="space-y-2 pt-2 border-t border-slate-800">
-                  <div data-ai-swap-preview-card="${ex.id}" class="bg-emerald-950/75 border-2 border-emerald-400/70 rounded-xl p-3 space-y-2.5">
-                    <div class="text-xs font-extrabold text-emerald-200 leading-snug">${pendingSwapPreview.confirmationHeadline}</div>
-                    ${pendingSwapPreview.availableOptions && pendingSwapPreview.availableOptions.length > 1 ? `
-                      <div class="space-y-1">
-                        <div class="text-[0.625rem] font-extrabold uppercase tracking-wider text-sky-300">Select Your Gym Machine Subtype:</div>
-                        <div class="grid grid-cols-1 gap-1.5">
-                          ${pendingSwapPreview.availableOptions.map((mOpt, mIdx) => {
-                            const isSelOpt = mIdx === (pendingSwapPreview.optionIndex || 0);
-                            return `<button type="button" data-machine-opt-ex="${ex.id}" data-machine-opt-idx="${mIdx}" aria-pressed="${isSelOpt ? 'true' : 'false'}" class="select-machine-opt-btn min-h-[44px] text-left px-2.5 py-2 rounded-xl border text-xs font-extrabold transition ${isSelOpt ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'}">${isSelOpt ? '✓ ' : ''}Subtype ${String.fromCharCode(65 + mIdx)}: ${mOpt.name}</button>`;
-                          }).join('')}
-                        </div>
-                      </div>
-                    ` : ''}
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      <button type="button" data-preview-load-ex="${ex.id}" data-preview-load-val="plate_2sides" aria-pressed="${pendingSwapPreview.loadMode !== 'pin_stack' ? 'true' : 'false'}" class="select-preview-load-btn min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-extrabold text-left transition ${pendingSwapPreview.loadMode !== 'pin_stack' ? 'bg-emerald-400 text-slate-950 border-emerald-300' : 'bg-slate-900 text-slate-300 border-slate-700'}">${pendingSwapPreview.loadMode !== 'pin_stack' ? '✓ ' : ''}Plate-Loaded (2 Sides)</button>
-                      <button type="button" data-preview-load-ex="${ex.id}" data-preview-load-val="pin_stack" aria-pressed="${pendingSwapPreview.loadMode === 'pin_stack' ? 'true' : 'false'}" class="select-preview-load-btn min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-extrabold text-left transition ${pendingSwapPreview.loadMode === 'pin_stack' ? 'bg-emerald-400 text-slate-950 border-emerald-300' : 'bg-slate-900 text-slate-300 border-slate-700'}">${pendingSwapPreview.loadMode === 'pin_stack' ? '✓ ' : ''}Pin / Cable Stack</button>
-                    </div>
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <button type="button" data-swap-scope-ex="${ex.id}" data-swap-scope-val="all" aria-pressed="${pendingSwapPreview.scope !== 'today' ? 'true' : 'false'}" class="select-swap-scope-btn min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${pendingSwapPreview.scope !== 'today' ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-900 text-slate-300 border-slate-700'}">${pendingSwapPreview.scope !== 'today' ? '✓ ' : ''}All Days</button>
-                      <button type="button" data-swap-scope-ex="${ex.id}" data-swap-scope-val="today" aria-pressed="${pendingSwapPreview.scope === 'today' ? 'true' : 'false'}" class="select-swap-scope-btn min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${pendingSwapPreview.scope === 'today' ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-900 text-slate-300 border-slate-700'}">${pendingSwapPreview.scope === 'today' ? '✓ ' : ''}Today Only</button>
-                    </div>
-                    <div class="flex flex-wrap items-center justify-end gap-2">
-                      <button type="button" data-cancel-ai-swap="${ex.id}" class="cancel-ai-swap-btn min-h-[44px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition">Cancel</button>
-                      <button type="button" data-save-shared-machine="${ex.id}" data-orig-ex-id="${ex.originalId || ex.id}" data-slot-key="${ex.slotKey || ''}" data-alt-slot-key="${ex.altSlotKey || ''}" class="save-shared-machine-btn min-h-[44px] px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold transition">Save &amp; Replace</button>
-                      <button type="button" data-confirm-ai-swap="${ex.id}" data-orig-ex-id="${ex.originalId || ex.id}" data-slot-key="${ex.slotKey || ''}" data-alt-slot-key="${ex.altSlotKey || ''}" class="confirm-ai-swap-btn min-h-[44px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">Confirm Swap</button>
-                    </div>
-                  </div>
-                </div>
-              ` : ''}
-            </div>
-
             <!-- 6. Preserved Advanced Tools (Why Math, Scan Pin, 1RM, Timed Hold Presets, Day 5 Selector, Quick-Paste, Gear & Seat Notes) -->
             ${!isCardioEx ? `
             <div class="flex flex-wrap items-center gap-2">
@@ -14995,7 +15004,7 @@
             </details>
           </div>
 
-          <div class="px-4 py-2.5 border-t border-slate-800 bg-slate-950/95 shrink-0">
+          <div class="workout-bottom-sheet-footer px-4 py-2.5 border-t border-slate-800 bg-slate-950/95 shrink-0" style="padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));">
             <button
               type="button"
               id="done-exercise-options-sheet-btn"
@@ -24739,7 +24748,7 @@
               : (isHighlightedActive
                   ? 'exercise-card-active border border-cyan-400 bg-[#1e293b]'
                   : 'border border-slate-500 bg-[#1e293b] hover:border-slate-400')
-          } rounded-2xl px-2.5 py-2.5 sm:p-3.5 space-y-2 transition-all">
+          } rounded-2xl px-2.5 py-2 sm:p-3.5 space-y-1.5 transition-all">
             ${ex.isHistorySwapped ? `
               <div class="flex flex-wrap items-center justify-between gap-2 bg-sky-950/50 border border-sky-400/45 rounded-xl px-2.5 py-1.5">
                 <div class="flex items-center gap-1.5 min-w-0">
@@ -24764,18 +24773,18 @@
             ` : ''}
 
             <!-- Decluttered Mobile-First Header: Stacked Rows (Zero Multi-Button Bars Sharing Title/Metadata Row) -->
-            <div class="ex-card-header-stack flex flex-col gap-1.5 w-full min-w-0" data-ex-card-header="${ex.id}">
-              <!-- Row 1: #1/8 Accordion Badge + Status on Left | Compact Guide & ⋮ Actions on Right -->
+            <div class="ex-card-header-stack flex flex-col gap-1 w-full min-w-0" data-ex-card-header="${ex.id}">
+              <!-- Row 1: #1/8 Accordion Badge + Status on Left | Explicit Guide & Setup Actions on Right -->
               <div class="flex items-center justify-between gap-2 w-full min-w-0" data-ex-header-row="actions">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                  <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" aria-expanded="${isCollapsedDone ? 'false' : 'true'}" aria-label="Toggle ${safeExNameQuotes} sets (#${exOrder + 1} of ${totalExercisesToday})" class="expand-done-btn exercise-progress-badge min-h-[44px] min-w-[44px] inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 text-xs font-extrabold font-mono rounded-lg transition-colors ${
+                  <button type="button" data-expand-done="${ex.id}" data-day-idx="${dayIdx}" data-is-complete="${effectiveExComplete ? '1' : '0'}" aria-expanded="${isCollapsedDone ? 'false' : 'true'}" aria-label="Toggle ${safeExNameQuotes} sets (#${exOrder + 1} of ${totalExercisesToday})" class="expand-done-btn exercise-progress-badge min-h-[44px] min-w-[44px] inline-flex items-center justify-center whitespace-nowrap px-2 py-1 text-xs font-extrabold font-mono rounded-lg transition-colors ${
                     isExInProgress
                       ? 'bg-amber-400 text-slate-950'
                       : (isActiveCard ? 'bg-sky-400 text-slate-950' : (effectiveExComplete ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-200 hover:text-sky-300'))
                   }">#${exOrder + 1}/${totalExercisesToday}</button>
                   ${effectiveExComplete ? `<span class="text-[0.6875rem] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full whitespace-nowrap">✓ Done</span>` : ''}
                   ${isExInProgress ? `<span data-ex-inprogress-badge="${ex.id}" class="text-[0.6875rem] font-extrabold px-2 py-0.5 rounded-full whitespace-nowrap" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">${exDoneSets}/${ex.sets}</span>` : ''}
-                  ${!effectiveExComplete && !isExInProgress && isHighlightedActive ? `<span class="text-[0.6875rem] font-extrabold px-2 py-0.5 rounded-md bg-cyan-400/20 text-cyan-200 border border-cyan-400/50 whitespace-nowrap">Active</span>` : ''}
+                  ${!effectiveExComplete && !isExInProgress && isHighlightedActive ? `<span class="text-[0.6875rem] font-extrabold px-1.5 py-0.5 rounded-md bg-cyan-400/20 text-cyan-200 border border-cyan-400/50 whitespace-nowrap">Active</span>` : ''}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <button
@@ -24783,21 +24792,22 @@
                     data-open-ex-guide="${ex.id}"
                     data-guide-initial-tab="video"
                     data-testid="ex-guide-btn-${ex.id}"
-                    aria-label="Open Guide (Video, Muscles, Machine & Cues) for ${safeExNameQuotes}"
-                    class="open-ex-guide-btn min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/55 text-emerald-200 text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center transition"
+                    aria-label="Open Guide (Video, Muscles, Form & Cues) for ${safeExNameQuotes}"
+                    class="open-ex-guide-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/55 text-emerald-200 text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center transition"
                   >
                     Guide
                   </button>
                   <button
                     type="button"
                     data-open-ex-options="${ex.id}"
-                    data-testid="ex-options-btn-${ex.id}"
+                    data-testid="ex-setup-btn-${ex.id}"
                     aria-haspopup="dialog"
-                    aria-label="Open Exercise Options for ${safeExNameQuotes}"
-                    class="open-ex-options-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-600 text-slate-100 text-base font-black leading-none inline-flex items-center justify-center transition"
-                    title="Exercise Options (Units, Step Size, Plates, Effort Note, Swap)"
+                    aria-label="Open Exercise and Machine Setup for ${safeExNameQuotes}"
+                    class="open-ex-options-btn min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-600 text-slate-100 text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1 transition"
+                    title="Exercise & Machine Setup (Match/Swap Machine, Bar/Plates, Units, Step Size, Effort Note)"
                   >
-                    ⋮
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                    <span>Setup</span>
                   </button>
                 </div>
               </div>

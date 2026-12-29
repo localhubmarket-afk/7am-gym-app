@@ -524,10 +524,17 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.match(indexHtml, /class="select-calc-set-btn/);
     assert.match(indexHtml, /openExerciseOptionsSheet\(exId, \{ focusSection: 'barbell' \}\)/);
 
-    // Verify decluttered mobile workout screen: unified 3-tab Guide modal, ⋮ Options bottom sheet, compact Target + ⓘ + Rest line, zero filler text, flattened mobile borders
+    // Verify decluttered mobile workout screen: unified 3-tab Guide modal (learning only), explicit Setup button & Exercise & Machine Setup bottom sheet, compact Target + ⓘ + Rest line, zero filler text, flattened mobile borders
+    assert.match(indexHtml, /data-testid="ex-setup-btn-\$\{ex\.id\}"/);
+    assert.match(indexHtml, /<span>Setup<\/span>/);
+    assert.match(indexHtml, /Exercise &amp; Machine Setup/);
     assert.match(indexHtml, /data-guide-tab="video"/);
     assert.match(indexHtml, /data-guide-tab="muscles"/);
-    assert.match(indexHtml, /data-guide-tab="machine"/);
+    assert.match(indexHtml, /data-guide-tab="form"/);
+    assert.match(indexHtml, /Form &amp; Cues/);
+    assert.match(indexHtml, /renderOpenCardDualMediaBlockHtml\(ctx\.ex, ctx\.meta, ctx\.displayExName, \{ showMatchMachine: false \}\)/);
+    assert.match(indexHtml, /data-testid="setup-match-machine-photo-label-\$\{ex\.id\}"/);
+    assert.equal(indexHtml.includes('data-testid="guide-match-machine-photo-label-'), false, 'Match Machine photo upload must live in Setup, not Guide');
     assert.match(indexHtml, /data-options-section="units-steps"/);
     assert.match(indexHtml, /data-options-section="barbell"/);
     assert.match(indexHtml, /data-options-section="pulley"/);
@@ -535,10 +542,14 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.match(indexHtml, /data-options-section="machine-swap"/);
     assert.match(indexHtml, /data-compact-target-rest-row="\$\{ex\.id\}"/);
     assert.match(indexHtml, /data-toggle-target-rule="\$\{ex\.id\}"/);
+    assert.match(indexHtml, /padding-bottom: calc\(96px \+ env\(safe-area-inset-bottom, 0px\)\)/);
     assert.equal(indexHtml.includes('Log sets with + / − buttons below'), false, 'Filler instruction line must be removed above Set 1');
     const a11yCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/accessibility.css'), 'utf8');
     assert.match(a11yCss, /\.workout-bottom-sheet-shell/);
+    assert.match(a11yCss, /max-height:\s*88dvh/);
     assert.match(a11yCss, /\.workout-bottom-sheet-body/);
+    assert.match(a11yCss, /calc\(28px \+ env\(safe-area-inset-bottom/);
+    assert.match(a11yCss, /#main-content-container[\s\S]*calc\(96px \+ env\(safe-area-inset-bottom/);
     assert.match(a11yCss, /\.exercise-card-distinct-shell \.workout-set-tier/);
   });
 
