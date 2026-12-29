@@ -268,21 +268,46 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.match(indexHtml, /data-set-focus-id="\$\{actionPlan\.setFocusDomId\}"/);
   });
 
-  it('Fix 3: Main rest timer is visible by default while secondary options stay collapsed behind Timer Options', () => {
+  it('Fix 3: Rest timer bar hides when idle and auto-opens as a compact single row only when active or on Timer tab', () => {
     const defaultVis = resolvePinnedTimerDefaultVisibility();
-    assert.equal(defaultVis.isTimerBarVisible, true);
+    assert.equal(defaultVis.isTimerBarVisible, false, 'Rest timer bar must stay hidden when idle/stopped');
     assert.equal(defaultVis.isTimerOptionsOpen, false);
-    assert.equal(defaultVis.timerOptionsToggleLabel, 'Timer Options ▾');
+    assert.equal(defaultVis.timerOptionsToggleLabel, 'Options ▾');
 
-    const expandedOpts = resolvePinnedTimerDefaultVisibility({ manualOptionsOpen: true });
+    const runningVis = resolvePinnedTimerDefaultVisibility({ timerRunning: true });
+    assert.equal(runningVis.isTimerBarVisible, true, 'Rest timer bar must auto-open when a timer starts');
+
+    const pausedVis = resolvePinnedTimerDefaultVisibility({ timerPausedMidSession: true });
+    assert.equal(pausedVis.isTimerBarVisible, true, 'Rest timer bar stays visible while paused mid-session');
+
+    const timerTabVis = resolvePinnedTimerDefaultVisibility({ activeTab: 'timer' });
+    assert.equal(timerTabVis.isTimerBarVisible, true, 'Rest timer bar must open when user opens the Timer tab');
+
+    const expandedOpts = resolvePinnedTimerDefaultVisibility({ timerRunning: true, manualOptionsOpen: true });
     assert.equal(expandedOpts.isTimerBarVisible, true);
     assert.equal(expandedOpts.isTimerOptionsOpen, true);
-    assert.equal(expandedOpts.timerOptionsToggleLabel, 'Timer Options ▴');
+    assert.equal(expandedOpts.timerOptionsToggleLabel, 'Options ▴');
 
-    // Verify index.html markup: #pinned-rest-timer-row does NOT start hidden
+    // Redundant second-row Timer pill removed from top header (bottom nav already has Timer)
+    assert.equal(indexHtml.includes('id="header-pinned-timer-drawer-btn"'), false, 'Redundant top header Timer pill must be removed');
+
+    // Verify index.html markup: #pinned-rest-timer-row starts hidden when idle
     const timerRowMatch = indexHtml.match(/<div id="pinned-rest-timer-row"[^>]*>/);
     assert.ok(timerRowMatch, 'Expected #pinned-rest-timer-row in index.html');
-    assert.equal(/\bhidden\b/.test(timerRowMatch[0]), false, 'Main rest timer bar must be visible by default');
+    assert.equal(/\bhidden\b/.test(timerRowMatch[0]), true, 'Rest timer bar must start hidden by default when idle');
+
+    // Compact single-row active bar includes readout, -15s, +15s, Pause/Resume, Skip/Reset, and Options
+    const timerRowStart = indexHtml.indexOf('id="pinned-rest-timer-row"');
+    const drawerStart = indexHtml.indexOf('id="pinned-timer-options-drawer"');
+    const hrRowStart = indexHtml.indexOf('id="pinned-hr-row-container"');
+    assert.ok(timerRowStart > 0 && drawerStart > timerRowStart && hrRowStart > drawerStart);
+    const compactBarMarkup = indexHtml.slice(timerRowStart, drawerStart);
+    assert.match(compactBarMarkup, /pinned-timer-compact-row/);
+    assert.match(compactBarMarkup, /id="header-timer-display"/);
+    assert.match(compactBarMarkup, /id="pinned-timer-minus"/);
+    assert.match(compactBarMarkup, /id="pinned-timer-plus"/);
+    assert.match(compactBarMarkup, /id="pinned-timer-play"/);
+    assert.match(compactBarMarkup, /id="pinned-timer-reset"/);
 
     // Verify Timer Options toggle has >= 44px tap target and starts aria-expanded="false"
     const optionsBtnMatch = indexHtml.match(/<button id="pinned-timer-options-toggle-btn"[^>]*>/);
@@ -291,14 +316,9 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.match(optionsBtnMatch[0], /min-h-\[44px\]/);
     assert.match(optionsBtnMatch[0], /min-w-\[44px\]/);
 
-    // Verify secondary drawer starts collapsed with hidden class and preserves -15s/+15s/audio/presets
-    const drawerStart = indexHtml.indexOf('id="pinned-timer-options-drawer"');
-    const hrRowStart = indexHtml.indexOf('id="pinned-hr-row-container"');
-    assert.ok(drawerStart > 0 && hrRowStart > drawerStart);
+    // Verify secondary drawer starts collapsed with hidden class and preserves audio/presets/next-set/full-timer
     const drawerMarkup = indexHtml.slice(drawerStart, hrRowStart);
     assert.match(drawerMarkup, /class="hidden /);
-    assert.match(drawerMarkup, /id="pinned-timer-minus"/);
-    assert.match(drawerMarkup, /id="pinned-timer-plus"/);
     assert.match(drawerMarkup, /id="pinned-audio-mode-btn"/);
     assert.match(drawerMarkup, /data-timer-sec="90"/);
   });
@@ -347,10 +367,11 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     // Verify Equipment Reference suppression helper is wired in index.html
     assert.match(indexHtml, /shouldRenderEquipmentReferenceImageCard/);
 
-    // Verify per-exercise Options toggle & collapsed secondary exercise options drawer
-    assert.match(indexHtml, /data-toggle-ex-options="\$\{ex\.id\}"/);
-    assert.match(indexHtml, /id="ex-options-drawer-\$\{ex\.id\}"/);
-    assert.match(indexHtml, /class="\$\{isExOptionsOpen \? 'space-y-2\.5 pt-2 border-t border-slate-800' : 'hidden'\}"/);
+    // Verify per-exercise ⋮ Options Bottom Sheet Overlay replaces the old broken off-screen inline options drawer
+    assert.equal(indexHtml.includes('id="ex-options-drawer-${ex.id}"'), false, 'Broken off-screen inline options drawer must be removed');
+    assert.match(indexHtml, /data-open-ex-options="\$\{ex\.id\}"/);
+    assert.match(indexHtml, /id="exercise-options-sheet"/);
+    assert.match(indexHtml, /id="exercise-guide-modal"/);
   });
 
   it('Live Mobile Fix 1 & 2: Single-exercise accordion keeps only one card open, wraps action buttons cleanly, and uses sticky scroll offset', () => {
@@ -411,24 +432,24 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     assert.equal(openedC.nextCardCollapsedState['0_mon_ohp'], 'expanded');
     assert.equal(openedC.nextCardCollapsedState['0_mon_cs_row'], 'collapsed');
 
-    // 5. Verify index.html wires single-accordion helpers, stacked 3-row mobile card headers, and dynamic sticky scroll offset
+    // 5. Verify index.html wires single-accordion helpers, stacked decluttered mobile card headers, and dynamic sticky scroll offset
     assert.match(indexHtml, /resolveSingleAccordionCardCollapsed/);
     assert.match(indexHtml, /toggleSingleAccordionExercise/);
     assert.match(indexHtml, /--sticky-header-scroll-offset/);
     assert.match(indexHtml, /scrollCardBelowStickyHeader/);
-    assert.match(indexHtml, /ex-card-header-stack flex flex-col gap-3 w-full min-w-0/);
-    assert.match(indexHtml, /data-ex-header-row="badges"/);
-    assert.match(indexHtml, /data-ex-header-row="identity"/);
+    assert.match(indexHtml, /ex-card-header-stack flex flex-col/);
     assert.match(indexHtml, /data-ex-header-row="actions"/);
+    assert.match(indexHtml, /data-ex-header-row="identity"/);
 
-    // Ensure Row 2 (identity: icon + title/metadata) contains ZERO action buttons and uses standard word wrapping
+    // Ensure Identity row (title + metadata) contains ZERO action buttons and uses standard word wrapping
     const identityStart = indexHtml.indexOf('data-ex-header-row="identity"');
-    const actionsStart = indexHtml.indexOf('data-ex-header-row="actions"');
-    assert.ok(identityStart > 0 && actionsStart > identityStart);
-    const identityRowHtml = indexHtml.slice(identityStart, actionsStart);
-    assert.equal(identityRowHtml.includes('toggle-img-btn'), false, 'Action buttons must never share Row 2 with title/metadata');
-    assert.equal(identityRowHtml.includes('open-media-demo-btn'), false, 'Action buttons must never share Row 2 with title/metadata');
-    assert.equal(identityRowHtml.includes('toggle-ex-options-btn'), false, 'Action buttons must never share Row 2 with title/metadata');
+    const identityEnd = indexHtml.indexOf('data-ex-header-note-wrap="${ex.id}"', identityStart);
+    assert.ok(identityStart > 0 && identityEnd > identityStart);
+    const identityRowHtml = indexHtml.slice(identityStart, identityEnd);
+    assert.equal(identityRowHtml.includes('open-ex-options-btn'), false, 'Action buttons must never share Identity row with title/metadata');
+    assert.equal(identityRowHtml.includes('toggle-img-btn'), false, 'Inline Machine Photo button must not clutter exercise card');
+    assert.equal(identityRowHtml.includes('open-media-demo-btn'), false, 'Inline Demo Loop button must not clutter exercise card');
+    assert.equal(identityRowHtml.includes('toggle-ex-muscles-btn'), false, 'Inline Muscles button must not clutter exercise card');
     assert.equal(identityRowHtml.includes('break-all'), false, 'Never use break-all on title/metadata');
     assert.match(identityRowHtml, /whitespace-normal break-normal/);
 
@@ -498,9 +519,27 @@ describe('Pre-Beta Workout UX Fixes (4 Targeted Fixes)', () => {
     });
     assert.equal(pinLbl.label, 'PIN / PLATE #');
 
-    // Verify clickable 1-line barbell plate summary pill in index.html
-    assert.match(indexHtml, /data-toggle-plate-calc="\$\{ex\.id\}"/);
-    assert.match(indexHtml, /toggle-plate-calc-btn/);
+    // Verify duplicate gold plate summary pill is removed above sets while inline set-row Plates button opens Bar/Plate Config in ⋮ Options Sheet
+    assert.equal(indexHtml.includes('data-toggle-plate-calc="${ex.id}"'), false, 'Duplicate gold plate pill above sets must be removed');
+    assert.match(indexHtml, /class="select-calc-set-btn/);
+    assert.match(indexHtml, /openExerciseOptionsSheet\(exId, \{ focusSection: 'barbell' \}\)/);
+
+    // Verify decluttered mobile workout screen: unified 3-tab Guide modal, ⋮ Options bottom sheet, compact Target + ⓘ + Rest line, zero filler text, flattened mobile borders
+    assert.match(indexHtml, /data-guide-tab="video"/);
+    assert.match(indexHtml, /data-guide-tab="muscles"/);
+    assert.match(indexHtml, /data-guide-tab="machine"/);
+    assert.match(indexHtml, /data-options-section="units-steps"/);
+    assert.match(indexHtml, /data-options-section="barbell"/);
+    assert.match(indexHtml, /data-options-section="pulley"/);
+    assert.match(indexHtml, /data-options-section="effort-note"/);
+    assert.match(indexHtml, /data-options-section="machine-swap"/);
+    assert.match(indexHtml, /data-compact-target-rest-row="\$\{ex\.id\}"/);
+    assert.match(indexHtml, /data-toggle-target-rule="\$\{ex\.id\}"/);
+    assert.equal(indexHtml.includes('Log sets with + / − buttons below'), false, 'Filler instruction line must be removed above Set 1');
+    const a11yCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/accessibility.css'), 'utf8');
+    assert.match(a11yCss, /\.workout-bottom-sheet-shell/);
+    assert.match(a11yCss, /\.workout-bottom-sheet-body/);
+    assert.match(a11yCss, /\.exercise-card-distinct-shell \.workout-set-tier/);
   });
 
   it('Live Mobile Fix 4: Cable Lateral Raises / Single Cable Pulley and generic cable moves never resolve to Seated Lat Pulldown photo', () => {

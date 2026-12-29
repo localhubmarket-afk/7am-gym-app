@@ -880,6 +880,9 @@ export interface PinnedTimerDefaultVisibilityInput {
   manualBarExpanded?: boolean | null;
   manualOptionsOpen?: boolean | null;
   timerRunning?: boolean;
+  timerPausedMidSession?: boolean;
+  activeTab?: string | null;
+  hasActiveCookingTimer?: boolean;
 }
 
 export interface PinnedTimerDefaultVisibilityResult {
@@ -889,21 +892,33 @@ export interface PinnedTimerDefaultVisibilityResult {
 }
 
 /**
- * Fix 3: Main rest timer readout and Start / Pause / Reset controls are visible
- * by default during a workout, while secondary options (presets, -15s/+15s,
- * sound/mute, jump/full-timer links) stay collapsed behind "Timer Options".
+ * Progressive Disclosure Rest Timer Bar:
+ * - Hidden by default when idle/stopped so mobile top chrome stays slim.
+ * - Automatically slides open as a compact single-row bar ONLY when a rest
+ *   timer starts (or is paused mid-session), a cooking timer is active, or
+ *   the user opens the Timer tab (or explicitly toggles it).
+ * - Secondary options (presets, sound/mute, jump/full-timer links) stay
+ *   collapsed behind "Timer Options".
  */
 export function resolvePinnedTimerDefaultVisibility(
   input: PinnedTimerDefaultVisibilityInput = {}
 ): PinnedTimerDefaultVisibilityResult {
   const isTimerRunning = Boolean(input.timerRunning);
+  const isPausedMidSession = Boolean(input.timerPausedMidSession);
+  const isTimerTabOpen = String(input.activeTab || '').trim().toLowerCase() === 'timer';
+  const hasCookingTimer = Boolean(input.hasActiveCookingTimer);
+  const isAutoActive = isTimerRunning || isPausedMidSession || isTimerTabOpen || hasCookingTimer;
   const isTimerBarVisible =
-    input.manualBarExpanded === false && !isTimerRunning ? false : true;
+    input.manualBarExpanded === true
+      ? true
+      : input.manualBarExpanded === false && !isTimerRunning && !isTimerTabOpen
+        ? false
+        : isAutoActive;
   const isTimerOptionsOpen = Boolean(input.manualOptionsOpen === true);
   return {
     isTimerBarVisible,
     isTimerOptionsOpen,
-    timerOptionsToggleLabel: isTimerOptionsOpen ? 'Timer Options ▴' : 'Timer Options ▾'
+    timerOptionsToggleLabel: isTimerOptionsOpen ? 'Options ▴' : 'Options ▾'
   };
 }
 

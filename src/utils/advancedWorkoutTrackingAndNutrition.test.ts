@@ -384,13 +384,13 @@ test('10. Compact horizontal RIR segmented control uses concise labels, supports
     'Active Set Logger must NOT render duplicate Demo Loop button'
   );
 
-  // Parent Exercise Overview Card retains Machine Photo & Demo Loop + consolidated on-demand media drawer
-  assert.ok(html.includes('toggle-img-btn'), 'Parent Exercise Overview Card must keep Machine Photo button');
-  assert.ok(html.includes('open-media-demo-btn'), 'Parent Exercise Overview Card must keep Demo Loop button');
-  assert.ok(html.includes('renderOpenCardDualMediaBlockHtml(ex, meta,'), 'On-demand parent media drawer must preserve Match Machine & Loop controls');
+  // Parent Exercise Overview Card uses unified 3-tab Guide modal (Video & Loop | Muscles | Machine & Cues) & ⋮ Options bottom sheet
+  assert.ok(html.includes('open-ex-guide-btn'), 'Exercise card header must expose unified Guide modal trigger');
+  assert.ok(html.includes('open-ex-options-btn'), 'Exercise card header must expose ⋮ Options bottom sheet trigger');
+  assert.ok(html.includes('renderOpenCardDualMediaBlockHtml(ctx.ex, ctx.meta,'), 'Guide modal Video & Loop tab must preserve Match Machine & Loop controls');
 
   // RIR segmented control renders horizontal track without subLabel paragraph bloat
-  const rirEnd = html.indexOf('data-exercise-gear-card="${ex.id}"', rirStripStart);
+  const rirEnd = html.indexOf('</details>', rirStripStart);
   assert.ok(rirEnd > rirStripStart);
   const rirSnippet = html.slice(rirStripStart, rirEnd);
   assert.ok(rirSnippet.includes('rir-segmented-track'), 'RIR module must use horizontal .rir-segmented-track');
