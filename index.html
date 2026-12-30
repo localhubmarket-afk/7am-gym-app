@@ -1426,6 +1426,126 @@
     .workout-set-tier-6 { background-color: #241542 !important; border-color: #C084FC !important; }
     .workout-set-tier-done { background-color: #062E22 !important; border-color: #34D399 !important; }
     .workout-set-tier-skipped { background-color: #1F2937 !important; border-color: #9CA3AF !important; }
+    /* Calm Set-Count Status Badges & Post-Log Rep-Calibration Cues (WCAG 2.2 / COGA — Never Red) */
+    .set-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.0625rem 0.4375rem;
+      border-radius: 0.375rem;
+      font-size: 0.6875rem;
+      font-weight: 800;
+      line-height: 1.25;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    .set-status-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      line-height: 1;
+    }
+    .set-status-amber .set-status-icon,
+    .rep-cue-chip .rep-cue-icon-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 1rem;
+      height: 1rem;
+      padding: 0 0.1875rem;
+      border-radius: 9999px;
+      border: 1px solid currentColor;
+      font-size: 0.625rem;
+      font-weight: 900;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .rep-cue-chip {
+      margin-top: 0.375rem;
+      border-radius: 0.625rem;
+      padding: 0.375rem 0.625rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      line-height: 1.35;
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    .apply-rep-cue-btn {
+      min-height: 44px !important;
+      min-width: 60px !important;
+      padding: 0.25rem 0.75rem;
+      border-radius: 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
+      border: 1px solid currentColor;
+      background-color: rgba(15, 23, 42, 0.85);
+      color: inherit;
+    }
+    .apply-rep-cue-btn:hover {
+      background-color: rgba(30, 41, 59, 0.95);
+    }
+    .high-volume-fatigue-tip {
+      margin-top: 0.375rem;
+      border-radius: 0.75rem;
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      background-color: rgba(245, 158, 11, 0.14);
+      color: #fde68a;
+      padding: 0.375rem 0.625rem;
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+    html[data-theme="light"] .set-status-slate,
+    html.light-theme .set-status-slate,
+    html[data-theme="light"] .rep-cue-slate,
+    html.light-theme .rep-cue-slate {
+      background-color: #E2E8F0 !important;
+      border-color: #475569 !important;
+      color: #0F172A !important;
+    }
+    html[data-theme="light"] .set-status-emerald,
+    html.light-theme .set-status-emerald,
+    html[data-theme="light"] .rep-cue-emerald,
+    html.light-theme .rep-cue-emerald {
+      background-color: #D1FAE5 !important;
+      border-color: #059669 !important;
+      color: #065F46 !important;
+    }
+    html[data-theme="light"] .set-status-teal,
+    html.light-theme .set-status-teal,
+    html[data-theme="light"] .rep-cue-teal,
+    html.light-theme .rep-cue-teal {
+      background-color: #CCFBF1 !important;
+      border-color: #0D9488 !important;
+      color: #115E59 !important;
+    }
+    html[data-theme="light"] .set-status-amber,
+    html.light-theme .set-status-amber,
+    html[data-theme="light"] .rep-cue-amber,
+    html.light-theme .rep-cue-amber,
+    html[data-theme="light"] .high-volume-fatigue-tip,
+    html.light-theme .high-volume-fatigue-tip {
+      background-color: #FEF3C7 !important;
+      border-color: #B45309 !important;
+      color: #78350F !important;
+    }
+    html[data-theme="light"] .apply-rep-cue-btn,
+    html.light-theme .apply-rep-cue-btn {
+      background-color: #FFFFFF !important;
+      color: #0F172A !important;
+      border-color: #475569 !important;
+    }
     .rest-day-sanctuary-shell {
       background: linear-gradient(145deg, #0B1F2A 0%, #071A24 100%) !important;
       border: 2px solid #2DD4BF !important;
@@ -16767,21 +16887,23 @@
       return nextCount;
     }
 
-    function getInlineExerciseSetControlBarHtml(week, dayIdx, exId, currentSets, baseSets, exName, pullupDayNum) {
+    function getInlineExerciseSetControlBarHtml(week, dayIdx, exId, currentSets, baseSets, exName, pullupDayNum, quietVolumeNote) {
       const safeCurrent = Math.max(1, Math.min(12, parseInt(currentSets, 10) || 3));
       const safeBase = Math.max(1, Math.min(12, parseInt(baseSets, 10) || safeCurrent));
       const canAdd = safeCurrent < 12;
       const canRemove = safeCurrent > 1;
       const safeLabel = String(exName || 'Exercise').replace(/"/g, '&quot;');
-      const targetHint = safeCurrent !== safeBase
-        ? `Showing ${safeCurrent} sets (suggested: ${safeBase})`
-        : `${safeCurrent} ${safeCurrent === 1 ? 'set' : 'sets'} ready`;
+      const targetHint = quietVolumeNote
+        ? quietVolumeNote
+        : (safeCurrent !== safeBase
+            ? `Showing ${safeCurrent} sets (suggested: ${safeBase})`
+            : `${safeCurrent} ${safeCurrent === 1 ? 'set' : 'sets'} ready`);
       return `
         <div
           data-inline-set-controls="${exId}"
           class="inline-set-count-controls mt-2 pt-2.5 border-t border-slate-700/80 flex flex-wrap items-center justify-between gap-2"
         >
-          <span class="text-xs font-bold text-slate-300 tabular-nums">${targetHint}</span>
+          <span ${quietVolumeNote ? `data-lighter-volume-note="${exId}"` : ''} class="text-xs font-bold text-slate-300 tabular-nums whitespace-normal break-normal">${targetHint}</span>
           <div class="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -23983,6 +24105,80 @@
             </div>
           ` : '';
 
+          // Post-Log Rep-Calibration Cue (Evaluated ONLY on completed sets with valid reps; never on unlogged inputs)
+          let hasSubsequentUnloggedSet = false;
+          if (isDone) {
+            for (let sNextCheck = s + 1; sNextCheck <= ex.sets; sNextCheck++) {
+              const nextEntryCheck = getLogEntry(week, dayIdx, ex.id, sNextCheck);
+              if (!nextEntryCheck || (!nextEntryCheck.done && !nextEntryCheck.skipped)) {
+                hasSubsequentUnloggedSet = true;
+                break;
+              }
+            }
+          }
+          const customStepForRepCue = state.weightStepOverrideByEx && Number(state.weightStepOverrideByEx[ex.id]);
+          const repCalibrationFeedback = (isDone && !isTimedHold && !isCardioExerciseInline(ex) && typeof window.evaluateLoggedRepFeedback === 'function')
+            ? window.evaluateLoggedRepFeedback({
+                done: true,
+                reps: displayReps,
+                prescribedReps: ex.reps,
+                unit: exUnit,
+                customStep: customStepForRepCue > 0 ? customStepForRepCue : null,
+                hasNextUnloggedSet: hasSubsequentUnloggedSet,
+                weight: existing && existing.weight !== undefined ? existing.weight : displayWeight,
+                isBodyweight: isBodyweightRepsOnly,
+                isTimedHold,
+                isCardio: isCardioExerciseInline(ex),
+                isPullup: Boolean(pullupDayNum),
+                isPinMode: cableLogMode === 'pin_plate',
+                exerciseName: ex.name,
+                exerciseId: ex.id,
+                category: exDisplayCategory
+              })
+            : null;
+          const isRepCueAppliedHere = Boolean(
+            repCalibrationFeedback &&
+            repCalibrationFeedback.suggestedDelta !== 0 &&
+            existing &&
+            Number(existing.repCueAppliedDelta) === Number(repCalibrationFeedback.suggestedDelta) &&
+            String(existing.repCueAppliedForReps || '') === String(displayReps)
+          );
+          const repCalibrationCueHtml = (repCalibrationFeedback && repCalibrationFeedback.showCoachingCue) ? `
+            <div
+              data-rep-calibration-cue="${logKey}"
+              data-rep-cue-status="${repCalibrationFeedback.status}"
+              data-rep-cue-tone="${repCalibrationFeedback.tone}"
+              data-testid="rep-calibration-cue-${logKey}"
+              role="status"
+              aria-live="polite"
+              aria-label="${String(repCalibrationFeedback.ariaLabel || '').replace(/"/g, '&quot;')}"
+              class="${repCalibrationFeedback.cueClass} whitespace-normal break-normal"
+            >
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span aria-hidden="true" class="rep-cue-icon-badge">${repCalibrationFeedback.icon}</span>
+                <span class="min-w-0 whitespace-normal break-normal">${repCalibrationFeedback.message}</span>
+              </div>
+              ${repCalibrationFeedback.canApplyNextSet && repCalibrationFeedback.suggestedDelta !== 0 ? (
+                isRepCueAppliedHere
+                  ? `<span data-testid="rep-cue-applied-${logKey}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-extrabold whitespace-nowrap shrink-0">✓ Applied</span>`
+                  : `<button
+                      type="button"
+                      data-apply-rep-cue-key="${logKey}"
+                      data-apply-rep-cue-ex="${ex.id}"
+                      data-apply-rep-cue-set="${s}"
+                      data-apply-rep-cue-total="${ex.sets}"
+                      data-apply-rep-cue-delta="${repCalibrationFeedback.suggestedDelta}"
+                      data-apply-rep-cue-unit="${exUnit}"
+                      data-apply-rep-cue-base-weight="${effectiveTotalWeight}"
+                      data-apply-rep-cue-reps="${String(displayReps).replace(/"/g, '&quot;')}"
+                      data-testid="rep-cue-apply-btn-${logKey}"
+                      aria-label="Apply ${repCalibrationFeedback.suggestedDelta > 0 ? `+${repCalibrationFeedback.suggestedDelta}` : repCalibrationFeedback.suggestedDelta} ${exUnit} to next set for ${safeUniExName}"
+                      class="apply-rep-cue-btn transition"
+                    >Apply</button>`
+              ) : ''}
+            </div>
+          ` : '';
+
           if (isTimedHold) {
             const perSetHoldSec = parseInt((state.timedHoldSetSeconds && state.timedHoldSetSeconds[logKey]) || targetHoldSec, 10) || targetHoldSec;
             const holdActionShortLabel = perSetHoldSec === 60
@@ -24235,6 +24431,7 @@
                     </button>
                   </div>
                 </div>
+                ${repCalibrationCueHtml}
                 ${postSetBarHtml}
                 ${postSetUndoHtml}
                 ${smartRepFallbackHtml}
@@ -24346,6 +24543,7 @@
                     </button>
                   </div>
                 </div>
+                ${repCalibrationCueHtml}
                 ${postSetBarHtml}
                 ${postSetUndoHtml}
                 ${smartRepFallbackHtml}
@@ -24641,9 +24839,94 @@
         const setsRepsMetaLabel = isCardioEx
           ? 'Cardio'
           : (isTimedHold ? `${ex.sets} Sets × ${targetHoldSec}s / side` : `${ex.sets} Sets × ${ex.reps}`);
+        const prescribedSetsForFeedback = Math.max(1, parseInt(ex.baseSetsCount || ex.sets, 10) || 3);
+        const setCountFeedback = !isCardioEx
+          ? (typeof window.evaluateSetCountStatus === 'function'
+              ? window.evaluateSetCountStatus({
+                  loggedSets: exDoneSets,
+                  prescribedSets: prescribedSetsForFeedback,
+                  plannedSets: ex.sets,
+                  repTargetLabel: isTimedHold ? `${targetHoldSec}s / side` : ex.reps
+                })
+              : (() => {
+                  const repSuffix = isTimedHold ? ` • ${targetHoldSec}s / side` : (ex.reps ? ` • ${ex.reps}` : '');
+                  if (exDoneSets < prescribedSetsForFeedback) {
+                    const lbl = `${exDoneSets} / ${prescribedSetsForFeedback} Sets`;
+                    return {
+                      status: 'under_target',
+                      tone: 'slate',
+                      icon: '○',
+                      label: lbl,
+                      headerBadgeText: `${lbl}${repSuffix}`,
+                      quietNote: ex.sets < prescribedSetsForFeedback
+                        ? `${exDoneSets > 0 ? exDoneSets : ex.sets} ${(exDoneSets > 0 ? exDoneSets : ex.sets) === 1 ? 'set' : 'sets'} today — lighter volume saved`
+                        : null,
+                      fatigueNotice: null,
+                      badgeClass: 'set-status-pill set-status-slate border border-sky-400/35 bg-slate-800/90 text-slate-200',
+                      ariaLabel: `${exDoneSets} of ${prescribedSetsForFeedback} sets logged`
+                    };
+                  }
+                  if (exDoneSets === prescribedSetsForFeedback) {
+                    const lbl = `${exDoneSets} / ${prescribedSetsForFeedback} Done`;
+                    return {
+                      status: 'on_target',
+                      tone: 'emerald',
+                      icon: '✓',
+                      label: lbl,
+                      headerBadgeText: lbl,
+                      quietNote: null,
+                      fatigueNotice: null,
+                      badgeClass: 'set-status-pill set-status-emerald border border-emerald-400/50 bg-emerald-500/15 text-emerald-200',
+                      ariaLabel: `Target complete: ${exDoneSets} of ${prescribedSetsForFeedback} sets done`
+                    };
+                  }
+                  if (exDoneSets >= 6 || exDoneSets >= prescribedSetsForFeedback * 2) {
+                    const lbl = `${exDoneSets} / ${prescribedSetsForFeedback} • High Volume`;
+                    return {
+                      status: 'high_volume',
+                      tone: 'amber',
+                      icon: 'i',
+                      label: lbl,
+                      headerBadgeText: lbl,
+                      quietNote: null,
+                      fatigueNotice: 'High volume — extra sets may add fatigue faster than muscle.',
+                      badgeClass: 'set-status-pill set-status-amber border border-amber-400/55 bg-amber-500/15 text-amber-200',
+                      ariaLabel: `High volume: ${exDoneSets} of ${prescribedSetsForFeedback} planned sets logged`
+                    };
+                  }
+                  const extra = exDoneSets - prescribedSetsForFeedback;
+                  const lbl = `${exDoneSets} / ${prescribedSetsForFeedback} (+${extra})`;
+                  return {
+                    status: 'slightly_over',
+                    tone: 'teal',
+                    icon: '+',
+                    label: lbl,
+                    headerBadgeText: lbl,
+                    quietNote: null,
+                    fatigueNotice: null,
+                    badgeClass: 'set-status-pill set-status-teal border border-teal-400/50 bg-teal-500/15 text-teal-200',
+                    ariaLabel: `${exDoneSets} of ${prescribedSetsForFeedback} sets logged, ${extra} extra`
+                  };
+                })())
+          : null;
         const compactMetaLine = isCardioEx
           ? `Cardio • ${ex.restLabel || 'Live or Manual'}`
-          : `${setsRepsMetaLabel} • ${shortEquipCategory}`;
+          : `${setCountFeedback ? setCountFeedback.headerBadgeText : setsRepsMetaLabel} • ${shortEquipCategory}`;
+        const compactMetaHtml = isCardioEx
+          ? compactMetaLine
+          : `<span data-set-count-badge="${ex.id}" data-set-count-status="${setCountFeedback.status}" data-set-count-tone="${setCountFeedback.tone}" data-testid="set-count-badge-${ex.id}" aria-label="${String(setCountFeedback.ariaLabel || '').replace(/"/g, '&quot;')}" class="${setCountFeedback.badgeClass}"><span aria-hidden="true" class="set-status-icon">${setCountFeedback.icon}</span><span>${setCountFeedback.headerBadgeText}</span></span> <span class="text-slate-300">• ${shortEquipCategory}</span>`;
+        const highVolumeTipHtml = (setCountFeedback && setCountFeedback.status === 'high_volume' && setCountFeedback.fatigueNotice) ? `
+          <div
+            data-high-volume-tip="${ex.id}"
+            data-testid="high-volume-fatigue-tip-${ex.id}"
+            role="status"
+            aria-live="polite"
+            class="high-volume-fatigue-tip whitespace-normal break-normal"
+          >
+            <span aria-hidden="true" class="inline-flex items-center justify-center w-4 h-4 rounded-full border border-current text-[0.65rem] font-black shrink-0 mt-0.5">i</span>
+            <span class="min-w-0 whitespace-normal break-normal">${setCountFeedback.fatigueNotice}</span>
+          </div>
+        ` : '';
 
         window.__activeDayExerciseContextById[ex.id] = {
           ex,
@@ -24828,7 +25111,7 @@
                     style="min-height: 28px;"
                   >${displayExName}</button>
                 </h3>
-                <div class="text-xs font-semibold text-slate-300 leading-snug whitespace-normal break-normal mt-0.5" data-ex-metadata-line="${ex.id}">${compactMetaLine}</div>
+                <div class="text-xs font-semibold text-slate-300 leading-snug whitespace-normal break-normal mt-0.5" data-ex-metadata-line="${ex.id}">${compactMetaHtml}</div>
               </div>
 
               ${exCompletionVolumeSummary ? `
@@ -25069,9 +25352,10 @@
                 </div>
                 `}
                 ${setsHtml}
+                ${highVolumeTipHtml}
                 ${PULLUP_EX_ID_TO_DAY[ex.id]
                   ? getPullupExpansionControlBarHtml(week, PULLUP_EX_ID_TO_DAY[ex.id], ex.sets, ex.baseSetsCount || (PULLUP_EX_ID_TO_DAY[ex.id] === 3 ? 9 : 5), 'gym')
-                  : getInlineExerciseSetControlBarHtml(week, dayIdx, ex.id, ex.sets, ex.baseSetsCount || ex.sets || 3, displayExName, 0)}
+                  : getInlineExerciseSetControlBarHtml(week, dayIdx, ex.id, ex.sets, ex.baseSetsCount || ex.sets || 3, displayExName, 0, setCountFeedback ? setCountFeedback.quietNote : null)}
               </div>
               `}
 
@@ -26347,6 +26631,97 @@
         });
       });
 
+      // Optional 1-Tap Post-Log Rep-Calibration Next-Set Weight Apply
+      listEl.querySelectorAll('.apply-rep-cue-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sourceKey = btn.getAttribute('data-apply-rep-cue-key') || '';
+          const exId = btn.getAttribute('data-apply-rep-cue-ex') || '';
+          const sourceSetIdx = parseInt(btn.getAttribute('data-apply-rep-cue-set'), 10) || 1;
+          const totalSets = parseInt(btn.getAttribute('data-apply-rep-cue-total'), 10) || 3;
+          const delta = parseFloat(btn.getAttribute('data-apply-rep-cue-delta') || '0');
+          const exUnit = btn.getAttribute('data-apply-rep-cue-unit') || getExerciseUnit(exId);
+          const baseWeight = parseFloat(btn.getAttribute('data-apply-rep-cue-base-weight') || '0');
+          const sourceLoggedReps = btn.getAttribute('data-apply-rep-cue-reps') || '';
+          if (!exId || !Number.isFinite(delta) || delta === 0) return;
+
+          const kIdx = exId === 'cable_ab_crunch' ? dayIdx : slotIdx;
+          const buildKey = (sNum) => `w${week}_${kIdx}_${exId}_${sNum}`;
+          if (!state.workoutLogs || typeof state.workoutLogs !== 'object') state.workoutLogs = {};
+
+          const applyRes = typeof window.applyNextSetWeightDelta === 'function'
+            ? window.applyNextSetWeightDelta({
+                workoutLogs: state.workoutLogs,
+                sourceSetIdx,
+                totalSets,
+                getLogKey: buildKey,
+                delta,
+                unit: exUnit,
+                sourceBaseWeight: Number.isFinite(baseWeight) ? baseWeight : null,
+                sourceLoggedReps
+              })
+            : (() => {
+                let targetSetIdx = null;
+                let targetKey = null;
+                for (let sCheck = sourceSetIdx + 1; sCheck <= totalSets; sCheck++) {
+                  const candidateKey = buildKey(sCheck);
+                  const entry = state.workoutLogs[candidateKey];
+                  if (!entry || (!entry.done && !entry.skipped)) {
+                    targetSetIdx = sCheck;
+                    targetKey = candidateKey;
+                    break;
+                  }
+                }
+                if (!targetSetIdx || !targetKey) return { applied: false };
+                const prevEntry = state.workoutLogs[targetKey] || {};
+                const curW = parseFloat(prevEntry.weight);
+                const startW = Number.isFinite(curW) && curW >= 0 ? curW : (Number.isFinite(baseWeight) ? baseWeight : 0);
+                const nextWeight = Math.max(0, Math.round((startW + delta) * 100) / 100);
+                const nextLogs = Object.assign({}, state.workoutLogs);
+                nextLogs[targetKey] = Object.assign({}, prevEntry, {
+                  weight: String(nextWeight),
+                  unit: exUnit,
+                  done: false,
+                  skipped: false,
+                  manualEdited: true,
+                  autoPrefilled: false,
+                  updatedAt: Date.now()
+                });
+                if (sourceKey && nextLogs[sourceKey]) {
+                  nextLogs[sourceKey] = Object.assign({}, nextLogs[sourceKey], {
+                    repCueAppliedDelta: delta,
+                    repCueAppliedTargetSet: targetSetIdx,
+                    repCueAppliedForReps: sourceLoggedReps
+                  });
+                }
+                return { applied: true, targetSetIdx, targetKey, nextWeight, updatedLogs: nextLogs };
+              })();
+
+          if (!applyRes || !applyRes.applied) {
+            showToast('No remaining unlogged sets to adjust.');
+            return;
+          }
+
+          state.workoutLogs = applyRes.updatedLogs;
+          if (week === 1 && applyRes.targetSetIdx && applyRes.targetKey) {
+            state.workoutLogs[`${kIdx}_${exId}_${applyRes.targetSetIdx}`] = Object.assign({}, state.workoutLogs[applyRes.targetKey]);
+            if (sourceKey && state.workoutLogs[sourceKey]) {
+              state.workoutLogs[`${kIdx}_${exId}_${sourceSetIdx}`] = Object.assign({}, state.workoutLogs[sourceKey]);
+            }
+          }
+          saveState();
+          const cardAnchor = document.getElementById(`ex-card-${exId}`);
+          if (typeof window.withStableViewportScroll === 'function') {
+            window.withStableViewportScroll(cardAnchor, () => {
+              renderWorkoutView();
+            });
+          } else {
+            renderWorkoutView();
+          }
+          const signedStep = delta > 0 ? `+${delta}` : `${delta}`;
+          showToast(`Set ${applyRes.targetSetIdx} updated to ${applyRes.nextWeight} ${exUnit} (${signedStep} ${exUnit}). You can still adjust anytime.`);
+        });
+      });
+
       listEl.querySelectorAll('.timed-hold-start-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const exId = btn.getAttribute('data-hold-ex');
@@ -27589,6 +27964,9 @@
           state.workoutLogs[key].childVariantId = getActiveChildVariantIdForExerciseInline(exId);
           state.workoutLogs[key].manualEdited = true;
           delete state.workoutLogs[key].autoPrefilled;
+          delete state.workoutLogs[key].repCueAppliedDelta;
+          delete state.workoutLogs[key].repCueAppliedTargetSet;
+          delete state.workoutLogs[key].repCueAppliedForReps;
           state.workoutLogs[key].updatedAt = Date.now();
           state.workoutLogs[key].done = !state.workoutLogs[key].done;
           if (state.workoutLogs[key].done) {
@@ -49547,6 +49925,38 @@
         document.readyState !== 'loading' &&
         document.querySelector('article[data-exercise-card-id]') &&
         !document.querySelector('.toggle-ex-muscles-btn')
+      ) {
+        try {
+          window.renderWorkoutView();
+        } catch (e) {}
+      }
+    }
+  </script>
+  <script type="module">
+    import {
+      parsePrescribedSetCount,
+      parsePrescribedRepRange,
+      isTimedHoldRepSpec,
+      isExemptFromRepWeightCue,
+      resolveStandardLoadStep,
+      evaluateSetCountStatus,
+      evaluateLoggedRepFeedback,
+      applyNextSetWeightDelta
+    } from '/src/utils/setRepFeedback.ts';
+    if (typeof window !== 'undefined') {
+      window.parsePrescribedSetCount = parsePrescribedSetCount;
+      window.parsePrescribedRepRange = parsePrescribedRepRange;
+      window.isTimedHoldRepSpec = isTimedHoldRepSpec;
+      window.isExemptFromRepWeightCue = isExemptFromRepWeightCue;
+      window.resolveStandardLoadStep = resolveStandardLoadStep;
+      window.evaluateSetCountStatus = evaluateSetCountStatus;
+      window.evaluateLoggedRepFeedback = evaluateLoggedRepFeedback;
+      window.applyNextSetWeightDelta = applyNextSetWeightDelta;
+      window.dispatchEvent(new CustomEvent('set-rep-feedback-ready'));
+      if (
+        typeof window.renderWorkoutView === 'function' &&
+        document.readyState !== 'loading' &&
+        document.querySelector('article[data-exercise-card-id]')
       ) {
         try {
           window.renderWorkoutView();
